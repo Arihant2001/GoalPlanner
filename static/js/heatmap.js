@@ -21,11 +21,8 @@ async function loadHeatmap(renderDOM = true) {
         document.getElementById("stat-active-days").textContent = data.total_active_days;
         document.getElementById("stat-total-actions").textContent = data.total_completed_actions;
 
-        // Update Header Streak Badge
-        const headerStreak = document.getElementById("streak-counter-text");
-        if (headerStreak) {
-            headerStreak.textContent = `${data.current_streak} Day Streak`;
-        }
+        // Update Header Streak Badge & Hover Popover
+        updateHeaderStreakBadge(data.current_streak, data.current_streak_start, data.current_streak_end);
 
         const summarySentence = document.getElementById("heatmap-summary-sentence");
         if (summarySentence) {
@@ -39,6 +36,77 @@ async function loadHeatmap(renderDOM = true) {
 
     } catch (err) {
         console.error("Failed to load heatmap:", err);
+    }
+}
+
+function formatStreakDateLabel(isoDate) {
+    if (!isoDate) return "";
+    const [y, m, d] = isoDate.split("-").map(Number);
+    const dt = new Date(y, m - 1, d);
+    return dt.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function updateHeaderStreakBadge(streakCount, startDate, endDate) {
+    const pill = document.getElementById("streak-pill");
+    const flame = document.getElementById("streak-flame-icon");
+    const counter = document.getElementById("streak-counter-text");
+    const hoverTitle = document.getElementById("streak-hover-title");
+    const hoverSub = document.getElementById("streak-hover-subtitle");
+    const hoverIcon = document.getElementById("streak-hover-icon");
+    const hoverIconWrap = document.getElementById("streak-hover-icon-wrap");
+
+    if (counter) counter.textContent = String(streakCount || 0);
+
+    const isActive = Number(streakCount) > 0;
+    if (pill) {
+        pill.classList.toggle("streak-active", isActive);
+        if (isActive) {
+            pill.classList.remove("text-slate-400");
+            pill.classList.add("text-amber-400");
+        } else {
+            pill.classList.add("text-slate-400");
+            pill.classList.remove("text-amber-400");
+        }
+    }
+
+    if (flame) {
+        if (isActive) {
+            flame.classList.remove("text-slate-400");
+            flame.classList.add("text-amber-500", "fill-amber-500/30");
+        } else {
+            flame.classList.add("text-slate-400");
+            flame.classList.remove("text-amber-500", "fill-amber-500/30");
+        }
+    }
+
+    if (hoverTitle && hoverSub) {
+        if (isActive) {
+            hoverTitle.textContent = `${streakCount} Day${streakCount === 1 ? "" : "s"} Streak`;
+            hoverTitle.className = "text-sm font-bold text-amber-400";
+            const startLabel = formatStreakDateLabel(startDate);
+            const endLabel = formatStreakDateLabel(endDate);
+            hoverSub.textContent = (startLabel && endLabel && startLabel !== endLabel)
+                ? `${startLabel} – ${endLabel}`
+                : (startLabel || "Active streak");
+        } else {
+            hoverTitle.textContent = "0 Streaks";
+            hoverTitle.className = "text-sm font-bold text-slate-400";
+            hoverSub.textContent = "Now or Never! Complete your daily goal today.";
+        }
+    }
+
+    if (hoverIcon && hoverIconWrap) {
+        if (isActive) {
+            hoverIcon.classList.remove("text-slate-500");
+            hoverIcon.classList.add("text-amber-500", "fill-amber-500/30");
+            hoverIconWrap.classList.remove("bg-slate-800");
+            hoverIconWrap.classList.add("bg-amber-500/10");
+        } else {
+            hoverIcon.classList.add("text-slate-500");
+            hoverIcon.classList.remove("text-amber-500", "fill-amber-500/30");
+            hoverIconWrap.classList.add("bg-slate-800");
+            hoverIconWrap.classList.remove("bg-amber-500/10");
+        }
     }
 }
 

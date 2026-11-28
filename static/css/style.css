@@ -1,3 +1,8 @@
+html, body {
+    max-width: 100%;
+    overflow-x: clip;
+}
+
 /* Custom Scrollbar */
 .custom-scrollbar::-webkit-scrollbar {
     width: 6px;
@@ -64,10 +69,44 @@ html.dark select option {
 }
 
 #goal-threshold-select {
-    background-position: right 0.55rem center !important;
-    background-size: 0.85rem 0.85rem !important;
-    padding-right: 1.75rem !important;
-    padding-left: 0.5rem !important;
+    border-radius: 0.375rem !important;
+    padding-top: 0.125rem !important;
+    padding-bottom: 0.125rem !important;
+    padding-left: 0.45rem !important;
+    padding-right: 1.25rem !important;
+    background-position: right 0.3rem center !important;
+    background-size: 0.7rem 0.7rem !important;
+    font-size: 11px !important;
+    line-height: 1.25 !important;
+    border: 1px solid rgba(245, 158, 11, 0.35) !important;
+    background-color: rgba(245, 158, 11, 0.12) !important;
+    color: #fcd34d !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23fbbf24' stroke-width='2.4'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E") !important;
+}
+
+html.dark #goal-threshold-select:hover {
+    background-color: rgba(245, 158, 11, 0.2) !important;
+    border-color: rgba(245, 158, 11, 0.55) !important;
+}
+
+#task-category-select {
+    padding-left: 1.95rem !important;
+    padding-top: 0.45rem !important;
+    padding-bottom: 0.45rem !important;
+    height: 2.375rem !important;
+    line-height: 1.4rem !important;
+}
+
+#category-preview-dot {
+    position: absolute !important;
+    left: 0.85rem !important;
+    top: 50% !important;
+    transform: translateY(-50%) !important;
+    width: 0.75rem !important;
+    height: 0.75rem !important;
+    border-radius: 9999px !important;
+    pointer-events: none !important;
+    z-index: 10 !important;
 }
 
 /* Matrix Table Layout & Geometry Enforcement */
@@ -219,6 +258,59 @@ tr.subtask-row .matrix-checkbox {
 tr.subtask-row .matrix-checkbox:checked::before {
     width: 8px;
     height: 5px;
+}
+
+tr.subtask-row .matrix-checkbox:checked {
+    background-color: #475569 !important;
+    border-color: #475569 !important;
+    box-shadow: none !important;
+}
+
+html:not(.dark) tr.subtask-row .matrix-checkbox:checked {
+    background-color: #64748b !important;
+    border-color: #64748b !important;
+    box-shadow: none !important;
+}
+
+/* Appearance Toggle Switch */
+.appearance-switch {
+    position: relative;
+    width: 36px;
+    height: 20px;
+    background-color: #334155;
+    border-radius: 9999px;
+    transition: background-color 0.2s ease;
+    flex-shrink: 0;
+    display: inline-block;
+}
+
+.appearance-switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    background-color: #ffffff;
+    border-radius: 9999px;
+    transition: transform 0.2s ease;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.appearance-toggle-input:checked + .appearance-switch {
+    background-color: #2563eb;
+}
+
+.appearance-toggle-input:checked + .appearance-switch::after {
+    transform: translateX(16px);
+}
+
+html:not(.dark) .appearance-switch {
+    background-color: #cbd5e1;
+}
+
+html:not(.dark) .appearance-toggle-input:checked + .appearance-switch {
+    background-color: #2563eb;
 }
 
 /* =========================================================================
@@ -395,30 +487,138 @@ html:not(.dark) .view-tab.active {
 }
 
 /* Top Action Buttons */
-html:not(.dark) header button:not(.view-tab):not(.bg-blue-600) {
+html:not(.dark) header button:not(.view-tab):not(.bg-blue-600):not(.user-menu-item) {
     background-color: #ffffff !important;
     border: 1px solid #e2e8f0 !important;
     color: #334155 !important;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03) !important;
 }
 
-html:not(.dark) header button:not(.view-tab):not(.bg-blue-600):hover {
+html:not(.dark) header button:not(.view-tab):not(.bg-blue-600):not(.user-menu-item):hover {
     background-color: #f8fafc !important;
     color: #0f172a !important;
     border-color: #cbd5e1 !important;
 }
 
-html:not(.dark) #streak-header-badge {
+html:not(.dark) #user-dropdown-menu {
+    background-color: #ffffff !important;
+    border-color: #e2e8f0 !important;
+    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05) !important;
+}
+
+html:not(.dark) #user-dropdown-menu button:not(.text-red-400) {
+    color: #334155 !important;
+    background-color: transparent !important;
+}
+
+html:not(.dark) #user-dropdown-menu button:not(.text-red-400):hover {
+    background-color: #f1f5f9 !important;
+    color: #0f172a !important;
+}
+
+html:not(.dark) #user-dropdown-menu button.text-red-400 {
+    color: #dc2626 !important;
+    background-color: transparent !important;
+}
+
+html:not(.dark) #user-dropdown-menu button.text-red-400:hover {
+    background-color: #fef2f2 !important;
+    color: #b91c1c !important;
+}
+
+html:not(.dark) #streak-pill {
+    background-color: #f1f5f9 !important;
+    border: 1px solid #e2e8f0 !important;
+    color: #64748b !important;
+}
+
+html:not(.dark) #streak-pill.streak-active {
     background-color: #fffbeb !important;
     border: 1px solid #fef08a !important;
     color: #b45309 !important;
+}
+
+html:not(.dark) #streak-hover-card {
+    background-color: #ffffff !important;
+    border-color: #e2e8f0 !important;
+    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05) !important;
+}
+
+html:not(.dark) #streak-hover-title.text-slate-400 {
+    color: #475569 !important;
+}
+
+html:not(.dark) #streak-hover-title.text-amber-400 {
+    color: #d97706 !important;
+}
+
+html:not(.dark) #streak-hover-icon-wrap.bg-slate-800 {
+    background-color: #f1f5f9 !important;
+}
+
+html:not(.dark) .custom-select-wrapper[data-for="matrix-month-select"] .custom-select-trigger,
+html:not(.dark) .custom-select-wrapper[data-for="matrix-year-select"] .custom-select-trigger {
+    background-color: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #0f172a !important;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03) !important;
+}
+
+html:not(.dark) .custom-select-wrapper[data-for="matrix-month-select"] .custom-select-trigger:hover,
+html:not(.dark) .custom-select-wrapper[data-for="matrix-year-select"] .custom-select-trigger:hover {
+    background-color: #f8fafc !important;
+    border-color: #94a3b8 !important;
+}
+
+html:not(.dark) .custom-select-wrapper[data-for="goal-threshold-select"] .custom-select-trigger {
+    background-color: rgba(245, 158, 11, 0.12) !important;
+    border: 1px solid #fcd34d !important;
+    color: #b45309 !important;
+}
+
+html:not(.dark) .custom-select-wrapper[data-for="goal-threshold-select"] .custom-select-trigger:hover {
+    background-color: rgba(245, 158, 11, 0.2) !important;
+}
+
+html:not(.dark) .custom-select-menu {
+    background-color: #ffffff !important;
+    border-color: #e2e8f0 !important;
+    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05) !important;
+}
+
+html:not(.dark) .custom-select-option {
+    color: #334155 !important;
+}
+
+html:not(.dark) .custom-select-option:hover {
+    background-color: #f1f5f9 !important;
+    color: #0f172a !important;
+}
+
+html:not(.dark) .custom-select-option.selected {
+    background-color: #eff6ff !important;
+    color: #2563eb !important;
+}
+
+html:not(.dark) #appearance-modal .theme-mode-btn:not(.active) {
+    color: #64748b !important;
+}
+
+html:not(.dark) #appearance-modal .theme-mode-btn:not(.active):hover {
+    color: #0f172a !important;
+    background-color: #e2e8f0 !important;
+}
+
+html:not(.dark) #appearance-modal .theme-mode-btn.active {
+    background-color: #2563eb !important;
+    color: #ffffff !important;
 }
 
 html:not(.dark) #user-header-section {
     border-color: #e2e8f0 !important;
 }
 
-html:not(.dark) #user-header-section div {
+html:not(.dark) #user-header-section > div:not(#user-dropdown-menu) {
     background-color: #ffffff !important;
     border: 1px solid #e2e8f0 !important;
     color: #334155 !important;
@@ -652,7 +852,11 @@ html:not(.dark) #task-modal > div,
 html:not(.dark) #categories-modal > div,
 html:not(.dark) #backup-modal > div,
 html:not(.dark) #auth-modal > div,
-html:not(.dark) #password-modal > div {
+html:not(.dark) #password-modal > div,
+html:not(.dark) #profile-modal > div,
+html:not(.dark) #account-modal > div,
+html:not(.dark) #appearance-modal > div,
+html:not(.dark) #confirm-delete-modal > div {
     background-color: #ffffff !important;
     border-color: #e2e8f0 !important;
     color: #0f172a !important;
@@ -663,15 +867,37 @@ html:not(.dark) #task-modal h3,
 html:not(.dark) #categories-modal h3,
 html:not(.dark) #backup-modal h3,
 html:not(.dark) #auth-modal h3,
-html:not(.dark) #password-modal h3 {
+html:not(.dark) #password-modal h3,
+html:not(.dark) #profile-modal h3,
+html:not(.dark) #account-modal h3,
+html:not(.dark) #appearance-modal h3,
+html:not(.dark) #confirm-delete-modal h3 {
     color: #0f172a !important;
+}
+
+html:not(.dark) #confirm-delete-modal p {
+    color: #475569 !important;
 }
 
 html:not(.dark) #task-modal label,
 html:not(.dark) #categories-modal label,
 html:not(.dark) #auth-modal label,
-html:not(.dark) #password-modal label {
+html:not(.dark) #password-modal label,
+html:not(.dark) #profile-modal label,
+html:not(.dark) #appearance-modal label {
     color: #334155 !important;
+}
+
+html:not(.dark) #account-modal button.bg-slate-950\/60,
+html:not(.dark) #appearance-modal label.bg-slate-950\/60,
+html:not(.dark) #deleted-tasks-list > div {
+    background-color: #f8fafc !important;
+    border-color: #e2e8f0 !important;
+}
+
+html:not(.dark) #account-modal .text-white,
+html:not(.dark) #appearance-modal .text-slate-200 {
+    color: #0f172a !important;
 }
 
 html:not(.dark) input[type="text"],

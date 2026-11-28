@@ -74,7 +74,10 @@ async function loadMatrix() {
         // Sync threshold select with backend setting
         if (currentMatrixData.goal_threshold) {
             const thresholdSelect = document.getElementById("goal-threshold-select");
-            if (thresholdSelect) thresholdSelect.value = currentMatrixData.goal_threshold;
+            if (thresholdSelect) {
+                thresholdSelect.value = currentMatrixData.goal_threshold;
+                if (window.syncCustomSelectUI) window.syncCustomSelectUI("goal-threshold-select");
+            }
         }
 
         renderMatrix(currentMatrixData);
@@ -124,43 +127,121 @@ window.toggleParentSubtasks = function(parentId, event) {
     }
 };
 
-// --- Responsive Column Geometry Helper ---
-function computeResponsiveColumnWidths(numDays) {
+// --- Responsive Column Geometry Helper (Sized to Longest Task Title) ---
+let _measureCtx = null;
+function measureTextWidthPx(text, font) {
+    if (!_measureCtx) {
+        const canvas = document.createElement("canvas");
+        _measureCtx = canvas.getContext("2d");
+    }
+    _measureCtx.font = font;
+    return _measureCtx.measureText(text || "").width;
+}
+
+function computeResponsiveColumnWidths(numDays, taskRows = []) {
     const wrapper = document.getElementById("matrix-scroll-wrapper") || document.getElementById("view-matrix");
     const containerWidth = wrapper ? wrapper.clientWidth : (window.innerWidth - 64);
+    const isMobile = window.innerWidth < 640;
+    const collapsedSet = getCollapsedSubtaskSet();
+    const parentIdsWithSubtasks = new Set(
+        taskRows.filter(r => r.task && r.task.parent_id).map(r => r.task.parent_id)
+    );
 
-    const minTaskWidth = 155;
-    const minDayWidth = 30;
-    const minTotalWidth = 48;
-    const minNeeded = minTaskWidth + (numDays * minDayWidth) + minTotalWidth;
+    // Measure longest visible task / subtask title tightly so no wasted gap appears and max date columns show
+    let maxNeededTaskWidth = 152;
+    taskRows.forEach(row => {
+        const t = row.task;
+        if (!t) return;
+        const isSpecial = row.is_goal || row.is_full_day || ["goal", "full day"].includes(t.title.trim().toLowerCase());
+        if (isSpecial) return;
 
-    if (containerWidth >= minNeeded && containerWidth > 768) {
-        const available = containerWidth - 2;
-        let taskWidth = Math.min(200, Math.max(155, Math.floor(available * 0.145)));
-        let totalWidth = Math.min(56, Math.max(48, Math.floor(available * 0.045)));
-        let remaining = available - taskWidth - totalWidth;
-        let dayWidth = Math.floor(remaining / numDays);
+        const isSub = Boolean(t.parent_id);
+        if (isSub && collapsedSet.has(t.parent_id)) return;
 
-        if (dayWidth > 38) {
-            dayWidth = 38;
-            taskWidth = Math.min(220, available - (numDays * dayWidth) - totalWidth);
+        const font = isSub
+            ? "400 12px system-ui, -apple-system, sans-serif"
+            : (isMobile ? "700 12px system-ui, -apple-system, sans-serif" : "700 14px system-ui, -apple-system, sans-serif");
+        const textPx = measureTextWidthPx(t.title, font);
+        const hasSub = !isSub && parentIdsWithSubtasks.has(t.id);
+        const overhead = isSub ? 86 : (hasSub ? 104 : 80);
+        const needed = Math.ceil(textPx + overhead);
+        if (needed > maxNeededTaskWidth) {
+            maxNeededTaskWidth = needed;
         }
+    });
 
+    // Cap reasonably on tiny mobile screens so day cells stay usable; never expand past longest needed title
+    const maxCap = containerWidth < 640 ? Math.max(152, Math.floor(containerWidth * 0.56)) : 360;
+    const taskWidth = Math.min(maxCap, maxNeededTaskWidth);
+    const totalWidth = containerWidth < 640 ? 48 : 52;
+    const available = containerWidth - 2;
+    const remaining = available - taskWidth - totalWidth;
+    const calcDayWidth = Math.floor(remaining / numDays);
+
+    if (calcDayWidth >= 31 && containerWidth > 768) {
+        const dayWidth = Math.min(38, calcDayWidth);
         return {
             taskCol: `${taskWidth}px`,
             dayCol: `${dayWidth}px`,
             totalCol: `${totalWidth}px`,
+            taskWidthNum: taskWidth,
+            dayWidthNum: dayWidth,
+            totalWidthNum: totalWidth,
             fitsScreen: true
         };
     } else {
+        const dayWidth = containerWidth < 640 ? 32 : 34;
         return {
-            taskCol: "160px",
-            dayCol: "33px",
-            totalCol: "50px",
+            taskCol: `${taskWidth}px`,
+            dayCol: `${dayWidth}px`,
+            totalCol: `${totalWidth}px`,
+            taskWidthNum: taskWidth,
+            dayWidthNum: dayWidth,
+            totalWidthNum: totalWidth,
             fitsScreen: false
         };
     }
 }
+
+let lastScrolledMonthKey = null;
+function scrollTodayIntoView(widths, todayIndex) {
+    const wrapper = document.getElementById("matrix-scroll-wrapper");
+    if (!wrapper || todayIndex < 0) return;
+
+    const applyScroll = () => {
+        const w = document.getElementById("matrix-scroll-wrapper");
+        if (!w) return;
+        const visibleMiddle = w.clientWidth - widths.taskWidthNum - widths.totalWidthNum;
+        if (visibleMiddle <= 0) return;
+
+        const todayHeader = w.querySelector(".today-header");
+        let targetScroll;
+        if (todayHeader && todayHeader.offsetWidth > 0) {
+            const todayLeft = todayHeader.offsetLeft - widths.taskWidthNum;
+            targetScroll = todayLeft - ((visibleMiddle - todayHeader.offsetWidth) / 2);
+        } else {
+            const todayOffsetFromDaysStart = todayIndex * widths.dayWidthNum;
+            targetScroll = todayOffsetFromDaysStart - ((visibleMiddle - widths.dayWidthNum) / 2);
+        }
+        w.scrollLeft = Math.max(0, Math.round(targetScroll));
+    };
+
+    applyScroll();
+    requestAnimationFrame(applyScroll);
+    setTimeout(applyScroll, 60);
+    setTimeout(applyScroll, 200);
+    setTimeout(applyScroll, 450);
+}
+
+window.addEventListener("load", () => {
+    if (currentMatrixData && (!window.state || window.state.activeView === "matrix")) {
+        const todayIndex = (currentMatrixData.days || []).findIndex(d => d.is_today);
+        if (todayIndex !== -1) {
+            const widths = computeResponsiveColumnWidths(currentMatrixData.num_days, currentMatrixData.matrix || []);
+            scrollTodayIntoView(widths, todayIndex);
+        }
+    }
+});
 
 // Debounced Window Resize Handler for Matrix
 let matrixResizeTimer = null;
@@ -168,6 +249,7 @@ window.addEventListener("resize", () => {
     clearTimeout(matrixResizeTimer);
     matrixResizeTimer = setTimeout(() => {
         if (currentMatrixData && (!window.state || window.state.activeView === "matrix")) {
+            lastScrolledMonthKey = null;
             renderMatrix(currentMatrixData);
         }
     }, 150);
@@ -180,7 +262,7 @@ function renderMatrix(data) {
     const taskRows = data.matrix;
     const regularHabits = taskRows.filter(r => !r.is_goal && !r.is_full_day && !r.task.parent_id);
 
-    const widths = computeResponsiveColumnWidths(numDays);
+    const widths = computeResponsiveColumnWidths(numDays, taskRows);
     table.style.setProperty("--task-col-width", widths.taskCol);
     table.style.setProperty("--day-col-width", widths.dayCol);
     table.style.setProperty("--total-col-width", widths.totalCol);
@@ -206,7 +288,7 @@ function renderMatrix(data) {
         <th class="sticky-top-left bg-slate-900 border-r border-b border-slate-800 px-2 py-2 text-xs font-bold text-slate-300" style="border-left: 3.5px solid transparent !important;">
             <div class="flex items-center justify-between gap-1">
                 <span class="text-amber-400 font-extrabold tracking-wide uppercase truncate">${data.month_name.slice(0, 3)} ${data.year}</span>
-                <span class="text-[10px] text-slate-400 px-1.5 py-0.5 rounded bg-slate-800 font-medium whitespace-nowrap">${regularHabits.length} Habits</span>
+                <span class="text-[10px] text-slate-400 px-1.5 py-0.5 rounded bg-slate-800 font-medium whitespace-nowrap">${regularHabits.length} Tasks</span>
             </div>
         </th>
     `;
@@ -246,17 +328,21 @@ function renderMatrix(data) {
             <td class="${leftStickyClass} px-2 py-2 transition-colors" style="border-left: 3.5px solid ${leftBorderColor} !important;">
                 <div class="flex items-center justify-between gap-1">
                     <div class="flex items-center gap-1.5 overflow-hidden flex-1 min-w-0">
+                        <div class="p-1 flex items-center justify-center flex-shrink-0">
+                            ${isGoalTask ? '<i data-lucide="target" class="w-3.5 h-3.5 text-amber-400"></i>' : '<i data-lucide="sun" class="w-3.5 h-3.5 text-amber-400"></i>'}
+                        </div>
                         <div class="truncate flex-1 min-w-0">
-                            <span class="font-bold text-xs sm:text-sm truncate flex items-center gap-1.5 ${isGoalTask ? 'text-amber-400 font-black' : 'text-amber-300 font-bold'}">
-                                ${isGoalTask ? '<i data-lucide="target" class="w-3.5 h-3.5 text-amber-400 inline flex-shrink-0"></i>' : '<i data-lucide="sun" class="w-3.5 h-3.5 text-amber-400 inline flex-shrink-0"></i>'}
-                                <span class="truncate">${task.title}</span>
+                            <span class="font-bold text-xs sm:text-sm truncate block ${isGoalTask ? 'text-amber-400 font-black' : 'text-amber-300 font-bold'}">
+                                ${task.title}
                             </span>
                         </div>
                     </div>
                     ${isGoalTask ? `
-                    <span class="text-[10px] text-amber-500/80 px-1 py-0.5 rounded bg-amber-500/10 font-medium flex-shrink-0" title="Auto-ticks when target is met or Full Day is checked">Auto</span>
+                    <select id="goal-threshold-select" onchange="updateGoalThreshold(this.value)" onclick="event.stopPropagation()" class="flex-shrink-0 text-[11px] font-bold rounded cursor-pointer focus:outline-none" title="Auto-ticks Goal when this many tasks (or Full Day) are completed">
+                        ${[1, 2, 3, 4, 5, 6, 7].map(n => `<option value="${n}" ${Number(data.goal_threshold || (window.state ? window.state.goalThreshold : 3) || 3) === n ? 'selected' : ''}>${n}</option>`).join('')}
+                    </select>
                     ` : `
-                    <span class="text-[10px] text-amber-400/80 px-1 py-0.5 rounded bg-amber-400/10 font-medium flex-shrink-0" title="If checked with >=1 task done, Goal counts as achieved">1-Task</span>
+                    <span class="text-[10px] text-amber-400/80 px-1 py-0.5 rounded bg-amber-400/10 font-medium flex-shrink-0 whitespace-nowrap" title="If checked with >=1 task done, Goal counts as achieved">1 Task</span>
                     `}
                 </div>
             </td>
@@ -370,32 +456,22 @@ function renderMatrix(data) {
                         </div>
                         ` : ''}
                         ${isSubtask ? `<i data-lucide="corner-down-right" class="w-3.5 h-3.5 text-blue-400/80 flex-shrink-0"></i>` : ''}
-                        <div class="truncate flex-1 min-w-0">
+                        <div class="truncate flex-1 min-w-0 ${hasSubtasks ? 'cursor-pointer select-none' : ''}" ${hasSubtasks ? `onclick="toggleParentSubtasks(${task.id}, event)" title="${isCollapsed ? `Click to show ${subtasks.length} subtask${subtasks.length > 1 ? 's' : ''}` : `Click to hide ${subtasks.length} subtask${subtasks.length > 1 ? 's' : ''}`}"` : ''}>
                             <div class="flex items-center gap-1 truncate">
                                 <span class="${isSubtask ? 'text-xs text-slate-300 font-normal leading-tight truncate' : 'font-bold text-xs sm:text-sm text-slate-100 truncate'}">
                                     ${task.title}
                                 </span>
-                                ${hasSubtasks ? `
-                                <button type="button" draggable="false" onclick="toggleParentSubtasks(${task.id}, event)" class="p-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors flex items-center justify-center flex-shrink-0" title="${isCollapsed ? `Expand ${subtasks.length} subtask${subtasks.length > 1 ? 's' : ''}` : `Collapse ${subtasks.length} subtask${subtasks.length > 1 ? 's' : ''}`}">
-                                    <i data-lucide="${isCollapsed ? 'chevron-right' : 'chevron-down'}" class="w-3.5 h-3.5 text-slate-400 hover:text-blue-400"></i>
-                                </button>
-                                ` : ''}
-                                ${hasSubtasks && isCollapsed ? `
-                                <span onclick="toggleParentSubtasks(${task.id}, event)" class="cursor-pointer text-[10px] px-1.5 py-0.2 rounded-full bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 font-medium select-none flex-shrink-0" title="${subtasks.length} subtask${subtasks.length > 1 ? 's' : ''} hidden (click to expand)">
-                                    ${subtasks.length} sub
-                                </span>
-                                ` : ''}
                             </div>
                             ${!isSubtask ? `<span class="text-[10px] text-slate-400 block truncate leading-none mt-0.5">${task.category || 'General'}</span>` : ''}
                         </div>
                     </div>
-                    <div class="flex items-center gap-0.5 flex-shrink-0">
-                        ${!isSubtask ? `
-                        <button draggable="false" onclick='openAddSubtaskModal(${task.id}, "${task.title.replace(/"/g, '&quot;')}")' class="opacity-0 group-hover:opacity-100 p-1 hover:text-emerald-400 text-slate-400 rounded transition-all" title="Add Subtask">
-                            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                    <div class="flex items-center gap-1 flex-shrink-0">
+                        ${hasSubtasks ? `
+                        <button type="button" draggable="false" onclick="toggleParentSubtasks(${task.id}, event)" class="min-w-[20px] h-5 px-1.5 rounded-full bg-blue-500/15 hover:bg-blue-500/25 text-blue-400 text-[11px] font-bold flex items-center justify-center transition-colors select-none" title="${isCollapsed ? `Show ${subtasks.length} subtask${subtasks.length > 1 ? 's' : ''}` : `Hide ${subtasks.length} subtask${subtasks.length > 1 ? 's' : ''}`}">
+                            ${subtasks.length}
                         </button>
                         ` : ''}
-                        <button draggable="false" onclick='openEditTaskModal(${JSON.stringify(task).replace(/'/g, "&apos;")})' class="opacity-0 group-hover:opacity-100 p-1 hover:text-white text-slate-400 rounded transition-opacity" title="${isSubtask ? 'Edit Subtask' : 'Edit Task'}">
+                        <button draggable="false" onclick='event.stopPropagation(); openEditTaskModal(${JSON.stringify(task).replace(/'/g, "&apos;")})' class="p-1 hover:text-white text-slate-400 rounded transition-colors" title="${isSubtask ? 'Edit Subtask' : 'Edit Task'}">
                             <i data-lucide="more-horizontal" class="w-3.5 h-3.5"></i>
                         </button>
                     </div>
@@ -421,7 +497,7 @@ function renderMatrix(data) {
                             data-row-index="${rowIndex}" 
                             data-day-index="${dayIndex}"
                             onchange="onMatrixCellChange(this)"
-                            style="${isDone ? `background-color: ${task.color || '#3b82f6'}; border-color: ${task.color || '#3b82f6'};` : ''}"
+                            style="${(isDone && !isSubtask) ? `background-color: ${task.color || '#3b82f6'}; border-color: ${task.color || '#3b82f6'};` : ''}"
                             title="${task.title} on ${d.date}">
                     </div>
                 </td>
@@ -441,6 +517,18 @@ function renderMatrix(data) {
     html += `</tbody>`;
     table.innerHTML = html;
     lucide.createIcons();
+    if (window.initCustomSelects) window.initCustomSelects();
+
+    const monthKey = `${data.year}-${data.month}`;
+    const todayIndex = days.findIndex(d => d.is_today);
+    if (todayIndex !== -1) {
+        lastScrolledMonthKey = monthKey;
+        scrollTodayIntoView(widths, todayIndex);
+    } else if (lastScrolledMonthKey !== monthKey) {
+        lastScrolledMonthKey = monthKey;
+        const wrapper = document.getElementById("matrix-scroll-wrapper");
+        if (wrapper) wrapper.scrollLeft = 0;
+    }
 }
 
 async function onMatrixCellChange(checkbox) {
@@ -454,10 +542,17 @@ async function onMatrixCellChange(checkbox) {
     const task = currentMatrixData.matrix[rowIndex].task;
     const taskTitle = task.title.trim().toLowerCase();
 
-    // Check count of regular top-level habits completed on this date
+    // Check count of regular habits completed on this date (subtasks count as 1 each; parent counts if no subtask checked)
     let regularDoneOnThisDay = 0;
     let fullDayRowIndex = -1;
     let goalRowIndex = -1;
+
+    const subtaskParentsChecked = new Set();
+    currentMatrixData.matrix.forEach(r => {
+        if (r.task.parent_id && r.cells[dayIndex]) {
+            subtaskParentsChecked.add(r.task.parent_id);
+        }
+    });
 
     currentMatrixData.matrix.forEach((r, idx) => {
         const t = r.task.title.trim().toLowerCase();
@@ -465,8 +560,12 @@ async function onMatrixCellChange(checkbox) {
             goalRowIndex = idx;
         } else if (t === "full day") {
             fullDayRowIndex = idx;
-        } else if (!r.task.parent_id) {
+        } else if (r.task.parent_id) {
             if (r.cells[dayIndex]) regularDoneOnThisDay++;
+        } else {
+            if (r.cells[dayIndex] && !subtaskParentsChecked.has(r.task.id)) {
+                regularDoneOnThisDay++;
+            }
         }
     });
 
@@ -481,6 +580,19 @@ async function onMatrixCellChange(checkbox) {
         return;
     }
 
+    // Guard: Cannot untick a parent task while any of its subtasks are ticked
+    if (!task.parent_id && !isChecked && taskTitle !== "goal" && taskTitle !== "full day") {
+        const hasCheckedSubtask = currentMatrixData.matrix.some(r => r.task.parent_id === taskId && r.cells[dayIndex]);
+        if (hasCheckedSubtask) {
+            checkbox.checked = true;
+            checkbox.style.backgroundColor = task.color || "#3b82f6";
+            checkbox.style.borderColor = task.color || "#3b82f6";
+            currentMatrixData.matrix[rowIndex].cells[dayIndex] = true;
+            showToast("Cannot uncheck a task while any of its subtasks are checked", "error");
+            return;
+        }
+    }
+
     if (taskTitle === "full day") {
         if (isChecked) {
             checkbox.style.backgroundColor = "#f59e0b";
@@ -491,6 +603,10 @@ async function onMatrixCellChange(checkbox) {
             checkbox.style.borderColor = "rgba(148, 163, 184, 0.4)";
             checkbox.style.boxShadow = "none";
         }
+    } else if (task.parent_id) {
+        // Subtask checkboxes remain uncolored (neutral slate styled in CSS)
+        checkbox.style.backgroundColor = "";
+        checkbox.style.borderColor = "";
     } else {
         if (isChecked) {
             checkbox.style.backgroundColor = task.color || "#3b82f6";
@@ -542,15 +658,28 @@ async function onMatrixCellChange(checkbox) {
         }
     }
 
-    // Recount regular habits after modification
+    // Recount regular habits after modification (subtasks count as 1 each; parent counts if no subtask checked)
     regularDoneOnThisDay = 0;
     let isFullDayCheckedOnThisDay = false;
+    const subtaskParentsCheckedAfter = new Set();
+    currentMatrixData.matrix.forEach(r => {
+        if (r.task.parent_id && r.cells[dayIndex]) {
+            subtaskParentsCheckedAfter.add(r.task.parent_id);
+        }
+    });
+
     currentMatrixData.matrix.forEach(r => {
         const tTitle = r.task.title.trim().toLowerCase();
         if (tTitle === "full day") {
             isFullDayCheckedOnThisDay = Boolean(r.cells[dayIndex]);
-        } else if (tTitle !== "goal" && !r.task.parent_id) {
-            if (r.cells[dayIndex]) regularDoneOnThisDay++;
+        } else if (tTitle !== "goal") {
+            if (r.task.parent_id) {
+                if (r.cells[dayIndex]) regularDoneOnThisDay++;
+            } else {
+                if (r.cells[dayIndex] && !subtaskParentsCheckedAfter.has(r.task.id)) {
+                    regularDoneOnThisDay++;
+                }
+            }
         }
     });
 

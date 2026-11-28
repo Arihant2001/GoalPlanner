@@ -130,6 +130,43 @@ def run_tests():
     assert office_row['cells'][nov20_idx] is True, "Office parent task must automatically tick when POC is checked"
     print("PASS: Ticking subtask automatically ticked parent task!")
 
+    # Unticking parent task while subtask is ticked must be blocked (400 Bad Request)
+    res = client.post('/api/toggle', json={'task_id': office_id, 'date': test_nest_date, 'state': False})
+    assert res.status_code == 400, f"Expected 400 when unticking parent with checked subtask, got {res.status_code}"
+    assert "subtask" in res.get_json()['error'].lower()
+    print("PASS: Unticking parent task while subtask is checked is blocked (400 Bad Request)")
+
+    # Test that 2 subtasks count as 2 towards daily goal target
+    # Create 2nd subtask under Office Work
+    res = client.post('/api/tasks', json={'title': 'POC Subtask 2', 'parent_id': office_id})
+    assert res.status_code in (200, 201)
+    poc_task_2 = res.get_json()['task']
+
+    # Set threshold to 2 for Nov 2026
+    client.post('/api/settings/threshold', json={'threshold': 2, 'year': 2026, 'month': 11})
+    test_subtask_goal_date = '2026-11-21'
+    nov21_idx = 20
+
+    # Clear nov 21 for all tasks (subtasks first so parent uncheck rule is respected)
+    all_u1_tasks = client.get('/api/tasks').get_json()['tasks']
+    all_u1_tasks.sort(key=lambda x: 0 if x.get('parent_id') else 1)
+    for t in all_u1_tasks:
+        if t['title'].lower() != 'goal':
+            client.post('/api/toggle', json={'task_id': t['id'], 'date': test_subtask_goal_date, 'state': False})
+
+    # Check 1 subtask: Goal should be False (threshold 2)
+    client.post('/api/toggle', json={'task_id': poc_task['id'], 'date': test_subtask_goal_date, 'state': True})
+    m_res = client.get('/api/matrix?year=2026&month=11').get_json()['data']
+    goal_cells = m_res['matrix'][0]['cells']
+    assert goal_cells[nov21_idx] is False, "1 subtask should count as 1, so Goal is not achieved with threshold 2"
+
+    # Check 2nd subtask: Now 2 subtasks checked -> Goal MUST be achieved!
+    client.post('/api/toggle', json={'task_id': poc_task_2['id'], 'date': test_subtask_goal_date, 'state': True})
+    m_res = client.get('/api/matrix?year=2026&month=11').get_json()['data']
+    goal_cells = m_res['matrix'][0]['cells']
+    assert goal_cells[nov21_idx] is True, "2 subtasks checked MUST count as 2 towards Goal target and achieve Goal!"
+    print("PASS: 2 subtasks checked count as 2 towards daily goal target!")
+
     # 9. Test Multi-User Isolation: User 2 registering and seeing a completely fresh dashboard
     client2 = app.test_client()
     u2_username = "bob_test_user"
@@ -257,14 +294,80 @@ def run_tests():
     assert 'tasks' in export_json and 'categories' in export_json
     print(f"PASS: Exported backup for User 1 ({len(export_json['tasks'])} tasks)")
 
-    # Import into User 2 via /api/import
-    res = client2.post('/api/import', json=export_json)
+    # Import into dedicated User 3 via /api/import
+    client3 = app.test_client()
+    u3_username = "import_test_user"
+    u3_password = "password123"
+    res = client3.post('/api/auth/register', json={'username': u3_username, 'password': u3_password})
+    if res.status_code == 400 and 'already taken' in res.get_json().get('error', ''):
+        res = client3.post('/api/auth/login', json={'username': u3_username, 'password': u3_password})
+    assert res.status_code in (200, 201)
+    u3_id = res.get_json()['user']['id']
+
+    res = client3.post('/api/import', json=export_json)
     assert res.status_code == 200, f"Import failed: {res.get_json()}"
     assert res.get_json()['success'] is True
-    print("PASS: Successfully imported backup into User 2 via API!")
+    print("PASS: Successfully imported backup into User 3 via API!")
+
+    # Clean up User 3 imported tasks for complete test idempotency
+    conn = database.get_connection()
+    conn.execute("DELETE FROM tasks WHERE user_id = ? AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')", (u3_id,))
+    conn.commit()
+
+    # 14. Test Monthly Goal Target Independence (e.g. Oct = 2, Nov = 3)
+    res = fresh_client.post('/api/settings/threshold', json={'threshold': 2, 'year': 2026, 'month': 10})
+    assert res.status_code == 200 and res.get_json()['threshold'] == 2
+    res = fresh_client.post('/api/settings/threshold', json={'threshold': 3, 'year': 2026, 'month': 11})
+    assert res.status_code == 200 and res.get_json()['threshold'] == 3
+
+    oct_matrix = fresh_client.get('/api/matrix?year=2026&month=10').get_json()['data']
+    nov_matrix = fresh_client.get('/api/matrix?year=2026&month=11').get_json()['data']
+    assert oct_matrix['goal_threshold'] == 2, f"Expected Oct threshold 2, got {oct_matrix['goal_threshold']}"
+    assert nov_matrix['goal_threshold'] == 3, f"Expected Nov threshold 3, got {nov_matrix['goal_threshold']}"
+    print("PASS: Monthly Goal Target is independent per month (Oct=2, Nov=3)!")
+
+    # 13. Test Profile (Change Username) & Account (Deleted Tasks & Subtasks + Restore)
+    # Unauthenticated change-username blocked
+    res = unauth_client.post('/api/auth/change-username', json={'username': 'hacker_name'})
+    assert res.status_code == 401
+    print("PASS: Unauthenticated change username blocked with 401")
+
+    # Duplicate username blocked
+    res = fresh_client.post('/api/auth/change-username', json={'username': u2_username})
+    assert res.status_code == 400
+    assert "taken" in res.get_json()['error'].lower()
+    print("PASS: Duplicate username rejected with 400")
+
+    # Valid change-username & restore back
+    res = fresh_client.post('/api/auth/change-username', json={'username': 'arihant_renamed'})
+    assert res.status_code == 200
+    assert res.get_json()['user']['username'] == 'arihant_renamed'
+    res = fresh_client.post('/api/auth/change-username', json={'username': u1_username})
+    assert res.status_code == 200
+    print("PASS: Change username succeeded and restored cleanly")
+
+    # Soft delete a task and verify it appears in /api/tasks/deleted
+    res = fresh_client.delete(f'/api/tasks/{poc_task_2["id"]}')
+    assert res.status_code == 200
+    res = fresh_client.get('/api/tasks/deleted')
+    assert res.status_code == 200
+    deleted_ids = [t['id'] for t in res.get_json()['tasks']]
+    assert poc_task_2['id'] in deleted_ids, "Soft-deleted subtask must appear in /api/tasks/deleted"
+
+    # Multi-tenant check: User 2 cannot restore User 1's deleted task
+    res = client2.post(f'/api/tasks/{poc_task_2["id"]}/restore')
+    assert res.status_code == 404
+    print("PASS: Multi-tenant isolation enforced on deleted task restore")
+
+    # User 1 restores the subtask
+    res = fresh_client.post(f'/api/tasks/{poc_task_2["id"]}/restore')
+    assert res.status_code == 200
+    res = fresh_client.get('/api/tasks/deleted')
+    assert poc_task_2['id'] not in [t['id'] for t in res.get_json()['tasks']]
+    print("PASS: Deleted task listed and restored cleanly via API!")
 
     print("\n=========================================")
-    print(" ALL 12 MULTI-USER & REGRESSION TESTS PASSED 100%! ")
+    print(" ALL 13 MULTI-USER & REGRESSION TESTS PASSED 100%! ")
     print("=========================================\n")
 
 if __name__ == '__main__':

@@ -265,6 +265,27 @@ def update_user_password(user_id, password_hash):
     conn.close()
     return True
 
+def update_username(user_id, new_username):
+    clean_name = new_username.strip()
+    if not clean_name or len(clean_name) < 3:
+        raise ValueError("Username must be at least 3 characters long.")
+    if len(clean_name) > 50:
+        raise ValueError("Username must be 50 characters or fewer.")
+        
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND id != ?", (clean_name, user_id))
+    if cursor.fetchone():
+        conn.close()
+        raise ValueError("Username is already taken.")
+        
+    cursor.execute("UPDATE users SET username = ? WHERE id = ?", (clean_name, user_id))
+    conn.commit()
+    cursor.execute("SELECT id, username, created_at FROM users WHERE id = ?", (user_id,))
+    user = dict(cursor.fetchone())
+    conn.close()
+    return user
+
 def seed_user_defaults(user_id, conn=None):
     should_close = False
     if conn is None:
@@ -435,11 +456,39 @@ def set_setting(user_id, key, value):
         recalculate_all_goals(user_id, int(value))
     return value
 
-def get_goal_threshold(user_id):
+def get_goal_threshold(user_id, year=None, month=None):
     try:
+        if year is not None and month is not None:
+            month_key = f"goal_threshold_{int(year):04d}-{int(month):02d}"
+            month_val = get_setting(user_id, month_key, None)
+            if month_val is not None:
+                return int(month_val)
         return int(get_setting(user_id, "goal_threshold", "3"))
-    except ValueError:
+    except (ValueError, TypeError):
         return 3
+
+def set_goal_threshold(user_id, value: int, year=None, month=None):
+    conn = get_connection()
+    cursor = conn.cursor()
+    if year is not None and month is not None:
+        key = f"goal_threshold_{int(year):04d}-{int(month):02d}"
+    else:
+        key = "goal_threshold"
+
+    cursor.execute("SELECT rowid AS rid FROM settings WHERE user_id = ? AND key = ?", (user_id, key))
+    row = cursor.fetchone()
+    if row:
+        cursor.execute("UPDATE settings SET value = ?, updated_at = CURRENT_TIMESTAMP WHERE rowid = ?", (str(value), row["rid"]))
+    else:
+        cursor.execute("INSERT INTO settings (user_id, key, value) VALUES (?, ?, ?)", (user_id, key, str(value)))
+    conn.commit()
+    conn.close()
+
+    if year is not None and month is not None:
+        recalculate_all_goals(user_id, int(value), target_year=int(year), target_month=int(month))
+    else:
+        recalculate_all_goals(user_id, int(value))
+    return int(value)
 
 # ----------------- Auto Goal Logic ----------------- #
 
@@ -461,7 +510,11 @@ def evaluate_goal_for_date(user_id, date_str, conn=None):
         should_close = True
         
     cursor = conn.cursor()
-    threshold = get_goal_threshold(user_id)
+    try:
+        y_str, m_str = date_str[:7].split("-")
+        threshold = get_goal_threshold(user_id, int(y_str), int(m_str))
+    except Exception:
+        threshold = get_goal_threshold(user_id)
     
     goal_id, full_day_id = get_special_task_ids(user_id, cursor)
     if not goal_id:
@@ -476,25 +529,27 @@ def evaluate_goal_for_date(user_id, date_str, conn=None):
         f_row = cursor.fetchone()
         full_day_checked = bool(f_row and f_row["completed"] == 1)
         
-    # Count completed regular top-level tasks (excluding Goal, Full Day, and subtasks)
+    # Count completed regular tasks (each checked subtask counts as 1; parent/standalone counts as 1 only if none of its subtasks are checked)
     excluded_ids = [goal_id]
     if full_day_id:
         excluded_ids.append(full_day_id)
         
     placeholders = ",".join("?" for _ in excluded_ids)
     cursor.execute(f"""
-    SELECT COUNT(DISTINCT t.id) AS cnt
+    SELECT t.id, t.parent_id
     FROM completions c
     JOIN tasks t ON c.task_id = t.id
     WHERE c.user_id = ?
       AND c.date = ? 
       AND c.completed = 1 
       AND t.is_archived = 0
-      AND t.parent_id IS NULL
       AND t.id NOT IN ({placeholders})
     """, [user_id, date_str] + excluded_ids)
     
-    regular_completed = cursor.fetchone()["cnt"]
+    rows = cursor.fetchall()
+    subtask_parents = {r["parent_id"] for r in rows if r["parent_id"] is not None}
+    regular_completed = sum(1 for r in rows if r["parent_id"] is not None) + \
+                        sum(1 for r in rows if r["parent_id"] is None and r["id"] not in subtask_parents)
 
     # Full Day rule: Full Day cannot stay checked if 0 regular tasks are done
     if regular_completed == 0 and full_day_id and full_day_checked:
@@ -530,7 +585,7 @@ def evaluate_goal_for_date(user_id, date_str, conn=None):
         conn.close()
     return bool(goal_state)
 
-def recalculate_all_goals(user_id, threshold: int):
+def recalculate_all_goals(user_id, threshold: int = None, target_year: int = None, target_month: int = None):
     conn = get_connection()
     cursor = conn.cursor()
     
@@ -543,32 +598,70 @@ def recalculate_all_goals(user_id, threshold: int):
     if full_day_id:
         excluded_ids.append(full_day_id)
     placeholders = ",".join("?" for _ in excluded_ids)
+
+    date_filter = ""
+    date_params = []
+    if target_year is not None and target_month is not None:
+        prefix = f"{int(target_year):04d}-{int(target_month):02d}-"
+        date_filter = "AND c.date LIKE ?"
+        date_params = [prefix + "%"]
     
-    # Dates with regular completions (top-level tasks only)
+    # Dates with regular completions (counting each subtask as 1, and parent if no subtask checked)
     cursor.execute(f"""
-    SELECT c.date, COUNT(DISTINCT t.id) as cnt
+    SELECT c.date, t.id, t.parent_id
     FROM completions c
     JOIN tasks t ON c.task_id = t.id
-    WHERE c.user_id = ? AND c.completed = 1 AND t.is_archived = 0 AND t.parent_id IS NULL AND t.id NOT IN ({placeholders})
-    GROUP BY c.date
-    """, [user_id] + excluded_ids)
-    date_counts = {r["date"]: r["cnt"] for r in cursor.fetchall()}
+    WHERE c.user_id = ? AND c.completed = 1 AND t.is_archived = 0 AND t.id NOT IN ({placeholders}) {date_filter}
+    """, [user_id] + excluded_ids + date_params)
+    all_completions = cursor.fetchall()
+    
+    completions_by_date = {}
+    for r in all_completions:
+        d = r["date"]
+        if d not in completions_by_date:
+            completions_by_date[d] = []
+        completions_by_date[d].append((r["id"], r["parent_id"]))
+        
+    date_counts = {}
+    for d, rows in completions_by_date.items():
+        subtask_parents = {p_id for _, p_id in rows if p_id is not None}
+        cnt = sum(1 for _, p_id in rows if p_id is not None) + \
+              sum(1 for t_id, p_id in rows if p_id is None and t_id not in subtask_parents)
+        date_counts[d] = cnt
     
     # Dates with Full Day checked
     full_day_dates = set()
     if full_day_id:
-        cursor.execute("SELECT date FROM completions WHERE user_id = ? AND task_id = ? AND completed = 1", (user_id, full_day_id))
+        if target_year is not None and target_month is not None:
+            cursor.execute("SELECT date FROM completions WHERE user_id = ? AND task_id = ? AND completed = 1 AND date LIKE ?", (user_id, full_day_id, prefix + "%"))
+        else:
+            cursor.execute("SELECT date FROM completions WHERE user_id = ? AND task_id = ? AND completed = 1", (user_id, full_day_id))
         full_day_dates = {r["date"] for r in cursor.fetchall()}
         
     # Existing Goal dates
-    cursor.execute("SELECT date FROM completions WHERE user_id = ? AND task_id = ? AND completed = 1", (user_id, goal_id))
+    if target_year is not None and target_month is not None:
+        cursor.execute("SELECT date FROM completions WHERE user_id = ? AND task_id = ? AND completed = 1 AND date LIKE ?", (user_id, goal_id, prefix + "%"))
+    else:
+        cursor.execute("SELECT date FROM completions WHERE user_id = ? AND task_id = ? AND completed = 1", (user_id, goal_id))
     existing_goal_dates = {r["date"] for r in cursor.fetchall()}
     
+    threshold_cache = {}
     all_dates = set(date_counts.keys()).union(full_day_dates).union(existing_goal_dates)
     for d_str in all_dates:
         cnt = date_counts.get(d_str, 0)
         fd = d_str in full_day_dates
-        new_state = 1 if (cnt >= threshold or (fd and cnt >= 1)) else 0
+        if target_year is not None and target_month is not None and threshold is not None:
+            eff_threshold = threshold
+        else:
+            ym = d_str[:7]
+            if ym not in threshold_cache:
+                try:
+                    y_part, m_part = ym.split("-")
+                    threshold_cache[ym] = get_goal_threshold(user_id, int(y_part), int(m_part))
+                except Exception:
+                    threshold_cache[ym] = threshold if threshold is not None else get_goal_threshold(user_id)
+            eff_threshold = threshold_cache[ym]
+        new_state = 1 if (cnt >= eff_threshold or (fd and cnt >= 1)) else 0
         
         cursor.execute("""
         INSERT INTO completions (user_id, task_id, date, completed, updated_at)
@@ -761,6 +854,44 @@ def delete_task(user_id, task_id, hard_delete=False):
     conn.close()
     return True
 
+def get_deleted_tasks(user_id):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    SELECT t.*, p.title AS parent_title
+    FROM tasks t
+    LEFT JOIN tasks p ON t.parent_id = p.id AND p.user_id = t.user_id
+    WHERE t.user_id = ? AND t.is_archived = 1
+    ORDER BY t.id DESC
+    """, (user_id,))
+    rows = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+    return rows
+
+def restore_task(user_id, task_id):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, parent_id FROM tasks WHERE id = ? AND user_id = ?", (task_id, user_id))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        return False
+        
+    # Restore the task itself
+    cursor.execute("UPDATE tasks SET is_archived = 0 WHERE id = ? AND user_id = ?", (task_id, user_id))
+    # If it is a subtask whose parent is archived, restore parent as well so it appears in the grid
+    if row["parent_id"]:
+        cursor.execute("UPDATE tasks SET is_archived = 0 WHERE id = ? AND user_id = ?", (row["parent_id"], user_id))
+    else:
+        # If it's a parent task, also restore its archived subtasks
+        cursor.execute("UPDATE tasks SET is_archived = 0 WHERE parent_id = ? AND user_id = ?", (task_id, user_id))
+        
+    conn.commit()
+    conn.close()
+    
+    recalculate_all_goals(user_id)
+    return True
+
 def reorder_tasks(user_id, task_ids):
     conn = get_connection()
     cursor = conn.cursor()
@@ -825,20 +956,39 @@ def toggle_completion(user_id, task_id, date_str, target_state=None):
     else:
         new_state = 0 if (row and row["completed"] == 1) else 1
 
+    # Parent-Subtask rule: cannot uncheck a parent task while any active subtask is checked
+    if task_row["parent_id"] is None and new_state == 0 and t_clean not in ("goal", "full day"):
+        cursor.execute("""
+        SELECT COUNT(*) AS cnt
+        FROM completions c
+        JOIN tasks t ON c.task_id = t.id
+        WHERE c.user_id = ?
+          AND t.parent_id = ?
+          AND t.is_archived = 0
+          AND c.date = ?
+          AND c.completed = 1
+        """, (user_id, task_id, date_str))
+        if cursor.fetchone()["cnt"] > 0:
+            conn.close()
+            raise ValueError("Cannot uncheck a task while any of its subtasks are checked.")
+
     # Full Day rule: Full Day cannot be checked if 0 regular tasks are completed on that date
     if t_clean == "full day" and new_state == 1:
-        cursor.execute("""
-        SELECT COUNT(DISTINCT t.id) AS cnt
+        cursor.execute(f"""
+        SELECT t.id, t.parent_id
         FROM completions c
         JOIN tasks t ON c.task_id = t.id
         WHERE c.user_id = ?
           AND c.date = ?
           AND c.completed = 1
           AND t.is_archived = 0
-          AND t.parent_id IS NULL
           AND LOWER(TRIM(t.title)) NOT IN ('goal', 'full day')
         """, (user_id, date_str))
-        if cursor.fetchone()["cnt"] == 0:
+        rows = cursor.fetchall()
+        subtask_parents = {r["parent_id"] for r in rows if r["parent_id"] is not None}
+        regular_completed = sum(1 for r in rows if r["parent_id"] is not None) + \
+                            sum(1 for r in rows if r["parent_id"] is None and r["id"] not in subtask_parents)
+        if regular_completed == 0:
             conn.close()
             raise ValueError("At least 1 habit must be checked before marking Full Day.")
         
@@ -959,7 +1109,7 @@ def get_matrix(user_id: int, year: int, month: int):
     """, (user_id, start_date, end_date))
     daily_summaries = {r["date"]: dict(r) for r in cursor.fetchall()}
     
-    threshold = get_goal_threshold(user_id)
+    threshold = get_goal_threshold(user_id, year, month)
     conn.close()
     
     task_rows = []
@@ -1144,12 +1294,17 @@ def get_heatmap(user_id: int, year: int, task_id: int = None):
             cur_streak_run = 0
             
     current_streak = 0
+    streak_start = None
+    streak_end = None
     check_date = today
     if today_str not in goal_dates:
         check_date = today - timedelta(days=1)
         
     while check_date >= start:
         if check_date.isoformat() in goal_dates:
+            if streak_end is None:
+                streak_end = check_date.isoformat()
+            streak_start = check_date.isoformat()
             current_streak += 1
             check_date -= timedelta(days=1)
         else:
@@ -1162,6 +1317,8 @@ def get_heatmap(user_id: int, year: int, task_id: int = None):
         "total_active_days": total_active_days,
         "total_completed_actions": total_completed_actions,
         "current_streak": current_streak,
+        "current_streak_start": streak_start,
+        "current_streak_end": streak_end,
         "longest_streak": longest_streak
     }
 
@@ -1360,6 +1517,5 @@ def import_backup(user_id: int, data_dict: dict):
     conn.commit()
     conn.close()
     
-    threshold = get_goal_threshold(user_id)
-    recalculate_all_goals(user_id, threshold)
+    recalculate_all_goals(user_id)
     return True

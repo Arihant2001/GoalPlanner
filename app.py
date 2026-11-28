@@ -12,6 +12,7 @@ app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "goalplanner-secret-key-
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=3650)  # 10 years persistent login
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["TEMPLATES_AUTO_RELOAD"] = True
 
 # Initialize SQLite database schema and migrations on startup
 database.init_db()
@@ -26,8 +27,12 @@ def login_required(f):
 
 @app.route("/")
 def index():
+    from flask import make_response
     now = datetime.now()
-    return render_template("index.html", initial_year=now.year, initial_month=now.month)
+    resp = make_response(render_template("index.html", initial_year=now.year, initial_month=now.month))
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
+    return resp
 
 @app.route("/favicon.ico")
 def favicon():
@@ -118,6 +123,20 @@ def auth_change_password():
     new_hash = generate_password_hash(new_password)
     database.update_user_password(user_id, new_hash)
     return jsonify({"success": True, "message": "Password changed successfully!"})
+
+@app.route("/api/auth/change-username", methods=["POST"])
+@login_required
+def auth_change_username():
+    data = request.get_json() or {}
+    new_username = data.get("username", "").strip()
+    if not new_username or len(new_username) < 3:
+        return jsonify({"success": False, "error": "Username must be at least 3 characters long."}), 400
+    try:
+        user = database.update_username(session["user_id"], new_username)
+        session["username"] = user["username"]
+        return jsonify({"success": True, "user": {"id": user["id"], "username": user["username"]}, "message": "Username updated successfully!"})
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
 
 # ----------------- Categories Endpoints ----------------- #
 
@@ -220,6 +239,20 @@ def delete_task_endpoint(task_id):
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
 
+@app.route("/api/tasks/deleted", methods=["GET"])
+@login_required
+def list_deleted_tasks():
+    tasks = database.get_deleted_tasks(session["user_id"])
+    return jsonify({"success": True, "tasks": tasks})
+
+@app.route("/api/tasks/<int:task_id>/restore", methods=["POST"])
+@login_required
+def restore_task_endpoint(task_id):
+    restored = database.restore_task(session["user_id"], task_id)
+    if not restored:
+        return jsonify({"success": False, "error": "Task not found"}), 404
+    return jsonify({"success": True, "message": "Task restored successfully"})
+
 @app.route("/api/tasks/reorder", methods=["POST"])
 @login_required
 def reorder_tasks_endpoint():
@@ -267,19 +300,26 @@ def goal_threshold_endpoint():
     if request.method == "POST":
         data = request.get_json() or {}
         val = data.get("threshold")
+        year = data.get("year")
+        month = data.get("month")
         if val is None:
             return jsonify({"success": False, "error": "threshold is required"}), 400
         try:
             val = int(val)
             if val < 1:
                 return jsonify({"success": False, "error": "Threshold must be at least 1"}), 400
+            if year is not None and month is not None:
+                year = int(year)
+                month = int(month)
         except ValueError:
-            return jsonify({"success": False, "error": "Threshold must be an integer"}), 400
+            return jsonify({"success": False, "error": "Threshold, year, and month must be integers"}), 400
             
-        saved_val = database.set_setting(user_id, "goal_threshold", val)
+        saved_val = database.set_goal_threshold(user_id, val, year=year, month=month)
         return jsonify({"success": True, "threshold": int(saved_val)})
     else:
-        threshold = database.get_goal_threshold(user_id)
+        year = request.args.get("year", type=int)
+        month = request.args.get("month", type=int)
+        threshold = database.get_goal_threshold(user_id, year=year, month=month)
         return jsonify({"success": True, "threshold": threshold})
 
 @app.route("/api/daily-note", methods=["POST"])

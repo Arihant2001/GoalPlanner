@@ -14,7 +14,16 @@ const state = {
 
 document.addEventListener("DOMContentLoaded", () => {
     initTheme();
+    initCustomSelects();
+    applyAppearancePrefs();
     initStateFromUI();
+    // Ensure Add button and modal labels stay in sync even if an older HTML shell was cached
+    const addBtnSpan = document.querySelector("button[onclick='openAddTaskModal()'] span");
+    if (addBtnSpan) addBtnSpan.textContent = "Add";
+    const mainBtnSpan = document.querySelector("#type-btn-main span");
+    if (mainBtnSpan) mainBtnSpan.textContent = "Task";
+    const parentLabel = document.querySelector("#task-parent-select-group label");
+    if (parentLabel) parentLabel.textContent = "Task Title *";
     checkAuth();
 });
 
@@ -312,8 +321,14 @@ function initStateFromUI() {
     const heatmapYearSelect = document.getElementById("heatmap-year-select");
     const yearlySelect = document.getElementById("yearly-view-year-select");
 
-    if (monthSelect) monthSelect.value = state.currentMonth;
-    if (yearSelect) yearSelect.value = state.currentYear;
+    if (monthSelect) {
+        monthSelect.value = state.currentMonth;
+        syncCustomSelectUI("matrix-month-select");
+    }
+    if (yearSelect) {
+        yearSelect.value = state.currentYear;
+        syncCustomSelectUI("matrix-year-select");
+    }
     if (heatmapYearSelect) heatmapYearSelect.value = state.currentYear;
     if (yearlySelect) yearlySelect.value = state.currentYear;
 }
@@ -472,33 +487,40 @@ async function handleUpdateCategoryName(id, newName, color) {
     }
 }
 
-async function handleDeleteCategory(id, name) {
-    if (!confirm(`Are you sure you want to delete category '${name}'?`)) return;
-
-    try {
-        const res = await fetch(`/api/categories/${id}`, { method: "DELETE" });
-        const json = await res.json();
-        if (json.success) {
-            showToast("Category deleted", "info");
-            await loadCategories();
-        } else {
-            showToast(json.error || "Cannot delete category", "error");
+function handleDeleteCategory(id, name) {
+    showConfirmModal(
+        "Delete Category",
+        `Are you sure you want to delete category '${name}'?`,
+        async () => {
+            try {
+                const res = await fetch(`/api/categories/${id}`, { method: "DELETE" });
+                const json = await res.json();
+                if (json.success) {
+                    showToast("Category deleted", "info");
+                    await loadCategories();
+                } else {
+                    showToast(json.error || "Cannot delete category", "error");
+                }
+            } catch (err) {
+                showToast("Error deleting category", "error");
+            }
         }
-    } catch (err) {
-        showToast("Error deleting category", "error");
-    }
+    );
 }
 
 // ----------------- Goal Threshold Management ----------------- //
 
 async function loadThreshold() {
     try {
-        const res = await fetch("/api/settings/threshold");
+        const res = await fetch(`/api/settings/threshold?year=${state.currentYear}&month=${state.currentMonth}`);
         const json = await res.json();
         if (json.success) {
             state.goalThreshold = json.threshold;
             const thresholdSelect = document.getElementById("goal-threshold-select");
-            if (thresholdSelect) thresholdSelect.value = json.threshold;
+            if (thresholdSelect) {
+                thresholdSelect.value = json.threshold;
+                syncCustomSelectUI("goal-threshold-select");
+            }
             const hint = document.getElementById("threshold-hint-text");
             if (hint) hint.textContent = `${json.threshold} task${json.threshold > 1 ? 's' : ''}`;
         }
@@ -513,11 +535,16 @@ async function updateGoalThreshold(newThreshold) {
         const res = await fetch("/api/settings/threshold", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ threshold: state.goalThreshold })
+            body: JSON.stringify({
+                threshold: state.goalThreshold,
+                year: state.currentYear,
+                month: state.currentMonth
+            })
         });
         const json = await res.json();
         if (json.success) {
-            showToast(`Goal target updated to ${state.goalThreshold} tasks`, "success");
+            const monthName = new Date(state.currentYear, state.currentMonth - 1, 1).toLocaleString(undefined, { month: "short" });
+            showToast(`Goal target for ${monthName} ${state.currentYear} updated to ${state.goalThreshold} task${state.goalThreshold > 1 ? 's' : ''}`, "success");
             const hint = document.getElementById("threshold-hint-text");
             if (hint) hint.textContent = `${state.goalThreshold} task${state.goalThreshold > 1 ? 's' : ''}`;
             if (window.loadMatrix) window.loadMatrix();
@@ -596,8 +623,14 @@ function onDateSelectChange() {
 function updateDateSelects() {
     const monthSelect = document.getElementById("matrix-month-select");
     const yearSelect = document.getElementById("matrix-year-select");
-    if (monthSelect) monthSelect.value = state.currentMonth;
-    if (yearSelect) yearSelect.value = state.currentYear;
+    if (monthSelect) {
+        monthSelect.value = state.currentMonth;
+        syncCustomSelectUI("matrix-month-select");
+    }
+    if (yearSelect) {
+        yearSelect.value = state.currentYear;
+        syncCustomSelectUI("matrix-year-select");
+    }
 }
 
 // ----------------- Tasks Management ----------------- //
@@ -673,6 +706,16 @@ function populateParentHabitDropdown(selectedId = null) {
     }
 }
 
+function updateTaskModalLabels(isSubtask) {
+    const titleInput = document.getElementById("task-title-input");
+    const titleLabel = document.getElementById("task-title-label") || (titleInput ? titleInput.previousElementSibling : null);
+    const deleteBtn = document.getElementById("task-delete-btn");
+    const submitBtn = document.getElementById("task-submit-btn") || document.querySelector("#task-form button[type='submit']");
+    if (titleLabel) titleLabel.textContent = isSubtask ? "Subtask Title *" : "Task Title *";
+    if (deleteBtn) deleteBtn.textContent = isSubtask ? "Delete Subtask" : "Delete Task";
+    if (submitBtn) submitBtn.textContent = isSubtask ? "Save Subtask" : "Save Task";
+}
+
 function setTaskTypeSelection(type) {
     const mainBtn = document.getElementById("type-btn-main");
     const subtaskBtn = document.getElementById("type-btn-subtask");
@@ -681,6 +724,8 @@ function setTaskTypeSelection(type) {
     const categoryGroup = document.getElementById("task-category-group");
     const parentIdInput = document.getElementById("task-parent-id-input");
     const parentSelect = document.getElementById("task-parent-select");
+
+    updateTaskModalLabels(type === "subtask");
 
     if (type === "subtask") {
         if (mainBtn) {
@@ -730,7 +775,7 @@ function onParentSelectChange(selectedId) {
 }
 
 function openAddTaskModal() {
-    document.getElementById("task-modal-title").innerHTML = '<i data-lucide="plus-circle" class="w-5 h-5 text-blue-400"></i> Add New Task';
+    document.getElementById("task-modal-title").innerHTML = '<i data-lucide="plus-circle" class="w-5 h-5 text-blue-400"></i> Add New Task/Subtask';
     document.getElementById("task-id-input").value = "";
     document.getElementById("task-parent-id-input").value = "";
     document.getElementById("task-title-input").value = "";
@@ -757,15 +802,26 @@ function openAddSubtaskModal(parentId, parentTitle) {
     document.getElementById("task-title-input").disabled = false;
     document.getElementById("task-delete-btn").classList.add("hidden");
     document.getElementById("task-add-subtask-modal-btn").classList.add("hidden");
-    
-    // Show Task Type selector and toggle to subtask
+
+    // Hide Task Type selector, Parent Habit dropdown, and Category group (locked to this parent task)
     const typeGroup = document.getElementById("task-type-selector-group");
-    if (typeGroup) typeGroup.classList.remove("hidden");
-    setTaskTypeSelection("subtask");
-    if (parentId) {
-        populateParentHabitDropdown(parentId);
-        onParentSelectChange(parentId);
+    if (typeGroup) typeGroup.classList.add("hidden");
+    const parentSelectGroup = document.getElementById("task-parent-select-group");
+    if (parentSelectGroup) parentSelectGroup.classList.add("hidden");
+    const categoryGroup = document.getElementById("task-category-group");
+    if (categoryGroup) categoryGroup.classList.add("hidden");
+
+    updateTaskModalLabels(true);
+
+    const parentInfo = document.getElementById("task-parent-info");
+    const infoText = document.getElementById("task-parent-info-text");
+    if (infoText) {
+        const parentTaskObj = (state.tasks || []).find(t => Number(t.id) === Number(parentId));
+        const displayParent = parentTitle || (parentTaskObj ? parentTaskObj.title : "Parent task");
+        const catSuffix = parentTaskObj && parentTaskObj.category ? ` (${parentTaskObj.category})` : "";
+        infoText.innerHTML = `Subtask will be nested under <strong class="text-white">${escapeHtmlSafe(displayParent + catSuffix)}</strong>. Checking it automatically ticks the parent habit.`;
     }
+    if (parentInfo) parentInfo.classList.remove("hidden");
 
     document.getElementById("task-modal").classList.remove("hidden");
     lucide.createIcons();
@@ -799,6 +855,7 @@ function openEditTaskModal(task) {
     if (parentSelectGroup) parentSelectGroup.classList.add("hidden");
 
     if (isSubtask) {
+        updateTaskModalLabels(true);
         document.getElementById("task-modal-title").innerHTML = '<i data-lucide="corner-down-right" class="w-5 h-5 text-blue-400"></i> Edit Subtask';
         document.getElementById("task-parent-id-input").value = task.parent_id;
         document.getElementById("task-category-group").classList.add("hidden");
@@ -806,10 +863,11 @@ function openEditTaskModal(task) {
 
         const infoText = document.getElementById("task-parent-info-text");
         if (infoText) {
-            infoText.innerHTML = `Subtask row. Ticking this subtask automatically ticks the parent task.`;
+            infoText.innerHTML = `Ticking this subtask automatically ticks the parent task.`;
         }
         document.getElementById("task-parent-info").classList.remove("hidden");
     } else {
+        updateTaskModalLabels(false);
         document.getElementById("task-modal-title").innerHTML = '<i data-lucide="edit-3" class="w-5 h-5 text-blue-400"></i> Edit Task';
         document.getElementById("task-parent-id-input").value = "";
         document.getElementById("task-category-group").classList.remove("hidden");
@@ -887,29 +945,43 @@ async function handleTaskSubmit(event) {
     }
 }
 
-async function handleTaskDelete() {
+function handleTaskDelete() {
     const taskId = document.getElementById("task-id-input").value;
     if (!taskId) return;
 
-    if (!confirm("Are you sure you want to remove this task?")) {
-        return;
+    const isSubtask = Boolean(document.getElementById("task-parent-id-input")?.value);
+    const subtaskCount = !isSubtask
+        ? (state.tasks || []).filter(t => Number(t.parent_id) === Number(taskId)).length
+        : 0;
+
+    let message = isSubtask
+        ? "Are you sure you want to remove this subtask?"
+        : "Are you sure you want to remove this task?";
+    if (subtaskCount > 0) {
+        message += ` Its ${subtaskCount} subtask${subtaskCount === 1 ? "" : "s"} will also be deleted.`;
     }
 
-    try {
-        const res = await fetch(`/api/tasks/${taskId}`, { method: "DELETE" });
-        const data = await res.json();
-        if (data.success) {
-            showToast("Task removed", "info");
-            closeTaskModal();
-            await loadTasks();
-            if (window.loadMatrix) window.loadMatrix();
-            if (state.activeView === "today") loadTodayChecklist();
-        } else {
-            showToast(data.error || "Could not delete task", "error");
+    showConfirmModal(
+        isSubtask ? "Delete Subtask" : "Delete Task",
+        message,
+        async () => {
+            try {
+                const res = await fetch(`/api/tasks/${taskId}`, { method: "DELETE" });
+                const data = await res.json();
+                if (data.success) {
+                    showToast(isSubtask ? "Subtask removed" : "Task removed", "info");
+                    closeTaskModal();
+                    await loadTasks();
+                    if (window.loadMatrix) window.loadMatrix();
+                    if (state.activeView === "today") loadTodayChecklist();
+                } else {
+                    showToast(data.error || "Could not delete task", "error");
+                }
+            } catch (err) {
+                showToast("Error deleting task", "error");
+            }
         }
-    } catch (err) {
-        showToast("Error deleting task", "error");
-    }
+    );
 }
 
 // ----------------- Today's Checklist View ----------------- //
@@ -1087,6 +1159,8 @@ async function toggleTodayItem(taskId, currentState) {
         if (data.success) {
             loadTodayChecklist();
             if (window.loadHeatmap) window.loadHeatmap(false);
+        } else {
+            showToast(data.error || "Failed to update task status", "error");
         }
     } catch (err) {
         showToast("Error updating task status", "error");
@@ -1221,26 +1295,185 @@ async function handleBackupImport() {
 
 // ----------------- Theme & Toast Utilities ----------------- //
 
-function initTheme() {
+function getThemeMode() {
     const saved = localStorage.getItem("goalplanner_theme");
-    const isDark = saved ? saved === "dark" : true;
+    if (saved === "light" || saved === "dark" || saved === "system") return saved;
+    return "system";
+}
+
+function applyThemeFromMode(mode) {
+    const isDark = mode === "system"
+        ? window.matchMedia("(prefers-color-scheme: dark)").matches
+        : mode === "dark";
     document.documentElement.classList.toggle("dark", isDark);
-    updateThemeIcon(isDark);
+    updateThemeOptionsUI(mode);
 }
 
-function toggleTheme() {
-    const isDark = document.documentElement.classList.toggle("dark");
-    localStorage.setItem("goalplanner_theme", isDark ? "dark" : "light");
-    updateThemeIcon(isDark);
-}
-
-function updateThemeIcon(isDark) {
-    const icon = document.getElementById("theme-icon");
-    if (icon) {
-        icon.setAttribute("data-lucide", isDark ? "sun" : "moon");
-        lucide.createIcons();
+function initTheme() {
+    const mode = getThemeMode();
+    applyThemeFromMode(mode);
+    if (window.matchMedia) {
+        window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+            if (getThemeMode() === "system") applyThemeFromMode("system");
+        });
     }
 }
+
+function setThemeMode(mode) {
+    localStorage.setItem("goalplanner_theme", mode);
+    applyThemeFromMode(mode);
+}
+
+function updateThemeOptionsUI(activeMode = getThemeMode()) {
+    ["system", "light", "dark"].forEach(m => {
+        const btn = document.getElementById(`theme-opt-${m}`);
+        if (!btn) return;
+        const isActive = m === activeMode;
+        btn.classList.toggle("active", isActive);
+        if (isActive) {
+            btn.classList.add("bg-blue-600", "text-white", "shadow-sm");
+            btn.classList.remove("text-slate-400", "hover:text-white");
+        } else {
+            btn.classList.remove("bg-blue-600", "text-white", "shadow-sm");
+            btn.classList.add("text-slate-400", "hover:text-white");
+        }
+    });
+}
+
+// ----------------- Custom Themed Dropdowns ----------------- //
+
+const CUSTOM_SELECT_IDS = ["matrix-month-select", "matrix-year-select", "goal-threshold-select"];
+
+function initCustomSelects() {
+    CUSTOM_SELECT_IDS.forEach(selectId => {
+        const select = document.getElementById(selectId);
+        if (!select || select.dataset.customized === "1") return;
+        select.dataset.customized = "1";
+        select.classList.add("hidden");
+
+        const isCompact = selectId === "goal-threshold-select";
+        const oldMenu = document.getElementById(`${selectId}-menu`);
+        if (oldMenu) oldMenu.remove();
+
+        const wrapper = document.createElement("div");
+        wrapper.className = isCompact
+            ? "relative inline-block flex-shrink-0 custom-select-wrapper"
+            : "relative w-auto flex-shrink-0 custom-select-wrapper";
+        wrapper.dataset.for = selectId;
+
+        const trigger = document.createElement("button");
+        trigger.type = "button";
+        trigger.id = `${selectId}-trigger`;
+        trigger.className = isCompact
+            ? "custom-select-trigger bg-amber-500/10 text-amber-300 text-[11px] font-bold rounded-md px-1.5 py-0.5 border border-amber-500/30 flex items-center gap-1 hover:bg-amber-500/20 transition-colors cursor-pointer"
+            : "custom-select-trigger w-auto h-7 sm:h-9 px-2 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-xs sm:text-sm font-semibold flex items-center justify-between gap-1 sm:gap-2 transition-colors cursor-pointer";
+
+        const labelSpan = document.createElement("span");
+        labelSpan.className = "custom-select-label truncate";
+
+        const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        arrow.setAttribute("viewBox", "0 0 24 24");
+        arrow.setAttribute("fill", "none");
+        arrow.setAttribute("stroke", "currentColor");
+        arrow.setAttribute("stroke-width", "2.2");
+        arrow.setAttribute("class", isCompact ? "w-3 h-3 opacity-80 flex-shrink-0" : "w-4 h-4 text-slate-400 flex-shrink-0");
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("stroke-linecap", "round");
+        path.setAttribute("stroke-linejoin", "round");
+        path.setAttribute("d", "M19 9l-7 7-7-7");
+        arrow.appendChild(path);
+
+        trigger.appendChild(labelSpan);
+        trigger.appendChild(arrow);
+
+        const menu = document.createElement("div");
+        menu.id = `${selectId}-menu`;
+        menu.className = isCompact
+            ? "custom-select-menu hidden fixed min-w-[50px] rounded-xl bg-slate-900 border border-slate-800 shadow-2xl py-1 z-[9999]"
+            : "custom-select-menu hidden absolute left-0 top-full mt-1.5 min-w-full w-max rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl py-1.5 z-50";
+
+        Array.from(select.options).forEach(opt => {
+            const item = document.createElement("button");
+            item.type = "button";
+            item.dataset.value = opt.value;
+            item.className = isCompact
+                ? "custom-select-option w-full px-2.5 py-1.5 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-2 transition-colors"
+                : "custom-select-option w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-4 transition-colors";
+            item.innerHTML = `<span>${escapeHtmlSafe(opt.textContent)}</span><span class="custom-select-check hidden text-blue-400 font-bold">✓</span>`;
+            item.addEventListener("click", (e) => {
+                e.stopPropagation();
+                select.value = opt.value;
+                menu.classList.add("hidden");
+                syncCustomSelectUI(selectId);
+                select.dispatchEvent(new Event("change", { bubbles: true }));
+            });
+            menu.appendChild(item);
+        });
+
+        trigger.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const wasHidden = menu.classList.contains("hidden");
+            closeAllCustomSelectMenus();
+            if (wasHidden) {
+                if (isCompact) {
+                    const rect = trigger.getBoundingClientRect();
+                    menu.style.left = `${rect.left}px`;
+                    menu.style.top = `${rect.bottom + 6}px`;
+                }
+                menu.classList.remove("hidden");
+            }
+        });
+
+        wrapper.appendChild(trigger);
+        if (isCompact) {
+            document.body.appendChild(menu);
+        } else {
+            wrapper.appendChild(menu);
+        }
+        select.parentNode.insertBefore(wrapper, select.nextSibling);
+        syncCustomSelectUI(selectId);
+    });
+}
+
+function closeAllCustomSelectMenus() {
+    document.querySelectorAll(".custom-select-menu").forEach(m => m.classList.add("hidden"));
+}
+
+function syncCustomSelectUI(selectId) {
+    const select = document.getElementById(selectId);
+    const wrapper = document.querySelector(`.custom-select-wrapper[data-for="${selectId}"]`);
+    if (!select || !wrapper) return;
+
+    const selectedOpt = select.options[select.selectedIndex];
+    const labelSpan = wrapper.querySelector(".custom-select-label");
+    if (labelSpan && selectedOpt) {
+        const fullText = selectedOpt.textContent;
+        if (selectId === "matrix-month-select") {
+            labelSpan.innerHTML = `<span class="sm:hidden">${escapeHtmlSafe(fullText.slice(0, 3))}</span><span class="hidden sm:inline">${escapeHtmlSafe(fullText)}</span>`;
+        } else {
+            labelSpan.textContent = fullText;
+        }
+    }
+
+    const menu = document.getElementById(`${selectId}-menu`) || wrapper;
+    menu.querySelectorAll(".custom-select-option").forEach(btn => {
+        const isSel = btn.dataset.value === select.value;
+        const check = btn.querySelector(".custom-select-check");
+        btn.classList.toggle("selected", isSel);
+        if (isSel) {
+            btn.classList.add("text-blue-400", "font-bold", "bg-blue-600/10");
+            btn.classList.remove("text-slate-200");
+            if (check) check.classList.remove("hidden");
+        } else {
+            btn.classList.remove("text-blue-400", "font-bold", "bg-blue-600/10");
+            btn.classList.add("text-slate-200");
+            if (check) check.classList.add("hidden");
+        }
+    });
+}
+
+document.addEventListener("click", () => closeAllCustomSelectMenus());
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAllCustomSelectMenus(); });
 
 function showToast(message, type = "info") {
     const container = document.getElementById("toast-container");
@@ -1271,6 +1504,386 @@ function showToast(message, type = "info") {
     }, 3200);
 }
 
+// ----------------- User Menu, Profile, Account & Appearance ----------------- //
+
+function toggleUserMenu(event) {
+    if (event) event.stopPropagation();
+    const menu = document.getElementById("user-dropdown-menu");
+    if (!menu) return;
+    const isHidden = menu.classList.contains("hidden");
+    if (isHidden) {
+        menu.classList.remove("hidden");
+        if (window.lucide) lucide.createIcons();
+    } else {
+        menu.classList.add("hidden");
+    }
+}
+
+function closeUserMenu() {
+    const menu = document.getElementById("user-dropdown-menu");
+    if (menu) menu.classList.add("hidden");
+}
+
+document.addEventListener("click", (e) => {
+    const menu = document.getElementById("user-dropdown-menu");
+    const btn = document.getElementById("user-menu-btn");
+    if (menu && !menu.classList.contains("hidden")) {
+        if (!menu.contains(e.target) && (!btn || !btn.contains(e.target))) {
+            menu.classList.add("hidden");
+        }
+    }
+});
+
+document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeUserMenu();
+});
+
+// 1. Profile Modal (Change Username)
+function openProfileModal() {
+    const modal = document.getElementById("profile-modal");
+    if (!modal) return;
+    const input = document.getElementById("profile-username-input");
+    if (input) input.value = state.user ? state.user.username : "";
+
+    const errBox = document.getElementById("profile-error-box");
+    const succBox = document.getElementById("profile-success-box");
+    if (errBox) errBox.classList.add("hidden");
+    if (succBox) succBox.classList.add("hidden");
+
+    modal.classList.remove("hidden");
+    if (window.lucide) lucide.createIcons();
+    setTimeout(() => {
+        if (input) input.focus();
+    }, 50);
+}
+
+function closeProfileModal() {
+    const modal = document.getElementById("profile-modal");
+    if (modal) modal.classList.add("hidden");
+}
+
+async function handleAuthChangeUsername(event) {
+    event.preventDefault();
+    const input = document.getElementById("profile-username-input");
+    const newUsername = (input?.value || "").trim();
+    const errBox = document.getElementById("profile-error-box");
+    const errText = document.getElementById("profile-error-text");
+    const succBox = document.getElementById("profile-success-box");
+    const succText = document.getElementById("profile-success-text");
+    const btn = document.getElementById("change-username-submit-btn");
+
+    if (errBox) errBox.classList.add("hidden");
+    if (succBox) succBox.classList.add("hidden");
+
+    if (!newUsername || newUsername.length < 3) {
+        if (errBox && errText) {
+            errText.textContent = "Username must be at least 3 characters.";
+            errBox.classList.remove("hidden");
+        }
+        return;
+    }
+
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch("/api/auth/change-username", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username: newUsername })
+        });
+        const json = await res.json();
+        if (json.success && json.user) {
+            state.user = json.user;
+            const nameDisplay = document.getElementById("current-username-display");
+            if (nameDisplay) nameDisplay.textContent = json.user.username;
+            if (succBox && succText) {
+                succText.textContent = json.message || "Username updated!";
+                succBox.classList.remove("hidden");
+            }
+            showToast("Username updated successfully!", "success");
+            setTimeout(() => closeProfileModal(), 1000);
+        } else {
+            if (errBox && errText) {
+                errText.textContent = json.error || "Failed to update username.";
+                errBox.classList.remove("hidden");
+            }
+        }
+    } catch (err) {
+        if (errBox && errText) {
+            errText.textContent = "Network error. Please try again.";
+            errBox.classList.remove("hidden");
+        }
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+// 2. Account Modal (Deleted Tasks & Subtasks, Change Password, Backup & Export)
+function openAccountModal() {
+    const modal = document.getElementById("account-modal");
+    if (!modal) return;
+    modal.classList.remove("hidden");
+    if (window.lucide) lucide.createIcons();
+    loadDeletedTasks();
+}
+
+function closeAccountModal() {
+    const modal = document.getElementById("account-modal");
+    if (modal) modal.classList.add("hidden");
+}
+
+function escapeHtmlSafe(str) {
+    const div = document.createElement("div");
+    div.textContent = str || "";
+    return div.innerHTML;
+}
+
+async function loadDeletedTasks() {
+    const container = document.getElementById("deleted-tasks-list");
+    const countBadge = document.getElementById("deleted-tasks-count");
+    if (!container) return;
+
+    container.innerHTML = `<div class="text-center py-6 text-xs text-slate-500">Loading deleted items...</div>`;
+    try {
+        const res = await fetch("/api/tasks/deleted");
+        const json = await res.json();
+        if (!json.success) {
+            container.innerHTML = `<div class="text-center py-4 text-xs text-red-400">Failed to load deleted items</div>`;
+            return;
+        }
+        const items = json.tasks || [];
+        state.deletedTasks = items;
+        if (countBadge) countBadge.textContent = String(items.length);
+
+        if (items.length === 0) {
+            container.innerHTML = `<div class="text-center py-6 text-xs text-slate-500">No deleted tasks or subtasks.</div>`;
+            return;
+        }
+
+        container.innerHTML = "";
+        items.forEach(item => {
+            const isSub = Boolean(item.parent_id);
+            const row = document.createElement("div");
+            row.className = "flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-950/60 border border-slate-800";
+            const subLabel = isSub
+                ? `<span class="text-[10px] text-blue-400 font-medium">Subtask${item.parent_title ? ` of ${escapeHtmlSafe(item.parent_title)}` : ""}</span>`
+                : `<span class="text-[10px] text-slate-400">${escapeHtmlSafe(item.category || "General")}</span>`;
+
+            row.innerHTML = `
+                <div class="flex items-center gap-2 min-w-0 flex-1">
+                    <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${isSub ? "#3b82f6" : (item.color || "#64748b")}"></span>
+                    <div class="min-w-0 flex-1">
+                        <div class="text-xs font-semibold text-white truncate">${escapeHtmlSafe(item.title)}</div>
+                        <div>${subLabel}</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1 flex-shrink-0">
+                    <button type="button" onclick="restoreDeletedTask(${item.id})" class="px-2 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-[11px] font-semibold flex items-center gap-1 transition-colors" title="Restore">
+                        <i data-lucide="rotate-ccw" class="w-3 h-3"></i>
+                        <span>Restore</span>
+                    </button>
+                    <button type="button" onclick="permanentDeleteTask(${item.id})" class="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 transition-colors" title="Delete Forever">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                    </button>
+                </div>
+            `;
+            container.appendChild(row);
+        });
+        if (window.lucide) lucide.createIcons();
+    } catch (err) {
+        container.innerHTML = `<div class="text-center py-4 text-xs text-red-400">Error loading deleted items</div>`;
+    }
+}
+
+async function restoreDeletedTask(taskId) {
+    try {
+        const res = await fetch(`/api/tasks/${taskId}/restore`, { method: "POST" });
+        const json = await res.json();
+        if (json.success) {
+            showToast("Task restored!", "success");
+            loadDeletedTasks();
+            loadTasks();
+            if (window.loadMatrix) window.loadMatrix();
+            if (window.loadHeatmap) window.loadHeatmap(false);
+        } else {
+            showToast(json.error || "Failed to restore task", "error");
+        }
+    } catch (err) {
+        showToast("Network error restoring task", "error");
+    }
+}
+
+let pendingConfirmAction = null;
+
+function ensureConfirmDeleteModal() {
+    let modal = document.getElementById("confirm-delete-modal");
+    if (!modal) {
+        modal = document.createElement("div");
+        modal.id = "confirm-delete-modal";
+        modal.className = "fixed inset-0 bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4";
+        modal.style.zIndex = "90";
+        modal.innerHTML = `
+            <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+                <div class="flex items-start gap-3">
+                    <div class="p-2.5 rounded-xl bg-red-500/10 text-red-400 border border-red-500/20 flex-shrink-0">
+                        <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+                    </div>
+                    <div class="space-y-1">
+                        <h3 id="confirm-delete-title" class="text-sm font-bold text-white">Delete Forever</h3>
+                        <p id="confirm-delete-message" class="text-xs text-slate-300 leading-relaxed">Permanently delete this item and all its check-in history? This cannot be undone.</p>
+                    </div>
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeConfirmDeleteModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition-colors">
+                        Cancel
+                    </button>
+                    <button type="button" id="confirm-delete-ok-btn" onclick="executeConfirmAction()" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-bold text-white shadow-md shadow-red-600/25 transition-all active:scale-95">
+                        OK
+                    </button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    }
+    return modal;
+}
+
+function showConfirmModal(title, message, onConfirm) {
+    pendingConfirmAction = onConfirm;
+    const modal = ensureConfirmDeleteModal();
+    const titleEl = modal.querySelector("#confirm-delete-title") || modal.querySelector("h3");
+    const msgEl = modal.querySelector("#confirm-delete-message") || modal.querySelector("p");
+    if (titleEl) titleEl.textContent = title;
+    if (msgEl) msgEl.textContent = message;
+
+    modal.classList.remove("hidden");
+    modal.style.display = "flex";
+    if (window.lucide) lucide.createIcons();
+}
+
+function closeConfirmDeleteModal() {
+    pendingConfirmAction = null;
+    const modal = document.getElementById("confirm-delete-modal");
+    if (modal) {
+        modal.classList.add("hidden");
+        modal.style.display = "none";
+    }
+}
+
+async function executeConfirmAction() {
+    const action = pendingConfirmAction;
+    if (!action) return;
+    const okBtn = document.getElementById("confirm-delete-ok-btn");
+    if (okBtn) okBtn.disabled = true;
+    try {
+        await action();
+    } finally {
+        closeConfirmDeleteModal();
+        if (okBtn) okBtn.disabled = false;
+    }
+}
+
+function permanentDeleteTask(taskId) {
+    const deletedSubCount = (state.deletedTasks || []).filter(t => Number(t.parent_id) === Number(taskId)).length;
+    let message = "Permanently delete this item and all its check-in history? This cannot be undone.";
+    if (deletedSubCount > 0) {
+        message = `Permanently delete this item and all its check-in history? Its ${deletedSubCount} subtask${deletedSubCount === 1 ? "" : "s"} will also be permanently deleted. This cannot be undone.`;
+    }
+
+    showConfirmModal(
+        "Delete Forever",
+        message,
+        async () => {
+            try {
+                const res = await fetch(`/api/tasks/${taskId}?hard=true`, { method: "DELETE" });
+                const json = await res.json();
+                if (json.success) {
+                    showToast("Permanently deleted", "info");
+                    loadDeletedTasks();
+                } else {
+                    showToast(json.error || "Failed to delete permanently", "error");
+                }
+            } catch (err) {
+                showToast("Network error deleting task", "error");
+            }
+        }
+    );
+}
+
+// 4. Appearance Modal (Show / Hide Header Items)
+function getAppearancePrefs() {
+    try {
+        const raw = localStorage.getItem("goalplanner_header_prefs");
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            return {
+                showToday: parsed.showToday !== false,
+                showYearly: parsed.showYearly !== false,
+                showStreak: parsed.showStreak !== false
+            };
+        }
+    } catch (e) {}
+    return { showToday: true, showYearly: true, showStreak: true };
+}
+
+function applyAppearancePrefs() {
+    const prefs = getAppearancePrefs();
+    const todayTab = document.getElementById("view-tab-today");
+    const yearlyTab = document.getElementById("view-tab-yearly");
+    const streakBadge = document.getElementById("streak-header-badge");
+
+    if (todayTab) todayTab.classList.toggle("hidden", !prefs.showToday);
+    if (yearlyTab) yearlyTab.classList.toggle("hidden", !prefs.showYearly);
+    if (streakBadge) {
+        streakBadge.classList.toggle("hidden", !prefs.showStreak);
+        streakBadge.classList.toggle("flex", prefs.showStreak);
+    }
+
+    // If active view's tab was hidden, fall back to Monthly Grid
+    if ((!prefs.showToday && state.activeView === "today") || (!prefs.showYearly && state.activeView === "yearly")) {
+        switchView("matrix");
+    }
+}
+
+function openAppearanceModal() {
+    const modal = document.getElementById("appearance-modal");
+    if (!modal) return;
+    // Upgrade any legacy <div> toggle siblings to .appearance-switch in case old HTML was cached
+    modal.querySelectorAll(".appearance-toggle-input").forEach(input => {
+        const next = input.nextElementSibling;
+        if (next && !next.classList.contains("appearance-switch")) {
+            const span = document.createElement("span");
+            span.className = "appearance-switch";
+            next.replaceWith(span);
+        }
+    });
+    updateThemeOptionsUI();
+    const prefs = getAppearancePrefs();
+    const tToday = document.getElementById("toggle-header-today");
+    const tYearly = document.getElementById("toggle-header-yearly");
+    const tStreak = document.getElementById("toggle-header-streak");
+    if (tToday) tToday.checked = prefs.showToday;
+    if (tYearly) tYearly.checked = prefs.showYearly;
+    if (tStreak) tStreak.checked = prefs.showStreak;
+
+    modal.classList.remove("hidden");
+    if (window.lucide) lucide.createIcons();
+}
+
+function closeAppearanceModal() {
+    const modal = document.getElementById("appearance-modal");
+    if (modal) modal.classList.add("hidden");
+}
+
+function onAppearanceToggleChange() {
+    const prefs = {
+        showToday: Boolean(document.getElementById("toggle-header-today")?.checked),
+        showYearly: Boolean(document.getElementById("toggle-header-yearly")?.checked),
+        showStreak: Boolean(document.getElementById("toggle-header-streak")?.checked)
+    };
+    localStorage.setItem("goalplanner_header_prefs", JSON.stringify(prefs));
+    applyAppearancePrefs();
+}
+
 window.openAddTaskModal = openAddTaskModal;
 window.openAddSubtaskModal = openAddSubtaskModal;
 window.openAddSubtaskFromEditModal = openAddSubtaskFromEditModal;
@@ -1286,3 +1899,20 @@ window.showAuthModal = showAuthModal;
 window.openChangePasswordModal = openChangePasswordModal;
 window.closeChangePasswordModal = closeChangePasswordModal;
 window.handleAuthChangePassword = handleAuthChangePassword;
+window.toggleUserMenu = toggleUserMenu;
+window.closeUserMenu = closeUserMenu;
+window.openProfileModal = openProfileModal;
+window.closeProfileModal = closeProfileModal;
+window.handleAuthChangeUsername = handleAuthChangeUsername;
+window.openAccountModal = openAccountModal;
+window.closeAccountModal = closeAccountModal;
+window.restoreDeletedTask = restoreDeletedTask;
+window.permanentDeleteTask = permanentDeleteTask;
+window.closeConfirmDeleteModal = closeConfirmDeleteModal;
+window.executeConfirmAction = executeConfirmAction;
+window.executePermanentDeleteTask = executeConfirmAction;
+window.openAppearanceModal = openAppearanceModal;
+window.closeAppearanceModal = closeAppearanceModal;
+window.onAppearanceToggleChange = onAppearanceToggleChange;
+window.setThemeMode = setThemeMode;
+window.syncCustomSelectUI = syncCustomSelectUI;

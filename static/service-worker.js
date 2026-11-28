@@ -1,6 +1,5 @@
-const CACHE_NAME = "goalplanner-v1";
+const CACHE_NAME = "goalplanner-v2";
 const ASSETS_TO_CACHE = [
-  "/",
   "/static/css/style.css",
   "/static/js/app.js",
   "/static/js/matrix.js",
