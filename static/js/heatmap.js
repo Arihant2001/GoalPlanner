@@ -9,7 +9,11 @@ async function loadHeatmap(renderDOM = true) {
     const taskId = taskSelect ? taskSelect.value : "all";
 
     try {
-        const res = await fetch(`/api/heatmap?year=${year}&task_id=${taskId}`);
+        const d = new Date();
+        const localToday = window.getClientLocalTodayStr
+            ? window.getClientLocalTodayStr()
+            : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        const res = await fetch(`/api/heatmap?year=${year}&task_id=${taskId}&today=${encodeURIComponent(localToday)}`);
         const json = await res.json();
         if (!json.success) return;
 
@@ -22,7 +26,10 @@ async function loadHeatmap(renderDOM = true) {
         document.getElementById("stat-total-actions").textContent = data.total_completed_actions;
 
         // Update Header Streak Badge & Hover Popover
-        updateHeaderStreakBadge(data.current_streak, data.current_streak_start, data.current_streak_end);
+        const todayGoalMet = data.today_goal_met !== undefined
+            ? Boolean(data.today_goal_met)
+            : (data.current_streak_end === localToday);
+        updateHeaderStreakBadge(data.current_streak, data.current_streak_start, data.current_streak_end, todayGoalMet);
 
         const summarySentence = document.getElementById("heatmap-summary-sentence");
         if (summarySentence) {
@@ -46,7 +53,7 @@ function formatStreakDateLabel(isoDate) {
     return dt.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-function updateHeaderStreakBadge(streakCount, startDate, endDate) {
+function updateHeaderStreakBadge(streakCount, startDate, endDate, todayGoalMet = false) {
     const pill = document.getElementById("streak-pill");
     const flame = document.getElementById("streak-flame-icon");
     const counter = document.getElementById("streak-counter-text");
@@ -57,10 +64,11 @@ function updateHeaderStreakBadge(streakCount, startDate, endDate) {
 
     if (counter) counter.textContent = String(streakCount || 0);
 
-    const isActive = Number(streakCount) > 0;
+    const hasStreak = Number(streakCount) > 0;
+    const isColored = Boolean(todayGoalMet) && hasStreak;
     if (pill) {
-        pill.classList.toggle("streak-active", isActive);
-        if (isActive) {
+        pill.classList.toggle("streak-active", isColored);
+        if (isColored) {
             pill.classList.remove("text-slate-400");
             pill.classList.add("text-amber-400");
         } else {
@@ -70,7 +78,7 @@ function updateHeaderStreakBadge(streakCount, startDate, endDate) {
     }
 
     if (flame) {
-        if (isActive) {
+        if (isColored) {
             flame.classList.remove("text-slate-400");
             flame.classList.add("text-amber-500", "fill-amber-500/30");
         } else {
@@ -80,14 +88,15 @@ function updateHeaderStreakBadge(streakCount, startDate, endDate) {
     }
 
     if (hoverTitle && hoverSub) {
-        if (isActive) {
+        if (hasStreak) {
             hoverTitle.textContent = `${streakCount} Day${streakCount === 1 ? "" : "s"} Streak`;
-            hoverTitle.className = "text-sm font-bold text-amber-400";
+            hoverTitle.className = isColored ? "text-sm font-bold text-amber-400" : "text-sm font-bold text-slate-300";
             const startLabel = formatStreakDateLabel(startDate);
             const endLabel = formatStreakDateLabel(endDate);
-            hoverSub.textContent = (startLabel && endLabel && startLabel !== endLabel)
+            const rangeText = (startLabel && endLabel && startLabel !== endLabel)
                 ? `${startLabel} – ${endLabel}`
                 : (startLabel || "Active streak");
+            hoverSub.textContent = isColored ? rangeText : `${rangeText} • Complete today's goal to extend`;
         } else {
             hoverTitle.textContent = "0 Streaks";
             hoverTitle.className = "text-sm font-bold text-slate-400";
@@ -96,7 +105,7 @@ function updateHeaderStreakBadge(streakCount, startDate, endDate) {
     }
 
     if (hoverIcon && hoverIconWrap) {
-        if (isActive) {
+        if (isColored) {
             hoverIcon.classList.remove("text-slate-500");
             hoverIcon.classList.add("text-amber-500", "fill-amber-500/30");
             hoverIconWrap.classList.remove("bg-slate-800");

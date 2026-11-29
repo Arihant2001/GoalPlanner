@@ -366,8 +366,38 @@ def run_tests():
     assert poc_task_2['id'] not in [t['id'] for t in res.get_json()['tasks']]
     print("PASS: Deleted task listed and restored cleanly via API!")
 
+    # 16. Test Yearly Grid View (12 Month columns, no Full Day row, isolated from Monthly Grid & Heatmap)
+    ym_res = fresh_client.get('/api/matrix?year=2026&scope=yearly')
+    assert ym_res.status_code == 200
+    ym_data = ym_res.get_json()['data']
+    assert ym_data['scope'] == 'yearly'
+    assert ym_data['num_days'] == 12
+    assert [d['month_name'] for d in ym_data['days']] == ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    ym_titles = [r['task']['title'].lower() for r in ym_data['matrix']]
+    assert 'goal' in ym_titles, "Yearly grid must have Goal row"
+    assert 'full day' not in ym_titles, "Yearly grid must NOT have Full Day row"
+
+    # Create a yearly task and verify it does NOT appear in monthly tasks
+    yt_res = fresh_client.post('/api/tasks', json={'title': 'Annual Checkup', 'category': 'Mind', 'scope': 'yearly'})
+    assert yt_res.status_code == 201
+    yt_task = yt_res.get_json()['task']
+    assert yt_task['scope'] == 'yearly'
+    monthly_titles = [t['title'] for t in fresh_client.get('/api/tasks?scope=monthly').get_json()['tasks']]
+    assert 'Annual Checkup' not in monthly_titles, "Yearly task must not leak into monthly tasks!"
+
+    # Toggle yearly task in March 2026 (2026-03-01) and set yearly threshold to 1
+    fresh_client.post('/api/settings/threshold', json={'threshold': 1, 'year': 2026, 'scope': 'yearly'})
+    tog_y = fresh_client.post('/api/toggle', json={'task_id': yt_task['id'], 'date': '2026-03-01', 'state': True})
+    assert tog_y.status_code == 200
+    assert tog_y.get_json()['result']['goal_auto_completed'] is True
+    ym_data2 = fresh_client.get('/api/matrix?year=2026&scope=yearly').get_json()['data']
+    assert ym_data2['matrix'][0]['cells'][2] is True, "Yearly Goal for Mar 2026 should be auto-completed"
+    # Clean up test yearly task
+    fresh_client.delete(f'/api/tasks/{yt_task["id"]}')
+    print("PASS: Yearly Grid view (12 months, no Full Day, isolated from Monthly) verified!")
+
     print("\n=========================================")
-    print(" ALL 13 MULTI-USER & REGRESSION TESTS PASSED 100%! ")
+    print(" ALL 14 MULTI-USER & REGRESSION TESTS PASSED 100%! ")
     print("=========================================\n")
 
 if __name__ == '__main__':

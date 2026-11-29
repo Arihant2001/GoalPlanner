@@ -1,25 +1,36 @@
 let currentMatrixData = null;
 
+function getClientLocalTodayStr() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+}
+window.getClientLocalTodayStr = getClientLocalTodayStr;
+
 async function loadMatrix() {
     const table = document.getElementById("matrix-table");
     if (!table) return;
 
     const year = state.currentYear;
     const month = state.currentMonth;
+    const scope = (window.state && window.state.gridMode === "yearly") ? "yearly" : "monthly";
 
     table.innerHTML = `
         <tbody>
             <tr>
                 <td class="text-center py-16 text-slate-500">
                     <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500 mb-2"></div>
-                    <div>Loading monthly matrix...</div>
+                    <div>Loading ${scope} matrix...</div>
                 </td>
             </tr>
         </tbody>
     `;
 
     try {
-        const res = await fetch(`/api/matrix?year=${year}&month=${month}`);
+        const localToday = getClientLocalTodayStr();
+        const res = await fetch(`/api/matrix?year=${year}&month=${month}&scope=${scope}&today=${encodeURIComponent(localToday)}`);
         const json = await res.json();
         if (!json.success) {
             if (json.requires_login && window.showAuthModal) {
@@ -82,7 +93,7 @@ async function loadMatrix() {
 
         renderMatrix(currentMatrixData);
 
-        // Also refresh heatmap & streaks in background
+        // Always refresh monthly streak badge & heatmap in background (even when viewing Yearly grid)
         if (window.loadHeatmap) window.loadHeatmap(false);
 
     } catch (err) {
@@ -138,7 +149,7 @@ function measureTextWidthPx(text, font) {
     return _measureCtx.measureText(text || "").width;
 }
 
-function computeResponsiveColumnWidths(numDays, taskRows = []) {
+function computeResponsiveColumnWidths(numDays, taskRows = [], isYearlyMode = false) {
     const wrapper = document.getElementById("matrix-scroll-wrapper") || document.getElementById("view-matrix");
     const containerWidth = wrapper ? wrapper.clientWidth : (window.innerWidth - 64);
     const isMobile = window.innerWidth < 640;
@@ -148,7 +159,7 @@ function computeResponsiveColumnWidths(numDays, taskRows = []) {
     );
 
     // Measure longest visible task / subtask title tightly so no wasted gap appears and max date columns show
-    let maxNeededTaskWidth = 152;
+    let maxNeededTaskWidth = 172;
     taskRows.forEach(row => {
         const t = row.task;
         if (!t) return;
@@ -171,7 +182,7 @@ function computeResponsiveColumnWidths(numDays, taskRows = []) {
     });
 
     // Cap reasonably on tiny mobile screens so day cells stay usable; never expand past longest needed title
-    const maxCap = containerWidth < 640 ? Math.max(152, Math.floor(containerWidth * 0.56)) : 360;
+    const maxCap = containerWidth < 640 ? Math.max(172, Math.floor(containerWidth * 0.56)) : 360;
     const taskWidth = Math.min(maxCap, maxNeededTaskWidth);
     const totalWidth = containerWidth < 640 ? 48 : 52;
     const available = containerWidth - 2;
@@ -179,7 +190,7 @@ function computeResponsiveColumnWidths(numDays, taskRows = []) {
     const calcDayWidth = Math.floor(remaining / numDays);
 
     if (calcDayWidth >= 31 && containerWidth > 768) {
-        const dayWidth = Math.min(38, calcDayWidth);
+        const dayWidth = isYearlyMode ? Math.min(54, Math.max(38, calcDayWidth)) : Math.min(38, calcDayWidth);
         return {
             taskCol: `${taskWidth}px`,
             dayCol: `${dayWidth}px`,
@@ -190,7 +201,7 @@ function computeResponsiveColumnWidths(numDays, taskRows = []) {
             fitsScreen: true
         };
     } else {
-        const dayWidth = containerWidth < 640 ? 32 : 34;
+        const dayWidth = isYearlyMode ? (containerWidth < 640 ? 38 : 42) : (containerWidth < 640 ? 32 : 34);
         return {
             taskCol: `${taskWidth}px`,
             dayCol: `${dayWidth}px`,
@@ -260,9 +271,37 @@ function renderMatrix(data) {
     const numDays = data.num_days;
     const days = data.days;
     const taskRows = data.matrix;
-    const regularHabits = taskRows.filter(r => !r.is_goal && !r.is_full_day && !r.task.parent_id);
+    const hiddenCategories = window.getHiddenCategorySet ? window.getHiddenCategorySet() : new Set();
 
-    const widths = computeResponsiveColumnWidths(numDays, taskRows);
+    const hiddenParentIds = new Set();
+    taskRows.forEach(r => {
+        const t = r.task;
+        if (!t || r.is_goal || r.is_full_day || t.parent_id) return;
+        const title = t.title.trim().toLowerCase();
+        if (title === "goal" || title === "full day") return;
+        const catKey = (t.category || "General").trim().toLowerCase();
+        if (hiddenCategories.has(catKey)) {
+            hiddenParentIds.add(t.id);
+        }
+    });
+
+    const visibleTaskRows = taskRows.filter(r => {
+        const t = r.task;
+        if (!t) return false;
+        if (hiddenParentIds.has(t.id) || (t.parent_id && hiddenParentIds.has(t.parent_id))) {
+            return false;
+        }
+        return true;
+    });
+
+    const regularHabits = taskRows.filter(r => !r.is_goal && !r.is_full_day && !r.task.parent_id);
+    const visibleRegularHabits = visibleTaskRows.filter(r => !r.is_goal && !r.is_full_day && !r.task.parent_id);
+    const taskCountLabel = hiddenCategories.size > 0
+        ? `${visibleRegularHabits.length}/${regularHabits.length} Tasks`
+        : `${regularHabits.length} Tasks`;
+
+    const isYearlyMode = data.scope === "yearly";
+    const widths = computeResponsiveColumnWidths(numDays, visibleTaskRows, isYearlyMode);
     table.style.setProperty("--task-col-width", widths.taskCol);
     table.style.setProperty("--day-col-width", widths.dayCol);
     table.style.setProperty("--total-col-width", widths.totalCol);
@@ -284,23 +323,38 @@ function renderMatrix(data) {
 
     // Row 1: Date Headers
     html += `<tr class="bg-slate-900 border-b border-slate-800">`;
+    const cornerLabel = isYearlyMode ? String(data.year) : `${data.month_name.slice(0, 3)} ${data.year}`;
     html += `
         <th class="sticky-top-left bg-slate-900 border-r border-b border-slate-800 px-2 py-2 text-xs font-bold text-slate-300" style="border-left: 3.5px solid transparent !important;">
-            <div class="flex items-center justify-between gap-1">
-                <span class="text-amber-400 font-extrabold tracking-wide uppercase truncate">${data.month_name.slice(0, 3)} ${data.year}</span>
-                <span class="text-[10px] text-slate-400 px-1.5 py-0.5 rounded bg-slate-800 font-medium whitespace-nowrap">${regularHabits.length} Tasks</span>
+            <div class="flex items-center justify-between gap-1.5">
+                <span class="text-amber-400 font-extrabold tracking-wide uppercase whitespace-nowrap">${cornerLabel}</span>
+                <div class="flex items-center gap-1 flex-shrink-0">
+                    <span class="text-[10px] text-slate-400 px-1.5 py-0.5 rounded bg-slate-800 font-medium whitespace-nowrap">${taskCountLabel}</span>
+                    <button type="button" id="category-filter-btn" onclick="toggleCategoryFilterMenu(event)" class="h-5 px-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-slate-300 text-[10px] font-medium flex items-center gap-1 transition-colors cursor-pointer flex-shrink-0" title="Filter tasks by category">
+                        <i data-lucide="filter" class="w-3 h-3"></i>
+                        <span id="category-filter-badge" class="hidden text-[10px] font-bold leading-none">0</span>
+                    </button>
+                </div>
             </div>
         </th>
     `;
     days.forEach(d => {
-        const weekendClass = d.is_weekend ? "weekend-header text-amber-400/90 font-semibold" : "text-slate-300";
+        const weekendClass = (!isYearlyMode && d.is_weekend) ? "weekend-header text-amber-400/90 font-semibold" : "text-slate-300";
         const todayClass = d.is_today ? "today-header text-blue-400 font-black" : "";
-        html += `
-            <th class="sticky-header bg-slate-900 border-r border-b border-slate-800/60 text-center p-1.5 ${weekendClass} ${todayClass}" title="${d.date} (${d.day_of_week})">
-                <div class="text-[10px] uppercase tracking-tighter opacity-70 leading-none">${d.day_letter}</div>
-                <div class="text-xs font-bold mt-0.5 leading-none">${d.day}</div>
-            </th>
-        `;
+        if (isYearlyMode) {
+            html += `
+                <th class="sticky-header bg-slate-900 border-r border-b border-slate-800/60 text-center p-1.5 ${todayClass}" title="${d.month_name} ${data.year}">
+                    <div class="text-xs font-bold leading-none py-1">${d.month_name}</div>
+                </th>
+            `;
+        } else {
+            html += `
+                <th class="sticky-header bg-slate-900 border-r border-b border-slate-800/60 text-center p-1.5 ${weekendClass} ${todayClass}" title="${d.date} (${d.day_of_week})">
+                    <div class="text-[10px] uppercase tracking-tighter opacity-70 leading-none">${d.day_letter}</div>
+                    <div class="text-xs font-bold mt-0.5 leading-none">${d.day}</div>
+                </th>
+            `;
+        }
     });
     html += `
         <th class="sticky-summary-header bg-slate-900 border-l border-b border-slate-800 p-1 text-center text-xs font-bold text-slate-300">
@@ -313,6 +367,7 @@ function renderMatrix(data) {
         const task = row.task;
         const isGoalTask = row.is_goal || task.title.trim().toLowerCase() === "goal";
         const isFullDayTask = row.is_full_day || task.title.trim().toLowerCase() === "full day";
+        if (isYearlyMode && isFullDayTask) return;
         if (!isGoalTask && !isFullDayTask) return;
 
         const rowClass = isGoalTask ? "goal-row" : "fullday-row";
@@ -337,11 +392,28 @@ function renderMatrix(data) {
                             </span>
                         </div>
                     </div>
-                    ${isGoalTask ? `
+                    ${isGoalTask ? (() => {
+                        const regularMain = taskRows.filter(r => {
+                            const t = r.task;
+                            if (!t) return false;
+                            const title = t.title.trim().toLowerCase();
+                            return !r.is_goal && !r.is_full_day && title !== "goal" && title !== "full day" && !t.parent_id;
+                        });
+                        let effectiveUnits = 0;
+                        regularMain.forEach(r => {
+                            const subCount = taskRows.filter(sr => sr.task && sr.task.parent_id === r.task.id).length;
+                            effectiveUnits += subCount > 0 ? subCount : 1;
+                        });
+                        const maxGoalTarget = Math.max(1, Math.min(7, effectiveUnits));
+                        const rawThreshold = Number(data.goal_threshold || (window.state ? window.state.goalThreshold : 3) || 3);
+                        const selectedThreshold = Math.min(Math.max(1, rawThreshold), maxGoalTarget);
+                        if (currentMatrixData) currentMatrixData._effectiveThreshold = selectedThreshold;
+                        return `
                     <select id="goal-threshold-select" onchange="updateGoalThreshold(this.value)" onclick="event.stopPropagation()" class="flex-shrink-0 text-[11px] font-bold rounded cursor-pointer focus:outline-none" title="Auto-ticks Goal when this many tasks (or Full Day) are completed">
-                        ${[1, 2, 3, 4, 5, 6, 7].map(n => `<option value="${n}" ${Number(data.goal_threshold || (window.state ? window.state.goalThreshold : 3) || 3) === n ? 'selected' : ''}>${n}</option>`).join('')}
+                        ${Array.from({ length: maxGoalTarget }, (_, i) => i + 1).map(n => `<option value="${n}" ${selectedThreshold === n ? 'selected' : ''}>${n}</option>`).join('')}
                     </select>
-                    ` : `
+                    `;
+                    })() : `
                     <span class="text-[10px] text-amber-400/80 px-1 py-0.5 rounded bg-amber-400/10 font-medium flex-shrink-0 whitespace-nowrap" title="If checked with >=1 task done, Goal counts as achieved">1 Task</span>
                     `}
                 </div>
@@ -417,6 +489,7 @@ function renderMatrix(data) {
         const isGoalTask = row.is_goal || task.title.trim().toLowerCase() === "goal";
         const isFullDayTask = row.is_full_day || task.title.trim().toLowerCase() === "full day";
         if (isGoalTask || isFullDayTask) return; // Already rendered in thead!
+        if (hiddenParentIds.has(task.id) || (task.parent_id && hiddenParentIds.has(task.parent_id))) return;
 
         const isSubtask = Boolean(row.is_subtask || task.parent_id);
         const collapsedSet = getCollapsedSubtaskSet();
@@ -518,8 +591,9 @@ function renderMatrix(data) {
     table.innerHTML = html;
     lucide.createIcons();
     if (window.initCustomSelects) window.initCustomSelects();
+    if (window.renderCategoryFilterMenu) window.renderCategoryFilterMenu();
 
-    const monthKey = `${data.year}-${data.month}`;
+    const monthKey = `${data.scope || 'monthly'}-${data.year}-${data.month}`;
     const todayIndex = days.findIndex(d => d.is_today);
     if (todayIndex !== -1) {
         lastScrolledMonthKey = monthKey;
@@ -530,6 +604,12 @@ function renderMatrix(data) {
         if (wrapper) wrapper.scrollLeft = 0;
     }
 }
+
+window.rerenderMatrix = function() {
+    if (currentMatrixData) {
+        renderMatrix(currentMatrixData);
+    }
+};
 
 async function onMatrixCellChange(checkbox) {
     const numDays = (currentMatrixData && currentMatrixData.num_days) || 31;
@@ -718,7 +798,7 @@ async function onMatrixCellChange(checkbox) {
     }
 
     // Evaluate Goal auto-tick on client side for instantaneous UI feedback
-    const threshold = currentMatrixData.goal_threshold || 3;
+    const threshold = currentMatrixData._effectiveThreshold || currentMatrixData.goal_threshold || 3;
     const shouldGoalBeDone = (regularDoneOnThisDay >= threshold) || (isFullDayCheckedOnThisDay && regularDoneOnThisDay >= 1);
 
     if (goalRowIndex !== -1) {
@@ -765,8 +845,8 @@ async function onMatrixCellChange(checkbox) {
             showToast(json.error || "Failed to save checkmark", "error");
             checkbox.checked = !isChecked;
         } else {
-            // Silently update heatmap and streak in background
-            if (window.loadHeatmap) window.loadHeatmap(false);
+            // Silently update heatmap and streak in background (monthly grid only)
+            if ((!currentMatrixData || currentMatrixData.scope !== "yearly") && window.loadHeatmap) window.loadHeatmap(false);
         }
     } catch (err) {
         showToast("Network error syncing task", "error");

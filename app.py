@@ -190,7 +190,8 @@ def delete_category_endpoint(cat_id):
 @login_required
 def list_tasks():
     include_archived = request.args.get("include_archived", "false").lower() == "true"
-    tasks = database.get_all_tasks(session["user_id"], include_archived=include_archived)
+    scope = "yearly" if request.args.get("scope") == "yearly" else "monthly"
+    tasks = database.get_all_tasks(session["user_id"], include_archived=include_archived, scope=scope)
     return jsonify({"success": True, "tasks": tasks})
 
 @app.route("/api/tasks", methods=["POST"])
@@ -205,8 +206,9 @@ def create_task():
         
     category = data.get("category", "Mind")
     parent_id = data.get("parent_id")
+    scope = "yearly" if data.get("scope") == "yearly" else "monthly"
     try:
-        task = database.add_task(session["user_id"], title=title, category=category, parent_id=parent_id)
+        task = database.add_task(session["user_id"], title=title, category=category, parent_id=parent_id, scope=scope)
         return jsonify({"success": True, "task": task}), 201
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
@@ -269,11 +271,17 @@ def get_matrix_data():
     now = datetime.now()
     year = int(request.args.get("year", now.year))
     month = int(request.args.get("month", now.month))
+    today_str = request.args.get("today")
+    scope = "yearly" if request.args.get("scope") == "yearly" else "monthly"
+
+    if scope == "yearly":
+        data = database.get_yearly_grid_matrix(session["user_id"], year, today_str=today_str)
+        return jsonify({"success": True, "data": data})
     
     if month < 1 or month > 12:
         return jsonify({"success": False, "error": "Invalid month"}), 400
         
-    data = database.get_matrix(session["user_id"], year, month)
+    data = database.get_matrix(session["user_id"], year, month, today_str=today_str)
     return jsonify({"success": True, "data": data})
 
 @app.route("/api/toggle", methods=["POST"])
@@ -302,24 +310,27 @@ def goal_threshold_endpoint():
         val = data.get("threshold")
         year = data.get("year")
         month = data.get("month")
+        scope = "yearly" if data.get("scope") == "yearly" else "monthly"
         if val is None:
             return jsonify({"success": False, "error": "threshold is required"}), 400
         try:
             val = int(val)
             if val < 1:
                 return jsonify({"success": False, "error": "Threshold must be at least 1"}), 400
-            if year is not None and month is not None:
+            if year is not None:
                 year = int(year)
+            if month is not None:
                 month = int(month)
         except ValueError:
             return jsonify({"success": False, "error": "Threshold, year, and month must be integers"}), 400
             
-        saved_val = database.set_goal_threshold(user_id, val, year=year, month=month)
+        saved_val = database.set_goal_threshold(user_id, val, year=year, month=month, scope=scope)
         return jsonify({"success": True, "threshold": int(saved_val)})
     else:
         year = request.args.get("year", type=int)
         month = request.args.get("month", type=int)
-        threshold = database.get_goal_threshold(user_id, year=year, month=month)
+        scope = "yearly" if request.args.get("scope") == "yearly" else "monthly"
+        threshold = database.get_goal_threshold(user_id, year=year, month=month, scope=scope)
         return jsonify({"success": True, "threshold": threshold})
 
 @app.route("/api/daily-note", methods=["POST"])
@@ -344,8 +355,9 @@ def get_heatmap_endpoint():
     year = int(request.args.get("year", now.year))
     task_id_param = request.args.get("task_id")
     task_id = int(task_id_param) if task_id_param and task_id_param != "all" else None
+    today_str = request.args.get("today")
     
-    data = database.get_heatmap(session["user_id"], year=year, task_id=task_id)
+    data = database.get_heatmap(session["user_id"], year=year, task_id=task_id, today_str=today_str)
     return jsonify({"success": True, "data": data})
 
 @app.route("/api/yearly-stats", methods=["GET"])

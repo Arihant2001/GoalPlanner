@@ -6,11 +6,13 @@ const state = {
     todayDateStr: new Date().toISOString().split("T")[0],
     selectedDateStr: new Date().toISOString().split("T")[0],
     activeView: "matrix",
+    gridMode: (() => { try { return localStorage.getItem("goalplanner_grid_mode") === "yearly" ? "yearly" : "monthly"; } catch (e) { return "monthly"; } })(),
     tasks: [],
     categories: [],
     goalThreshold: 3,
     streak: 0
 };
+window.state = state;
 
 document.addEventListener("DOMContentLoaded", () => {
     initTheme();
@@ -316,6 +318,21 @@ async function handleAuthChangePassword(event) {
 }
 
 function initStateFromUI() {
+    try {
+        const savedMode = localStorage.getItem("goalplanner_grid_mode");
+        if (savedMode === "yearly" || savedMode === "monthly") {
+            state.gridMode = savedMode;
+        }
+    } catch (e) {}
+
+    syncGridModeToggleUI();
+    renderCategoryFilterMenu();
+    const monthWrapper = document.querySelector('.custom-select-wrapper[data-for="matrix-month-select"]');
+    if (monthWrapper) {
+        monthWrapper.classList.toggle("hidden", state.gridMode === "yearly");
+    }
+    document.documentElement.classList.remove("yearly-mode-init");
+
     const monthSelect = document.getElementById("matrix-month-select");
     const yearSelect = document.getElementById("matrix-year-select");
     const heatmapYearSelect = document.getElementById("heatmap-year-select");
@@ -343,6 +360,7 @@ async function loadCategories() {
             state.categories = json.categories;
             populateCategoryDropdowns();
             renderCategoriesManagerList();
+            renderCategoryFilterMenu();
         }
     } catch (err) {
         console.error("Failed to load categories", err);
@@ -512,7 +530,8 @@ function handleDeleteCategory(id, name) {
 
 async function loadThreshold() {
     try {
-        const res = await fetch(`/api/settings/threshold?year=${state.currentYear}&month=${state.currentMonth}`);
+        const scope = state.gridMode === "yearly" ? "yearly" : "monthly";
+        const res = await fetch(`/api/settings/threshold?year=${state.currentYear}&month=${state.currentMonth}&scope=${scope}`);
         const json = await res.json();
         if (json.success) {
             state.goalThreshold = json.threshold;
@@ -531,6 +550,7 @@ async function loadThreshold() {
 
 async function updateGoalThreshold(newThreshold) {
     state.goalThreshold = parseInt(newThreshold);
+    const scope = state.gridMode === "yearly" ? "yearly" : "monthly";
     try {
         const res = await fetch("/api/settings/threshold", {
             method: "POST",
@@ -538,17 +558,24 @@ async function updateGoalThreshold(newThreshold) {
             body: JSON.stringify({
                 threshold: state.goalThreshold,
                 year: state.currentYear,
-                month: state.currentMonth
+                month: state.currentMonth,
+                scope
             })
         });
         const json = await res.json();
         if (json.success) {
             const monthName = new Date(state.currentYear, state.currentMonth - 1, 1).toLocaleString(undefined, { month: "short" });
-            showToast(`Goal target for ${monthName} ${state.currentYear} updated to ${state.goalThreshold} task${state.goalThreshold > 1 ? 's' : ''}`, "success");
+            const periodLabel = scope === "yearly" ? `${state.currentYear}` : `${monthName} ${state.currentYear}`;
+            showToast(`Goal target for ${periodLabel} updated to ${state.goalThreshold} task${state.goalThreshold > 1 ? 's' : ''}`, "success");
+            if (state.goalThreshold === 7) {
+                setTimeout(() => {
+                    showToast("Maximum target can be 7. Take some rest!", "info");
+                }, 150);
+            }
             const hint = document.getElementById("threshold-hint-text");
             if (hint) hint.textContent = `${state.goalThreshold} task${state.goalThreshold > 1 ? 's' : ''}`;
             if (window.loadMatrix) window.loadMatrix();
-            if (state.activeView === "today") loadTodayChecklist();
+            if (scope === "monthly" && state.activeView === "today") loadTodayChecklist();
         } else {
             showToast(json.error || "Failed to update threshold", "error");
         }
@@ -589,9 +616,53 @@ function switchView(viewName) {
     }
 }
 
-// ----------------- Month / Year Navigation ----------------- //
+// ----------------- Month / Year / Mode Navigation ----------------- //
+
+function syncGridModeToggleUI() {
+    const isYearly = state.gridMode === "yearly";
+    const mBtn = document.getElementById("grid-mode-btn-monthly");
+    const yBtn = document.getElementById("grid-mode-btn-yearly");
+    if (mBtn) {
+        mBtn.classList.toggle("active", !isYearly);
+        mBtn.className = !isYearly
+            ? "grid-mode-btn active h-full px-1.5 sm:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all bg-blue-600 text-white shadow-sm"
+            : "grid-mode-btn h-full px-1.5 sm:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all text-slate-400 hover:text-white";
+    }
+    if (yBtn) {
+        yBtn.classList.toggle("active", isYearly);
+        yBtn.className = isYearly
+            ? "grid-mode-btn active h-full px-1.5 sm:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all bg-blue-600 text-white shadow-sm"
+            : "grid-mode-btn h-full px-1.5 sm:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all text-slate-400 hover:text-white";
+    }
+}
+
+function onGridModeChange(mode) {
+    state.gridMode = mode === "yearly" ? "yearly" : "monthly";
+    try {
+        localStorage.setItem("goalplanner_grid_mode", state.gridMode);
+    } catch (e) {}
+    syncGridModeToggleUI();
+    renderCategoryFilterMenu();
+    const monthWrapper = document.querySelector('.custom-select-wrapper[data-for="matrix-month-select"]');
+    if (monthWrapper) {
+        monthWrapper.classList.toggle("hidden", state.gridMode === "yearly");
+    }
+    document.documentElement.classList.remove("yearly-mode-init");
+    const monthNative = document.getElementById("matrix-month-select");
+    if (monthNative && monthNative.dataset.customized !== "1") {
+        monthNative.classList.toggle("hidden", state.gridMode === "yearly");
+    }
+    loadTasks();
+    if (window.loadMatrix) window.loadMatrix();
+}
 
 function changeMonth(delta) {
+    if (state.gridMode === "yearly") {
+        state.currentYear += delta;
+        updateDateSelects();
+        if (window.loadMatrix) window.loadMatrix();
+        return;
+    }
     state.currentMonth += delta;
     if (state.currentMonth > 12) {
         state.currentMonth = 1;
@@ -637,11 +708,14 @@ function updateDateSelects() {
 
 async function loadTasks() {
     try {
-        const res = await fetch("/api/tasks");
+        const scope = state.gridMode === "yearly" ? "yearly" : "monthly";
+        const res = await fetch(`/api/tasks?scope=${scope}`);
         const data = await res.json();
         if (data.success) {
             state.tasks = data.tasks;
-            populateHeatmapTaskFilter();
+            if (scope === "monthly") {
+                populateHeatmapTaskFilter();
+            }
         }
     } catch (err) {
         console.error("Failed to load tasks", err);
@@ -906,7 +980,7 @@ async function handleTaskSubmit(event) {
         return;
     }
 
-    const payload = { title };
+    const payload = { title, scope: state.gridMode === "yearly" ? "yearly" : "monthly" };
     if (parentId) {
         payload.parent_id = parseInt(parentId);
         payload.category = "";
@@ -1366,10 +1440,10 @@ function initCustomSelects() {
         trigger.id = `${selectId}-trigger`;
         trigger.className = isCompact
             ? "custom-select-trigger bg-amber-500/10 text-amber-300 text-[11px] font-bold rounded-md px-1.5 py-0.5 border border-amber-500/30 flex items-center gap-1 hover:bg-amber-500/20 transition-colors cursor-pointer"
-            : "custom-select-trigger w-auto h-7 sm:h-9 px-2 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-xs sm:text-sm font-semibold flex items-center justify-between gap-1 sm:gap-2 transition-colors cursor-pointer";
+            : "custom-select-trigger w-auto h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-none font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
 
         const labelSpan = document.createElement("span");
-        labelSpan.className = "custom-select-label truncate";
+        labelSpan.className = "custom-select-label truncate leading-none";
 
         const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         arrow.setAttribute("viewBox", "0 0 24 24");
@@ -1437,6 +1511,168 @@ function initCustomSelects() {
 
 function closeAllCustomSelectMenus() {
     document.querySelectorAll(".custom-select-menu").forEach(m => m.classList.add("hidden"));
+    const catMenu = document.getElementById("category-filter-menu");
+    if (catMenu && !catMenu.classList.contains("hidden")) {
+        catMenu.classList.add("hidden");
+        renderCategoryFilterMenu();
+    }
+}
+
+// ----------------- Category Multi-Filter ----------------- //
+
+function getCategoryFilterStorageKey() {
+    const uid = (state.user && state.user.id) || (state.currentUser && state.currentUser.id) || "anon";
+    const scope = state.gridMode === "yearly" ? "yearly" : "monthly";
+    return `goalplanner_hidden_categories_${uid}_${scope}`;
+}
+
+function getHiddenCategorySet() {
+    try {
+        const raw = localStorage.getItem(getCategoryFilterStorageKey());
+        return new Set((raw ? JSON.parse(raw) : []).map(c => String(c).trim().toLowerCase()));
+    } catch (e) {
+        return new Set();
+    }
+}
+window.getHiddenCategorySet = getHiddenCategorySet;
+
+function setHiddenCategorySet(set) {
+    try {
+        localStorage.setItem(getCategoryFilterStorageKey(), JSON.stringify([...set]));
+    } catch (e) {}
+}
+
+function renderCategoryFilterMenu() {
+    const list = document.getElementById("category-filter-list");
+    const badge = document.getElementById("category-filter-badge");
+    const btn = document.getElementById("category-filter-btn");
+    if (!list) return;
+
+    const hiddenSet = getHiddenCategorySet();
+    const cats = state.categories.length > 0
+        ? state.categories
+        : [{ name: "General", color: "#3b82f6" }];
+
+    const allSelected = cats.every(cat => !hiddenSet.has(cat.name.trim().toLowerCase()));
+    const hiddenActiveCount = cats.filter(cat => hiddenSet.has(cat.name.trim().toLowerCase())).length;
+    const selectedCount = cats.length - hiddenActiveCount;
+
+    list.innerHTML = "";
+
+    // 'All' option at top
+    const allItem = document.createElement("button");
+    allItem.type = "button";
+    allItem.className = "category-filter-option w-full px-3.5 py-2 text-left text-xs font-semibold text-slate-100 hover:bg-slate-800 flex items-center justify-between gap-2.5 border-b border-slate-800/70 mb-0.5 transition-colors";
+    allItem.onclick = (e) => toggleAllCategories(e);
+    allItem.innerHTML = `
+        <span class="flex items-center gap-2.5 min-w-0 truncate">
+            <span class="w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 text-[10px] font-bold transition-colors ${allSelected ? 'bg-blue-600 border-blue-500 text-white' : 'border-slate-600 text-transparent'}">✓</span>
+            <span class="truncate">All</span>
+        </span>
+    `;
+    list.appendChild(allItem);
+
+    cats.forEach(cat => {
+        const key = cat.name.trim().toLowerCase();
+        const isVisible = !hiddenSet.has(key);
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "category-filter-option w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-2.5 transition-colors";
+        item.onclick = (e) => toggleCategoryFilter(cat.name, e);
+        item.innerHTML = `
+            <span class="flex items-center gap-2.5 min-w-0 truncate">
+                <span class="w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 text-[10px] font-bold transition-colors ${isVisible ? 'bg-blue-600 border-blue-500 text-white' : 'border-slate-600 text-transparent'}">✓</span>
+                <span class="truncate ${isVisible ? '' : 'opacity-60'}">${escapeHtmlSafe(cat.name)}</span>
+            </span>
+            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${escapeHtmlSafe(cat.color || '#3b82f6')};"></span>
+        `;
+        list.appendChild(item);
+    });
+
+    const menu = document.getElementById("category-filter-menu");
+    const isMenuOpen = menu && !menu.classList.contains("hidden");
+    const showBadge = isMenuOpen || !allSelected;
+
+    if (badge) {
+        if (showBadge) {
+            badge.textContent = String(selectedCount);
+            badge.classList.remove("hidden");
+        } else {
+            badge.classList.add("hidden");
+        }
+    }
+    if (btn) {
+        btn.classList.toggle("category-filter-active", !allSelected);
+        if (!allSelected) {
+            btn.classList.add("border-blue-500/40", "bg-blue-500/10", "text-blue-400");
+            btn.classList.remove("bg-slate-800", "border-slate-700/60", "text-slate-300");
+        } else {
+            btn.classList.remove("border-blue-500/40", "bg-blue-500/10", "text-blue-400");
+            btn.classList.add("bg-slate-800", "border-slate-700/60", "text-slate-300");
+        }
+    }
+}
+window.renderCategoryFilterMenu = renderCategoryFilterMenu;
+
+function toggleCategoryFilterMenu(event) {
+    if (event) event.stopPropagation();
+    const menu = document.getElementById("category-filter-menu");
+    const btn = document.getElementById("category-filter-btn");
+    if (!menu || !btn) return;
+    const wasHidden = menu.classList.contains("hidden");
+    closeAllCustomSelectMenus();
+    if (wasHidden) {
+        const btnRect = btn.getBoundingClientRect();
+        menu.style.left = `${Math.max(8, Math.round(btnRect.left))}px`;
+        menu.style.top = `${Math.round(btnRect.bottom + 6)}px`;
+        menu.classList.remove("hidden");
+        renderCategoryFilterMenu();
+        const rect = menu.getBoundingClientRect();
+        const overflowRight = rect.right - (window.innerWidth - 8);
+        if (overflowRight > 0) {
+            menu.style.left = `${Math.max(8, Math.round(btnRect.left - overflowRight))}px`;
+        }
+    }
+}
+
+function toggleAllCategories(event) {
+    if (event) event.stopPropagation();
+    const cats = state.categories.length > 0
+        ? state.categories
+        : [{ name: "General", color: "#3b82f6" }];
+    const hiddenSet = getHiddenCategorySet();
+    const allSelected = cats.every(cat => !hiddenSet.has(cat.name.trim().toLowerCase()));
+
+    if (allSelected) {
+        const nextSet = new Set(cats.map(cat => cat.name.trim().toLowerCase()));
+        setHiddenCategorySet(nextSet);
+    } else {
+        setHiddenCategorySet(new Set());
+    }
+    renderCategoryFilterMenu();
+    if (window.rerenderMatrix) window.rerenderMatrix();
+}
+
+function toggleCategoryFilter(categoryName, event) {
+    if (event) event.stopPropagation();
+    const key = String(categoryName || "").trim().toLowerCase();
+    if (!key) return;
+    const hiddenSet = getHiddenCategorySet();
+    if (hiddenSet.has(key)) {
+        hiddenSet.delete(key);
+    } else {
+        hiddenSet.add(key);
+    }
+    setHiddenCategorySet(hiddenSet);
+    renderCategoryFilterMenu();
+    if (window.rerenderMatrix) window.rerenderMatrix();
+}
+
+function resetCategoryFilter(event) {
+    if (event) event.stopPropagation();
+    setHiddenCategorySet(new Set());
+    renderCategoryFilterMenu();
+    if (window.rerenderMatrix) window.rerenderMatrix();
 }
 
 function syncCustomSelectUI(selectId) {
@@ -1501,7 +1737,7 @@ function showToast(message, type = "info") {
     setTimeout(() => {
         toast.classList.add("opacity-0", "translate-y-2");
         setTimeout(() => toast.remove(), 300);
-    }, 3200);
+    }, 5000);
 }
 
 // ----------------- User Menu, Profile, Account & Appearance ----------------- //

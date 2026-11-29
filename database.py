@@ -63,6 +63,7 @@ def init_db():
         sort_order INTEGER DEFAULT 0,
         is_archived INTEGER DEFAULT 0,
         parent_id INTEGER DEFAULT NULL,
+        scope TEXT NOT NULL DEFAULT 'monthly',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (parent_id) REFERENCES tasks(id) ON DELETE CASCADE,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -121,6 +122,8 @@ def init_db():
     t_cols = [r["name"] for r in cursor.fetchall()]
     if "parent_id" not in t_cols:
         cursor.execute("ALTER TABLE tasks ADD COLUMN parent_id INTEGER DEFAULT NULL REFERENCES tasks(id) ON DELETE CASCADE")
+    if "scope" not in t_cols:
+        cursor.execute("ALTER TABLE tasks ADD COLUMN scope TEXT NOT NULL DEFAULT 'monthly'")
 
     # Multi-tenant constraint migration: ensure categories has UNIQUE(user_id, name)
     cursor.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='categories'")
@@ -456,9 +459,14 @@ def set_setting(user_id, key, value):
         recalculate_all_goals(user_id, int(value))
     return value
 
-def get_goal_threshold(user_id, year=None, month=None):
+def get_goal_threshold(user_id, year=None, month=None, scope="monthly"):
     try:
-        if year is not None and month is not None:
+        if scope == "yearly" and year is not None:
+            year_key = f"goal_threshold_yearly_{int(year):04d}"
+            year_val = get_setting(user_id, year_key, None)
+            if year_val is not None:
+                return int(year_val)
+        elif year is not None and month is not None:
             month_key = f"goal_threshold_{int(year):04d}-{int(month):02d}"
             month_val = get_setting(user_id, month_key, None)
             if month_val is not None:
@@ -467,10 +475,12 @@ def get_goal_threshold(user_id, year=None, month=None):
     except (ValueError, TypeError):
         return 3
 
-def set_goal_threshold(user_id, value: int, year=None, month=None):
+def set_goal_threshold(user_id, value: int, year=None, month=None, scope="monthly"):
     conn = get_connection()
     cursor = conn.cursor()
-    if year is not None and month is not None:
+    if scope == "yearly" and year is not None:
+        key = f"goal_threshold_yearly_{int(year):04d}"
+    elif year is not None and month is not None:
         key = f"goal_threshold_{int(year):04d}-{int(month):02d}"
     else:
         key = "goal_threshold"
@@ -484,7 +494,9 @@ def set_goal_threshold(user_id, value: int, year=None, month=None):
     conn.commit()
     conn.close()
 
-    if year is not None and month is not None:
+    if scope == "yearly" and year is not None:
+        recalculate_yearly_goals(user_id, int(value), target_year=int(year))
+    elif year is not None and month is not None:
         recalculate_all_goals(user_id, int(value), target_year=int(year), target_month=int(month))
     else:
         recalculate_all_goals(user_id, int(value))
@@ -492,14 +504,53 @@ def set_goal_threshold(user_id, value: int, year=None, month=None):
 
 # ----------------- Auto Goal Logic ----------------- #
 
-def get_special_task_ids(user_id, cursor):
-    cursor.execute("SELECT id FROM tasks WHERE user_id = ? AND LOWER(TRIM(title)) = 'goal' AND is_archived = 0 LIMIT 1", (user_id,))
+def ensure_yearly_goal_task(user_id, conn=None):
+    should_close = False
+    if conn is None:
+        conn = get_connection()
+        should_close = True
+    cursor = conn.cursor()
+    cursor.execute("""
+    SELECT id FROM tasks
+    WHERE user_id = ? AND scope = 'yearly' AND LOWER(TRIM(title)) = 'goal' AND is_archived = 0
+    LIMIT 1
+    """, (user_id,))
+    row = cursor.fetchone()
+    if not row:
+        cursor.execute("""
+        INSERT INTO tasks (user_id, title, category, color, icon, target_frequency, sort_order, scope)
+        VALUES (?, 'Goal', 'Mind', '#eab308', 'target', 'yearly', -2, 'yearly')
+        """, (user_id,))
+        conn.commit()
+        goal_id = cursor.lastrowid
+    else:
+        goal_id = row["id"]
+    if should_close:
+        conn.close()
+    return goal_id
+
+def get_effective_task_units(cursor, user_id, scope="monthly"):
+    cursor.execute("""
+    SELECT id, parent_id
+    FROM tasks
+    WHERE user_id = ? AND scope = ? AND is_archived = 0
+      AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')
+    """, (user_id, scope))
+    rows = cursor.fetchall()
+    parent_ids_with_subs = {r["parent_id"] for r in rows if r["parent_id"] is not None}
+    return sum(1 for r in rows if r["parent_id"] is not None) + \
+           sum(1 for r in rows if r["parent_id"] is None and r["id"] not in parent_ids_with_subs)
+
+def get_special_task_ids(user_id, cursor, scope="monthly"):
+    cursor.execute("SELECT id FROM tasks WHERE user_id = ? AND scope = ? AND LOWER(TRIM(title)) = 'goal' AND is_archived = 0 LIMIT 1", (user_id, scope))
     goal_row = cursor.fetchone()
     goal_id = goal_row["id"] if goal_row else None
     
-    cursor.execute("SELECT id FROM tasks WHERE user_id = ? AND LOWER(TRIM(title)) = 'full day' AND is_archived = 0 LIMIT 1", (user_id,))
-    full_day_row = cursor.fetchone()
-    full_day_id = full_day_row["id"] if full_day_row else None
+    full_day_id = None
+    if scope == "monthly":
+        cursor.execute("SELECT id FROM tasks WHERE user_id = ? AND scope = 'monthly' AND LOWER(TRIM(title)) = 'full day' AND is_archived = 0 LIMIT 1", (user_id,))
+        full_day_row = cursor.fetchone()
+        full_day_id = full_day_row["id"] if full_day_row else None
     
     return goal_id, full_day_id
 
@@ -515,6 +566,9 @@ def evaluate_goal_for_date(user_id, date_str, conn=None):
         threshold = get_goal_threshold(user_id, int(y_str), int(m_str))
     except Exception:
         threshold = get_goal_threshold(user_id)
+    active_units = get_effective_task_units(cursor, user_id, scope="monthly")
+    if active_units > 0:
+        threshold = min(threshold, max(1, min(7, active_units)))
     
     goal_id, full_day_id = get_special_task_ids(user_id, cursor)
     if not goal_id:
@@ -543,6 +597,7 @@ def evaluate_goal_for_date(user_id, date_str, conn=None):
       AND c.date = ? 
       AND c.completed = 1 
       AND t.is_archived = 0
+      AND t.scope = 'monthly'
       AND t.id NOT IN ({placeholders})
     """, [user_id, date_str] + excluded_ids)
     
@@ -611,7 +666,7 @@ def recalculate_all_goals(user_id, threshold: int = None, target_year: int = Non
     SELECT c.date, t.id, t.parent_id
     FROM completions c
     JOIN tasks t ON c.task_id = t.id
-    WHERE c.user_id = ? AND c.completed = 1 AND t.is_archived = 0 AND t.id NOT IN ({placeholders}) {date_filter}
+    WHERE c.user_id = ? AND c.completed = 1 AND t.is_archived = 0 AND t.scope = 'monthly' AND t.id NOT IN ({placeholders}) {date_filter}
     """, [user_id] + excluded_ids + date_params)
     all_completions = cursor.fetchall()
     
@@ -679,30 +734,107 @@ def recalculate_all_goals(user_id, threshold: int = None, target_year: int = Non
     conn.commit()
     conn.close()
 
+def evaluate_yearly_goal_for_month(user_id, date_str, conn=None):
+    should_close = False
+    if conn is None:
+        conn = get_connection()
+        should_close = True
+
+    cursor = conn.cursor()
+    try:
+        year_int = int(date_str[:4])
+        threshold = get_goal_threshold(user_id, year=year_int, scope="yearly")
+    except Exception:
+        threshold = get_goal_threshold(user_id)
+    active_units = get_effective_task_units(cursor, user_id, scope="yearly")
+    if active_units > 0:
+        threshold = min(threshold, max(1, min(7, active_units)))
+
+    goal_id = ensure_yearly_goal_task(user_id, conn=conn)
+    cursor.execute("""
+    SELECT t.id, t.parent_id
+    FROM completions c
+    JOIN tasks t ON c.task_id = t.id
+    WHERE c.user_id = ?
+      AND c.date = ?
+      AND c.completed = 1
+      AND t.is_archived = 0
+      AND t.scope = 'yearly'
+      AND t.id != ?
+    """, (user_id, date_str, goal_id))
+    rows = cursor.fetchall()
+    subtask_parents = {r["parent_id"] for r in rows if r["parent_id"] is not None}
+    regular_completed = sum(1 for r in rows if r["parent_id"] is not None) + \
+                        sum(1 for r in rows if r["parent_id"] is None and r["id"] not in subtask_parents)
+
+    goal_state = 1 if regular_completed >= threshold else 0
+    cursor.execute("""
+    INSERT INTO completions (user_id, task_id, date, completed, updated_at)
+    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(task_id, date) DO UPDATE SET completed = excluded.completed, updated_at = CURRENT_TIMESTAMP
+    """, (user_id, goal_id, date_str, goal_state))
+    conn.commit()
+    if should_close:
+        conn.close()
+    return bool(goal_state)
+
+def recalculate_yearly_goals(user_id, threshold: int = None, target_year: int = None):
+    conn = get_connection()
+    cursor = conn.cursor()
+    goal_id = ensure_yearly_goal_task(user_id, conn=conn)
+    if target_year is None:
+        target_year = date.today().year
+    eff_threshold = threshold if threshold is not None else get_goal_threshold(user_id, year=target_year, scope="yearly")
+    active_units = get_effective_task_units(cursor, user_id, scope="yearly")
+    if active_units > 0:
+        eff_threshold = min(eff_threshold, max(1, min(7, active_units)))
+
+    for m in range(1, 13):
+        d_str = f"{int(target_year):04d}-{m:02d}-01"
+        cursor.execute("""
+        SELECT t.id, t.parent_id
+        FROM completions c
+        JOIN tasks t ON c.task_id = t.id
+        WHERE c.user_id = ? AND c.date = ? AND c.completed = 1 AND t.is_archived = 0 AND t.scope = 'yearly' AND t.id != ?
+        """, (user_id, d_str, goal_id))
+        rows = cursor.fetchall()
+        subtask_parents = {r["parent_id"] for r in rows if r["parent_id"] is not None}
+        cnt = sum(1 for r in rows if r["parent_id"] is not None) + \
+              sum(1 for r in rows if r["parent_id"] is None and r["id"] not in subtask_parents)
+        new_state = 1 if cnt >= eff_threshold else 0
+        cursor.execute("""
+        INSERT INTO completions (user_id, task_id, date, completed, updated_at)
+        VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(task_id, date) DO UPDATE SET completed = excluded.completed, updated_at = CURRENT_TIMESTAMP
+        """, (user_id, goal_id, d_str, new_state))
+
+    conn.commit()
+    conn.close()
+
 # ----------------- Tasks CRUD ----------------- #
 
-def get_all_tasks(user_id, include_archived=False):
+def get_all_tasks(user_id, include_archived=False, scope="monthly"):
     conn = get_connection()
     cursor = conn.cursor()
     
     top_arch = "" if include_archived else "AND is_archived = 0"
     cursor.execute(f"""
     SELECT * FROM tasks 
-    WHERE user_id = ? AND parent_id IS NULL {top_arch}
+    WHERE user_id = ? AND scope = ? AND parent_id IS NULL {top_arch}
     ORDER BY 
         CASE WHEN LOWER(TRIM(title)) = 'goal' THEN 0 
              WHEN LOWER(TRIM(title)) = 'full day' THEN 1 
              ELSE 2 END,
         sort_order ASC, id ASC
-    """, (user_id,))
+    """, (user_id, scope))
     parents = [dict(r) for r in cursor.fetchall()]
     
     sub_arch = "" if include_archived else "AND is_archived = 0"
     cursor.execute(f"""
     SELECT * FROM tasks 
-    WHERE user_id = ? AND parent_id IS NOT NULL {sub_arch}
+    WHERE user_id = ? AND scope = ? AND parent_id IS NOT NULL {sub_arch}
     ORDER BY sort_order ASC, id ASC
-    """, (user_id,))
+    """, (user_id, scope))
     subtasks = [dict(r) for r in cursor.fetchall()]
     conn.close()
     
@@ -718,7 +850,8 @@ def get_all_tasks(user_id, include_archived=False):
             
     return ordered
 
-def add_task(user_id, title, category="General", parent_id=None):
+def add_task(user_id, title, category="General", parent_id=None, scope="monthly"):
+    scope = "yearly" if scope == "yearly" else "monthly"
     clean_title = title.strip().lower()
     if clean_title in ("goal", "full day"):
         raise ValueError(f"Cannot create task named '{title}'. It is a reserved system task.")
@@ -733,7 +866,7 @@ def add_task(user_id, title, category="General", parent_id=None):
             conn.close()
             raise ValueError("Invalid parent task ID.")
             
-        cursor.execute("SELECT * FROM tasks WHERE id = ? AND user_id = ? AND is_archived = 0", (parent_id, user_id))
+        cursor.execute("SELECT * FROM tasks WHERE id = ? AND user_id = ? AND scope = ? AND is_archived = 0", (parent_id, user_id, scope))
         parent_task = cursor.fetchone()
         if not parent_task:
             conn.close()
@@ -756,13 +889,13 @@ def add_task(user_id, title, category="General", parent_id=None):
         color_map = get_category_color_map(user_id)
         color = color_map.get(category, "#3b82f6")
         
-    cursor.execute("SELECT COALESCE(MAX(sort_order), 1) + 1 AS next_order FROM tasks WHERE user_id = ?", (user_id,))
+    cursor.execute("SELECT COALESCE(MAX(sort_order), 1) + 1 AS next_order FROM tasks WHERE user_id = ? AND scope = ?", (user_id, scope))
     next_order = cursor.fetchone()["next_order"]
     
     cursor.execute("""
-    INSERT INTO tasks (user_id, title, category, color, icon, target_frequency, sort_order, parent_id)
-    VALUES (?, ?, ?, ?, 'check-circle', 'daily', ?, ?)
-    """, (user_id, title.strip(), category, color, next_order, parent_id))
+    INSERT INTO tasks (user_id, title, category, color, icon, target_frequency, sort_order, parent_id, scope)
+    VALUES (?, ?, ?, ?, 'check-circle', ?, ?, ?, ?)
+    """, (user_id, title.strip(), category, color, "yearly" if scope == "yearly" else "daily", next_order, parent_id, scope))
     task_id = cursor.lastrowid
     conn.commit()
     
@@ -937,11 +1070,12 @@ def toggle_completion(user_id, task_id, date_str, target_state=None):
     conn = get_connection()
     cursor = conn.cursor()
     
-    cursor.execute("SELECT id, title, parent_id FROM tasks WHERE id = ? AND user_id = ?", (task_id, user_id))
+    cursor.execute("SELECT id, title, parent_id, scope FROM tasks WHERE id = ? AND user_id = ?", (task_id, user_id))
     task_row = cursor.fetchone()
     if not task_row:
         conn.close()
         raise ValueError("Task not found")
+    task_scope = task_row["scope"] or "monthly"
         
     t_clean = task_row["title"].strip().lower()
     if t_clean == "goal":
@@ -1014,7 +1148,10 @@ def toggle_completion(user_id, task_id, date_str, target_state=None):
         """, (user_id, parent_id, date_str))
         
     conn.commit()
-    goal_completed = evaluate_goal_for_date(user_id, date_str, conn=conn)
+    if task_scope == "yearly":
+        goal_completed = evaluate_yearly_goal_for_month(user_id, date_str, conn=conn)
+    else:
+        goal_completed = evaluate_goal_for_date(user_id, date_str, conn=conn)
     conn.close()
     
     return {
@@ -1065,12 +1202,18 @@ def save_daily_note(user_id, date_str, note):
     conn.close()
     return {"date": date_str, "note": note}
 
-def get_matrix(user_id: int, year: int, month: int):
+def get_matrix(user_id: int, year: int, month: int, today_str: str = None):
     conn = get_connection()
     cursor = conn.cursor()
     
     num_days = calendar.monthrange(year, month)[1]
-    today_str = date.today().isoformat()
+    if today_str:
+        try:
+            today_str = date.fromisoformat(today_str).isoformat()
+        except ValueError:
+            today_str = date.today().isoformat()
+    else:
+        today_str = date.today().isoformat()
     
     days_info = []
     day_date_strs = []
@@ -1110,6 +1253,9 @@ def get_matrix(user_id: int, year: int, month: int):
     daily_summaries = {r["date"]: dict(r) for r in cursor.fetchall()}
     
     threshold = get_goal_threshold(user_id, year, month)
+    active_units = get_effective_task_units(cursor, user_id, scope="monthly")
+    if active_units > 0:
+        threshold = min(threshold, max(1, min(7, active_units)))
     conn.close()
     
     task_rows = []
@@ -1140,6 +1286,7 @@ def get_matrix(user_id: int, year: int, month: int):
         
     return {
         "year": year,
+        "scope": "monthly",
         "month": month,
         "month_name": calendar.month_name[month],
         "days": days_info,
@@ -1151,18 +1298,109 @@ def get_matrix(user_id: int, year: int, month: int):
         "goal_threshold": threshold
     }
 
+def get_yearly_grid_matrix(user_id: int, year: int, today_str: str = None):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    ensure_yearly_goal_task(user_id, conn=conn)
+    recalculate_yearly_goals(user_id, target_year=year)
+
+    if today_str:
+        try:
+            today_dt = date.fromisoformat(today_str)
+        except ValueError:
+            today_dt = date.today()
+    else:
+        today_dt = date.today()
+
+    cols_info = []
+    col_date_strs = []
+    for m in range(1, 13):
+        d_str = f"{year:04d}-{m:02d}-01"
+        col_date_strs.append(d_str)
+        cols_info.append({
+            "day": m,
+            "month": m,
+            "month_name": calendar.month_abbr[m],
+            "date": d_str,
+            "day_of_week": calendar.month_abbr[m],
+            "day_letter": calendar.month_abbr[m],
+            "is_weekend": False,
+            "is_today": (year == today_dt.year and m == today_dt.month)
+        })
+
+    tasks = get_all_tasks(user_id, include_archived=False, scope="yearly")
+    task_ids = [t["id"] for t in tasks]
+    completed_map = set()
+    if task_ids:
+        placeholders = ",".join("?" for _ in task_ids)
+        start_date = f"{year:04d}-01-01"
+        end_date = f"{year:04d}-12-01"
+        cursor.execute(f"""
+        SELECT task_id, date
+        FROM completions
+        WHERE user_id = ? AND task_id IN ({placeholders}) AND date >= ? AND date <= ? AND completed = 1
+        """, [user_id] + task_ids + [start_date, end_date])
+        for r in cursor.fetchall():
+            completed_map.add((r["task_id"], r["date"]))
+
+    threshold = get_goal_threshold(user_id, year=year, scope="yearly")
+    active_units = get_effective_task_units(cursor, user_id, scope="yearly")
+    if active_units > 0:
+        threshold = min(threshold, max(1, min(7, active_units)))
+    conn.close()
+
+    task_rows = []
+    for task in tasks:
+        task_id = task["id"]
+        cells = []
+        task_total_completed = 0
+        t_clean = task["title"].strip().lower()
+        is_goal = t_clean == "goal"
+        is_subtask = bool(task.get("parent_id"))
+
+        for d_str in col_date_strs:
+            is_done = (task_id, d_str) in completed_map
+            cells.append(is_done)
+            if is_done:
+                task_total_completed += 1
+
+        task_rows.append({
+            "task": task,
+            "is_goal": is_goal,
+            "is_full_day": False,
+            "is_subtask": is_subtask,
+            "parent_id": task.get("parent_id"),
+            "cells": cells,
+            "total_completed": task_total_completed
+        })
+
+    return {
+        "year": year,
+        "scope": "yearly",
+        "month": 1,
+        "month_name": "Year",
+        "days": cols_info,
+        "tasks": tasks,
+        "matrix": task_rows,
+        "total_tasks": len(tasks),
+        "total_habits": len([t for t in tasks if t["title"].strip().lower() != "goal"]),
+        "num_days": 12,
+        "goal_threshold": threshold
+    }
+
 # ----------------- Heatmap & Streaks ----------------- #
 
-def get_heatmap(user_id: int, year: int, task_id: int = None):
+def get_heatmap(user_id: int, year: int, task_id: int = None, today_str: str = None):
     conn = get_connection()
     cursor = conn.cursor()
     
-    cursor.execute("SELECT id FROM tasks WHERE user_id = ? AND LOWER(TRIM(title)) = 'goal' AND is_archived = 0 LIMIT 1", (user_id,))
+    cursor.execute("SELECT id FROM tasks WHERE user_id = ? AND scope = 'monthly' AND LOWER(TRIM(title)) = 'goal' AND is_archived = 0 LIMIT 1", (user_id,))
     goal_row = cursor.fetchone()
     goal_id = goal_row["id"] if goal_row else None
     
     if task_id:
-        cursor.execute("SELECT * FROM tasks WHERE user_id = ? AND id = ?", (user_id, task_id))
+        cursor.execute("SELECT * FROM tasks WHERE user_id = ? AND id = ? AND scope = 'monthly'", (user_id, task_id))
         task_row = cursor.fetchone()
         filter_task = dict(task_row) if task_row else None
         total_tasks_target = 1
@@ -1171,7 +1409,7 @@ def get_heatmap(user_id: int, year: int, task_id: int = None):
         # Heatmap counts regular tasks (excludes Goal, Full Day, and Subtasks)
         cursor.execute("""
         SELECT COUNT(*) AS cnt FROM tasks 
-        WHERE user_id = ? AND is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day') AND parent_id IS NULL
+        WHERE user_id = ? AND scope = 'monthly' AND is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day') AND parent_id IS NULL
         """, (user_id,))
         total_tasks_target = cursor.fetchone()["cnt"] or 1
         
@@ -1191,7 +1429,7 @@ def get_heatmap(user_id: int, year: int, task_id: int = None):
         FROM completions c
         JOIN tasks t ON c.task_id = t.id
         WHERE c.user_id = ? AND c.date >= ? AND c.date <= ? AND c.completed = 1 AND t.is_archived = 0 
-          AND LOWER(TRIM(t.title)) NOT IN ('goal', 'full day') AND t.parent_id IS NULL
+          AND t.scope = 'monthly' AND LOWER(TRIM(t.title)) NOT IN ('goal', 'full day') AND t.parent_id IS NULL
         GROUP BY c.date
         """, (user_id, start_date, end_date))
         
@@ -1231,7 +1469,13 @@ def get_heatmap(user_id: int, year: int, task_id: int = None):
     start = date(year, 1, 1)
     end = date(year, 12, 31)
     cur = start
-    today = date.today()
+    if today_str:
+        try:
+            today = date.fromisoformat(today_str)
+        except ValueError:
+            today = date.today()
+    else:
+        today = date.today()
     today_str = today.isoformat()
     
     heatmap_days = []
@@ -1319,7 +1563,8 @@ def get_heatmap(user_id: int, year: int, task_id: int = None):
         "current_streak": current_streak,
         "current_streak_start": streak_start,
         "current_streak_end": streak_end,
-        "longest_streak": longest_streak
+        "longest_streak": longest_streak,
+        "today_goal_met": (today_str in goal_dates)
     }
 
 # ----------------- Year Overview & Statistics ----------------- #
@@ -1330,7 +1575,7 @@ def get_yearly_stats(user_id: int, year: int):
     
     cursor.execute("""
     SELECT COUNT(*) AS cnt FROM tasks 
-    WHERE user_id = ? AND is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day') AND parent_id IS NULL
+    WHERE user_id = ? AND scope = 'monthly' AND is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day') AND parent_id IS NULL
     """, (user_id,))
     total_active_tasks = cursor.fetchone()["cnt"] or 1
     
@@ -1349,7 +1594,7 @@ def get_yearly_stats(user_id: int, year: int):
         FROM completions c
         JOIN tasks t ON c.task_id = t.id
         WHERE c.user_id = ? AND c.date >= ? AND c.date <= ? AND c.completed = 1 AND t.is_archived = 0 
-          AND LOWER(TRIM(t.title)) NOT IN ('goal', 'full day') AND t.parent_id IS NULL
+          AND t.scope = 'monthly' AND LOWER(TRIM(t.title)) NOT IN ('goal', 'full day') AND t.parent_id IS NULL
         """, (user_id, start_date, end_date))
         cnt = cursor.fetchone()["cnt"]
         total_year_completions += cnt
@@ -1430,9 +1675,9 @@ def import_backup(user_id: int, data_dict: dict):
     
     # 2. Tasks & Subtasks with ID Mapping
     # Fetch existing tasks for this user (e.g. Goal and Full Day seeded on registration)
-    cursor.execute("SELECT id, title, parent_id FROM tasks WHERE user_id = ?", (user_id,))
+    cursor.execute("SELECT id, title, parent_id, scope FROM tasks WHERE user_id = ?", (user_id,))
     existing_rows = cursor.fetchall()
-    existing_tasks_by_title = {r["title"].strip().lower(): r["id"] for r in existing_rows if not r["parent_id"]}
+    existing_tasks_by_title = {(r["scope"] or "monthly", r["title"].strip().lower()): r["id"] for r in existing_rows if not r["parent_id"]}
     
     task_id_map = {}  # old_id -> new_id
     
@@ -1446,28 +1691,29 @@ def import_backup(user_id: int, data_dict: dict):
         old_id = t["id"]
         title = t.get("title", "").strip()
         lower_title = title.lower()
+        t_scope = t.get("scope", "monthly")
         cat = t.get("category", "General")
         col = color_map.get(cat, t.get("color", "#3b82f6"))
         
-        # If task with this title already exists for this user (e.g. 'Goal' or 'Full Day'), reuse it!
-        if lower_title in existing_tasks_by_title:
-            new_id = existing_tasks_by_title[lower_title]
+        # If task with this title already exists for this user & scope (e.g. 'Goal' or 'Full Day'), reuse it!
+        if (t_scope, lower_title) in existing_tasks_by_title:
+            new_id = existing_tasks_by_title[(t_scope, lower_title)]
             cursor.execute("""
-            UPDATE tasks SET category = ?, color = ?, icon = ?, target_frequency = ?, sort_order = ?, is_archived = ?
+            UPDATE tasks SET category = ?, color = ?, icon = ?, target_frequency = ?, sort_order = ?, is_archived = ?, scope = ?
             WHERE id = ? AND user_id = ?
             """, (cat, col, t.get("icon", "check-circle"), t.get("target_frequency", "daily"),
-                  t.get("sort_order", 0), t.get("is_archived", 0), new_id, user_id))
+                  t.get("sort_order", 0), t.get("is_archived", 0), t_scope, new_id, user_id))
             task_id_map[old_id] = new_id
         else:
             cursor.execute("""
-            INSERT INTO tasks (user_id, title, category, color, icon, target_frequency, sort_order, is_archived, parent_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
+            INSERT INTO tasks (user_id, title, category, color, icon, target_frequency, sort_order, is_archived, parent_id, scope)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
             """, (user_id, title, cat, col,
                   t.get("icon", "check-circle"), t.get("target_frequency", "daily"),
-                  t.get("sort_order", 0), t.get("is_archived", 0)))
+                  t.get("sort_order", 0), t.get("is_archived", 0), t_scope))
             new_id = cursor.lastrowid
             task_id_map[old_id] = new_id
-            existing_tasks_by_title[lower_title] = new_id
+            existing_tasks_by_title[(t_scope, lower_title)] = new_id
             
     # Insert subtasks (using re-mapped parent_id)
     for t in sub_tasks:
@@ -1475,15 +1721,16 @@ def import_backup(user_id: int, data_dict: dict):
         title = t.get("title", "").strip()
         old_parent_id = t.get("parent_id")
         new_parent_id = task_id_map.get(old_parent_id)
+        t_scope = t.get("scope", "monthly")
         cat = t.get("category", "General")
         col = color_map.get(cat, t.get("color", "#3b82f6"))
         
         cursor.execute("""
-        INSERT INTO tasks (user_id, title, category, color, icon, target_frequency, sort_order, is_archived, parent_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO tasks (user_id, title, category, color, icon, target_frequency, sort_order, is_archived, parent_id, scope)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (user_id, title, cat, col,
               t.get("icon", "check-circle"), t.get("target_frequency", "daily"),
-              t.get("sort_order", 0), t.get("is_archived", 0), new_parent_id))
+              t.get("sort_order", 0), t.get("is_archived", 0), new_parent_id, t_scope))
         task_id_map[old_id] = cursor.lastrowid
         
     # 3. Completions (Mapped to new task IDs!)

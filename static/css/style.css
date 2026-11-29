@@ -500,10 +500,32 @@ html:not(.dark) header button:not(.view-tab):not(.bg-blue-600):not(.user-menu-it
     border-color: #cbd5e1 !important;
 }
 
-html:not(.dark) #user-dropdown-menu {
+html:not(.dark) #user-dropdown-menu,
+html:not(.dark) #category-filter-menu {
     background-color: #ffffff !important;
     border-color: #e2e8f0 !important;
     box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05) !important;
+}
+
+html:not(.dark) #category-filter-btn:not(.category-filter-active) {
+    background-color: #ffffff !important;
+    border-color: #cbd5e1 !important;
+    color: #334155 !important;
+}
+
+html:not(.dark) #category-filter-btn:not(.category-filter-active):hover {
+    background-color: #f8fafc !important;
+    border-color: #94a3b8 !important;
+}
+
+html:not(.dark) #category-filter-list .category-filter-option {
+    color: #334155 !important;
+    background-color: transparent !important;
+}
+
+html:not(.dark) #category-filter-list .category-filter-option:hover {
+    background-color: #f1f5f9 !important;
+    color: #0f172a !important;
 }
 
 html:not(.dark) #user-dropdown-menu button:not(.text-red-400) {
@@ -524,6 +546,17 @@ html:not(.dark) #user-dropdown-menu button.text-red-400 {
 html:not(.dark) #user-dropdown-menu button.text-red-400:hover {
     background-color: #fef2f2 !important;
     color: #b91c1c !important;
+}
+
+html.yearly-mode-init #matrix-month-select,
+html.yearly-mode-init .custom-select-wrapper[data-for="matrix-month-select"] {
+    display: none !important;
+}
+
+html.dark #streak-pill.streak-active {
+    background-color: rgba(245, 158, 11, 0.12) !important;
+    border-color: rgba(245, 158, 11, 0.4) !important;
+    color: #fbbf24 !important;
 }
 
 html:not(.dark) #streak-pill {
@@ -554,6 +587,28 @@ html:not(.dark) #streak-hover-title.text-amber-400 {
 
 html:not(.dark) #streak-hover-icon-wrap.bg-slate-800 {
     background-color: #f1f5f9 !important;
+}
+
+html:not(.dark) #grid-mode-toggle {
+    background-color: #f1f5f9 !important;
+    border-color: #cbd5e1 !important;
+}
+
+html:not(.dark) .grid-mode-btn:not(.active) {
+    background-color: transparent !important;
+    color: #64748b !important;
+    box-shadow: none !important;
+}
+
+html:not(.dark) .grid-mode-btn:not(.active):hover {
+    color: #0f172a !important;
+    background-color: #e2e8f0 !important;
+}
+
+html:not(.dark) .grid-mode-btn.active {
+    background-color: #2563eb !important;
+    color: #ffffff !important;
+    box-shadow: 0 1px 3px rgba(37, 99, 235, 0.3) !important;
 }
 
 html:not(.dark) .custom-select-wrapper[data-for="matrix-month-select"] .custom-select-trigger,
