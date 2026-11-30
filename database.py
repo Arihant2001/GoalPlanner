@@ -64,6 +64,8 @@ def init_db():
         is_archived INTEGER DEFAULT 0,
         parent_id INTEGER DEFAULT NULL,
         scope TEXT NOT NULL DEFAULT 'monthly',
+        start_month TEXT DEFAULT NULL,
+        end_month TEXT DEFAULT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (parent_id) REFERENCES tasks(id) ON DELETE CASCADE,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -124,6 +126,24 @@ def init_db():
         cursor.execute("ALTER TABLE tasks ADD COLUMN parent_id INTEGER DEFAULT NULL REFERENCES tasks(id) ON DELETE CASCADE")
     if "scope" not in t_cols:
         cursor.execute("ALTER TABLE tasks ADD COLUMN scope TEXT NOT NULL DEFAULT 'monthly'")
+    if "start_month" not in t_cols:
+        cursor.execute("ALTER TABLE tasks ADD COLUMN start_month TEXT DEFAULT NULL")
+    if "end_month" not in t_cols:
+        cursor.execute("ALTER TABLE tasks ADD COLUMN end_month TEXT DEFAULT NULL")
+
+    # 7. Task Archives table (period-based archiving)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS task_archives (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        task_id INTEGER NOT NULL,
+        start_month TEXT DEFAULT NULL,
+        end_month TEXT DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+    )
+    """)
 
     # Multi-tenant constraint migration: ensure categories has UNIQUE(user_id, name)
     cursor.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='categories'")
@@ -529,14 +549,102 @@ def ensure_yearly_goal_task(user_id, conn=None):
         conn.close()
     return goal_id
 
-def get_effective_task_units(cursor, user_id, scope="monthly"):
+_UNSET = object()
+
+def _normalize_ym(val):
+    if val is None:
+        return None
+    s = str(val).strip()
+    if not s or s.lower() in ("beginning", "all", "all time", "all_time", "null", "none"):
+        return None
+    parts = s.split("-")
+    if len(parts) != 2 or len(parts[0]) != 4 or len(parts[1]) != 2:
+        raise ValueError(f"Invalid month format '{s}'. Expected YYYY-MM.")
+    y, m = int(parts[0]), int(parts[1])
+    if m < 1 or m > 12:
+        raise ValueError(f"Invalid month '{s}'.")
+    return f"{y:04d}-{m:02d}"
+
+def _validate_ym_range(start_month, end_month):
+    sm = _normalize_ym(start_month)
+    em = _normalize_ym(end_month)
+    if sm is not None and em is not None and sm > em:
+        raise ValueError("Start month cannot be after end month.")
+    return sm, em
+
+def _is_ym_in_range(ym_str, start_m, end_m):
+    if start_m and ym_str < start_m:
+        return False
+    if end_m and ym_str > end_m:
+        return False
+    return True
+
+def _get_task_archives_map(cursor, user_id):
+    cursor.execute("SELECT id, task_id, start_month, end_month FROM task_archives WHERE user_id = ? ORDER BY id ASC", (user_id,))
+    arch_map = {}
+    for r in cursor.fetchall():
+        arch_map.setdefault(r["task_id"], []).append(dict(r))
+    return arch_map
+
+def _is_task_archived_for_ym(task_id, ym_str, arch_map, parent_id=None):
+    for a in arch_map.get(task_id, []):
+        if _is_ym_in_range(ym_str, a["start_month"], a["end_month"]):
+            return True
+    if parent_id is not None:
+        for a in arch_map.get(parent_id, []):
+            if _is_ym_in_range(ym_str, a["start_month"], a["end_month"]):
+                return True
+    return False
+
+def _is_task_active_for_ym(task_dict, ym_str, arch_map, tasks_by_id):
+    title = (task_dict.get("title") or "").strip().lower()
+    if title in ("goal", "full day"):
+        return True
+    if not _is_ym_in_range(ym_str, task_dict.get("start_month"), task_dict.get("end_month")):
+        return False
+    pid = task_dict.get("parent_id")
+    if pid is not None:
+        parent = tasks_by_id.get(pid)
+        if not parent:
+            return False
+        if not _is_ym_in_range(ym_str, parent.get("start_month"), parent.get("end_month")):
+            return False
+    if _is_task_archived_for_ym(task_dict["id"], ym_str, arch_map, parent_id=pid):
+        return False
+    return True
+
+def _format_archive_period_label(start_m, end_m):
+    def fmt(ym):
+        if not ym:
+            return None
+        y, m = ym.split("-")
+        return f"{calendar.month_abbr[int(m)]} {y}"
+    s_norm = (start_m or "").strip()
+    e_norm = (end_m or "").strip()
+    s_lbl = fmt(s_norm) or "Beginning"
+    e_lbl = fmt(e_norm) or "All Time"
+    if not s_norm and not e_norm:
+        return "All Time"
+    if s_norm and e_norm and (s_norm == e_norm or s_lbl == e_lbl):
+        return s_lbl
+    return f"{s_lbl} – {e_lbl}"
+
+def get_effective_task_units(cursor, user_id, scope="monthly", ym_str=None, year=None):
     cursor.execute("""
-    SELECT id, parent_id
+    SELECT id, title, parent_id, start_month, end_month
     FROM tasks
     WHERE user_id = ? AND scope = ? AND is_archived = 0
       AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')
     """, (user_id, scope))
-    rows = cursor.fetchall()
+    rows = [dict(r) for r in cursor.fetchall()]
+    if ym_str is not None or year is not None:
+        arch_map = _get_task_archives_map(cursor, user_id)
+        tasks_by_id = {r["id"]: r for r in rows}
+        if ym_str is not None:
+            rows = [r for r in rows if _is_task_active_for_ym(r, ym_str, arch_map, tasks_by_id)]
+        elif year is not None:
+            y_months = [f"{int(year):04d}-{m:02d}" for m in range(1, 13)]
+            rows = [r for r in rows if any(_is_task_active_for_ym(r, ym, arch_map, tasks_by_id) for ym in y_months)]
     parent_ids_with_subs = {r["parent_id"] for r in rows if r["parent_id"] is not None}
     return sum(1 for r in rows if r["parent_id"] is not None) + \
            sum(1 for r in rows if r["parent_id"] is None and r["id"] not in parent_ids_with_subs)
@@ -566,7 +674,7 @@ def evaluate_goal_for_date(user_id, date_str, conn=None):
         threshold = get_goal_threshold(user_id, int(y_str), int(m_str))
     except Exception:
         threshold = get_goal_threshold(user_id)
-    active_units = get_effective_task_units(cursor, user_id, scope="monthly")
+    active_units = get_effective_task_units(cursor, user_id, scope="monthly", ym_str=date_str[:7])
     if active_units > 0:
         threshold = min(threshold, max(1, min(7, active_units)))
     
@@ -601,7 +709,12 @@ def evaluate_goal_for_date(user_id, date_str, conn=None):
       AND t.id NOT IN ({placeholders})
     """, [user_id, date_str] + excluded_ids)
     
-    rows = cursor.fetchall()
+    rows = [dict(r) for r in cursor.fetchall()]
+    arch_map = _get_task_archives_map(cursor, user_id)
+    cursor.execute("SELECT id, title, parent_id, start_month, end_month FROM tasks WHERE user_id = ? AND scope = 'monthly' AND is_archived = 0", (user_id,))
+    tasks_by_id = {r["id"]: dict(r) for r in cursor.fetchall()}
+    ym_str = date_str[:7]
+    rows = [r for r in rows if r["id"] in tasks_by_id and _is_task_active_for_ym(tasks_by_id[r["id"]], ym_str, arch_map, tasks_by_id)]
     subtask_parents = {r["parent_id"] for r in rows if r["parent_id"] is not None}
     regular_completed = sum(1 for r in rows if r["parent_id"] is not None) + \
                         sum(1 for r in rows if r["parent_id"] is None and r["id"] not in subtask_parents)
@@ -746,7 +859,7 @@ def evaluate_yearly_goal_for_month(user_id, date_str, conn=None):
         threshold = get_goal_threshold(user_id, year=year_int, scope="yearly")
     except Exception:
         threshold = get_goal_threshold(user_id)
-    active_units = get_effective_task_units(cursor, user_id, scope="yearly")
+    active_units = get_effective_task_units(cursor, user_id, scope="yearly", ym_str=date_str[:7])
     if active_units > 0:
         threshold = min(threshold, max(1, min(7, active_units)))
 
@@ -762,7 +875,12 @@ def evaluate_yearly_goal_for_month(user_id, date_str, conn=None):
       AND t.scope = 'yearly'
       AND t.id != ?
     """, (user_id, date_str, goal_id))
-    rows = cursor.fetchall()
+    rows = [dict(r) for r in cursor.fetchall()]
+    arch_map = _get_task_archives_map(cursor, user_id)
+    cursor.execute("SELECT id, title, parent_id, start_month, end_month FROM tasks WHERE user_id = ? AND scope = 'yearly' AND is_archived = 0", (user_id,))
+    tasks_by_id = {r["id"]: dict(r) for r in cursor.fetchall()}
+    ym_str = date_str[:7]
+    rows = [r for r in rows if r["id"] in tasks_by_id and _is_task_active_for_ym(tasks_by_id[r["id"]], ym_str, arch_map, tasks_by_id)]
     subtask_parents = {r["parent_id"] for r in rows if r["parent_id"] is not None}
     regular_completed = sum(1 for r in rows if r["parent_id"] is not None) + \
                         sum(1 for r in rows if r["parent_id"] is None and r["id"] not in subtask_parents)
@@ -784,20 +902,23 @@ def recalculate_yearly_goals(user_id, threshold: int = None, target_year: int = 
     goal_id = ensure_yearly_goal_task(user_id, conn=conn)
     if target_year is None:
         target_year = date.today().year
-    eff_threshold = threshold if threshold is not None else get_goal_threshold(user_id, year=target_year, scope="yearly")
-    active_units = get_effective_task_units(cursor, user_id, scope="yearly")
-    if active_units > 0:
-        eff_threshold = min(eff_threshold, max(1, min(7, active_units)))
+    base_threshold = threshold if threshold is not None else get_goal_threshold(user_id, year=target_year, scope="yearly")
+    arch_map = _get_task_archives_map(cursor, user_id)
+    cursor.execute("SELECT id, title, parent_id, start_month, end_month FROM tasks WHERE user_id = ? AND scope = 'yearly' AND is_archived = 0", (user_id,))
+    tasks_by_id = {r["id"]: dict(r) for r in cursor.fetchall()}
 
     for m in range(1, 13):
         d_str = f"{int(target_year):04d}-{m:02d}-01"
+        ym_str = d_str[:7]
+        active_units = get_effective_task_units(cursor, user_id, scope="yearly", ym_str=ym_str)
+        eff_threshold = min(base_threshold, max(1, min(7, active_units))) if active_units > 0 else base_threshold
         cursor.execute("""
         SELECT t.id, t.parent_id
         FROM completions c
         JOIN tasks t ON c.task_id = t.id
         WHERE c.user_id = ? AND c.date = ? AND c.completed = 1 AND t.is_archived = 0 AND t.scope = 'yearly' AND t.id != ?
         """, (user_id, d_str, goal_id))
-        rows = cursor.fetchall()
+        rows = [dict(r) for r in cursor.fetchall() if r["id"] in tasks_by_id and _is_task_active_for_ym(tasks_by_id[r["id"]], ym_str, arch_map, tasks_by_id)]
         subtask_parents = {r["parent_id"] for r in rows if r["parent_id"] is not None}
         cnt = sum(1 for r in rows if r["parent_id"] is not None) + \
               sum(1 for r in rows if r["parent_id"] is None and r["id"] not in subtask_parents)
@@ -850,11 +971,13 @@ def get_all_tasks(user_id, include_archived=False, scope="monthly"):
             
     return ordered
 
-def add_task(user_id, title, category="General", parent_id=None, scope="monthly"):
+def add_task(user_id, title, category="General", parent_id=None, scope="monthly", start_month=None, end_month=None):
     scope = "yearly" if scope == "yearly" else "monthly"
     clean_title = title.strip().lower()
     if clean_title in ("goal", "full day"):
         raise ValueError(f"Cannot create task named '{title}'. It is a reserved system task.")
+
+    sm, em = _validate_ym_range(start_month, end_month)
         
     conn = get_connection()
     cursor = conn.cursor()
@@ -893,9 +1016,9 @@ def add_task(user_id, title, category="General", parent_id=None, scope="monthly"
     next_order = cursor.fetchone()["next_order"]
     
     cursor.execute("""
-    INSERT INTO tasks (user_id, title, category, color, icon, target_frequency, sort_order, parent_id, scope)
-    VALUES (?, ?, ?, ?, 'check-circle', ?, ?, ?, ?)
-    """, (user_id, title.strip(), category, color, "yearly" if scope == "yearly" else "daily", next_order, parent_id, scope))
+    INSERT INTO tasks (user_id, title, category, color, icon, target_frequency, sort_order, parent_id, scope, start_month, end_month)
+    VALUES (?, ?, ?, ?, 'check-circle', ?, ?, ?, ?, ?, ?)
+    """, (user_id, title.strip(), category, color, "yearly" if scope == "yearly" else "daily", next_order, parent_id, scope, sm, em))
     task_id = cursor.lastrowid
     conn.commit()
     
@@ -904,7 +1027,7 @@ def add_task(user_id, title, category="General", parent_id=None, scope="monthly"
     conn.close()
     return task
 
-def update_task(user_id, task_id, title=None, category=None, is_archived=None):
+def update_task(user_id, task_id, title=None, category=None, is_archived=None, start_month=_UNSET, end_month=_UNSET):
     conn = get_connection()
     cursor = conn.cursor()
     
@@ -943,6 +1066,15 @@ def update_task(user_id, task_id, title=None, category=None, is_archived=None):
     if is_archived is not None and not is_protected:
         fields.append("is_archived = ?")
         values.append(1 if is_archived else 0)
+
+    if (start_month is not _UNSET or end_month is not _UNSET) and not is_protected:
+        eff_sm = existing["start_month"] if start_month is _UNSET else start_month
+        eff_em = existing["end_month"] if end_month is _UNSET else end_month
+        sm, em = _validate_ym_range(eff_sm, eff_em)
+        fields.append("start_month = ?")
+        values.append(sm)
+        fields.append("end_month = ?")
+        values.append(em)
         
     if not fields:
         conn.close()
@@ -985,6 +1117,99 @@ def delete_task(user_id, task_id, hard_delete=False):
         
     conn.commit()
     conn.close()
+    return True
+
+def archive_task_period(user_id, task_id, start_month=None, end_month=None):
+    sm, em = _validate_ym_range(start_month, end_month)
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, title, scope FROM tasks WHERE id = ? AND user_id = ? AND is_archived = 0", (task_id, user_id))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise ValueError("Task not found.")
+    if row["title"].strip().lower() in ("goal", "full day"):
+        conn.close()
+        raise ValueError(f"The '{row['title']}' task cannot be archived.")
+    cursor.execute("""
+    INSERT INTO task_archives (user_id, task_id, start_month, end_month)
+    VALUES (?, ?, ?, ?)
+    """, (user_id, task_id, sm, em))
+    archive_id = cursor.lastrowid
+    conn.commit()
+    t_scope = row["scope"] or "monthly"
+    conn.close()
+
+    if t_scope == "yearly":
+        recalculate_yearly_goals(user_id)
+    else:
+        recalculate_all_goals(user_id)
+    return {
+        "id": archive_id,
+        "task_id": task_id,
+        "start_month": sm,
+        "end_month": em,
+        "label": _format_archive_period_label(sm, em)
+    }
+
+def update_task_archive_period(user_id, archive_id, start_month=None, end_month=None):
+    sm, em = _validate_ym_range(start_month, end_month)
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    SELECT ta.id, ta.task_id, t.scope
+    FROM task_archives ta
+    JOIN tasks t ON ta.task_id = t.id
+    WHERE ta.id = ? AND ta.user_id = ?
+    """, (archive_id, user_id))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        return None
+    cursor.execute("""
+    UPDATE task_archives
+    SET start_month = ?, end_month = ?
+    WHERE id = ? AND user_id = ?
+    """, (sm, em, archive_id, user_id))
+    conn.commit()
+    t_scope = row["scope"] or "monthly"
+    t_id = row["task_id"]
+    conn.close()
+
+    if t_scope == "yearly":
+        recalculate_yearly_goals(user_id)
+    else:
+        recalculate_all_goals(user_id)
+    return {
+        "id": archive_id,
+        "task_id": t_id,
+        "start_month": sm,
+        "end_month": em,
+        "label": _format_archive_period_label(sm, em)
+    }
+
+def unarchive_task_period(user_id, archive_id):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    SELECT ta.id, t.scope
+    FROM task_archives ta
+    JOIN tasks t ON ta.task_id = t.id
+    WHERE ta.id = ? AND ta.user_id = ?
+    """, (archive_id, user_id))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        return False
+    t_scope = row["scope"] or "monthly"
+    cursor.execute("DELETE FROM task_archives WHERE id = ? AND user_id = ?", (archive_id, user_id))
+    conn.commit()
+    conn.close()
+
+    if t_scope == "yearly":
+        recalculate_yearly_goals(user_id)
+    else:
+        recalculate_all_goals(user_id)
     return True
 
 def get_deleted_tasks(user_id):
@@ -1231,7 +1456,11 @@ def get_matrix(user_id: int, year: int, month: int, today_str: str = None):
             "is_today": (date_str == today_str)
         })
         
-    tasks = get_all_tasks(user_id, include_archived=False)
+    ym_str = f"{year:04d}-{month:02d}"
+    all_tasks = get_all_tasks(user_id, include_archived=False, scope="monthly")
+    tasks_by_id = {t["id"]: t for t in all_tasks}
+    arch_map = _get_task_archives_map(cursor, user_id)
+    tasks = [t for t in all_tasks if _is_task_active_for_ym(t, ym_str, arch_map, tasks_by_id)]
     
     start_date = f"{year:04d}-{month:02d}-01"
     end_date = f"{year:04d}-{month:02d}-{num_days:02d}"
@@ -1253,7 +1482,7 @@ def get_matrix(user_id: int, year: int, month: int, today_str: str = None):
     daily_summaries = {r["date"]: dict(r) for r in cursor.fetchall()}
     
     threshold = get_goal_threshold(user_id, year, month)
-    active_units = get_effective_task_units(cursor, user_id, scope="monthly")
+    active_units = get_effective_task_units(cursor, user_id, scope="monthly", ym_str=ym_str)
     if active_units > 0:
         threshold = min(threshold, max(1, min(7, active_units)))
     conn.close()
@@ -1283,6 +1512,54 @@ def get_matrix(user_id: int, year: int, month: int, today_str: str = None):
             "cells": cells,
             "total_completed": task_total_completed
         })
+
+    direct_archives_by_task = {}
+    for task in all_tasks:
+        t_clean = task["title"].strip().lower()
+        if t_clean in ("goal", "full day"):
+            continue
+        matching_archives = [
+            {**a, "label": _format_archive_period_label(a["start_month"], a["end_month"])}
+            for a in arch_map.get(task["id"], [])
+            if _is_ym_in_range(ym_str, a["start_month"], a["end_month"])
+        ]
+        if matching_archives:
+            direct_archives_by_task[task["id"]] = matching_archives
+
+    archived_rows = []
+    for task in all_tasks:
+        t_clean = task["title"].strip().lower()
+        if t_clean in ("goal", "full day"):
+            continue
+        pid = task.get("parent_id")
+        matching_archives = direct_archives_by_task.get(task["id"], [])
+        parent_archived = (
+            pid is not None
+            and pid in direct_archives_by_task
+            and _is_ym_in_range(ym_str, task.get("start_month"), task.get("end_month"))
+        )
+        if not matching_archives and not parent_archived:
+            continue
+        task_id = task["id"]
+        cells = []
+        task_total_completed = 0
+        for d_str in day_date_strs:
+            is_done = (task_id, d_str) in completed_map
+            cells.append(is_done)
+            if is_done:
+                task_total_completed += 1
+        parent_task = tasks_by_id.get(pid) if pid in tasks_by_id else None
+        archived_rows.append({
+            "task": task,
+            "is_subtask": bool(pid),
+            "parent_id": pid,
+            "parent_title": parent_task["title"] if parent_task else None,
+            "parent_category": parent_task["category"] if parent_task else None,
+            "is_inherited_archive": bool(parent_archived and not matching_archives),
+            "cells": cells,
+            "total_completed": task_total_completed,
+            "archive_entries": matching_archives
+        })
         
     return {
         "year": year,
@@ -1292,6 +1569,7 @@ def get_matrix(user_id: int, year: int, month: int, today_str: str = None):
         "days": days_info,
         "tasks": tasks,
         "matrix": task_rows,
+        "archived_matrix": archived_rows,
         "total_tasks": len(tasks),
         "total_habits": len([t for t in tasks if t["title"].strip().lower() not in ("goal", "full day")]),
         "num_days": num_days,
@@ -1329,8 +1607,13 @@ def get_yearly_grid_matrix(user_id: int, year: int, today_str: str = None):
             "is_today": (year == today_dt.year and m == today_dt.month)
         })
 
-    tasks = get_all_tasks(user_id, include_archived=False, scope="yearly")
-    task_ids = [t["id"] for t in tasks]
+    all_tasks = get_all_tasks(user_id, include_archived=False, scope="yearly")
+    tasks_by_id = {t["id"]: t for t in all_tasks}
+    arch_map = _get_task_archives_map(cursor, user_id)
+    y_months = [f"{year:04d}-{m:02d}" for m in range(1, 13)]
+    tasks = [t for t in all_tasks if any(_is_task_active_for_ym(t, ym, arch_map, tasks_by_id) for ym in y_months)]
+
+    task_ids = [t["id"] for t in all_tasks]
     completed_map = set()
     if task_ids:
         placeholders = ",".join("?" for _ in task_ids)
@@ -1345,7 +1628,7 @@ def get_yearly_grid_matrix(user_id: int, year: int, today_str: str = None):
             completed_map.add((r["task_id"], r["date"]))
 
     threshold = get_goal_threshold(user_id, year=year, scope="yearly")
-    active_units = get_effective_task_units(cursor, user_id, scope="yearly")
+    active_units = get_effective_task_units(cursor, user_id, scope="yearly", year=year)
     if active_units > 0:
         threshold = min(threshold, max(1, min(7, active_units)))
     conn.close()
@@ -1375,6 +1658,54 @@ def get_yearly_grid_matrix(user_id: int, year: int, today_str: str = None):
             "total_completed": task_total_completed
         })
 
+    direct_archives_by_task = {}
+    for task in all_tasks:
+        t_clean = task["title"].strip().lower()
+        if t_clean == "goal":
+            continue
+        matching_archives = [
+            {**a, "label": _format_archive_period_label(a["start_month"], a["end_month"])}
+            for a in arch_map.get(task["id"], [])
+            if any(_is_ym_in_range(ym, a["start_month"], a["end_month"]) for ym in y_months)
+        ]
+        if matching_archives:
+            direct_archives_by_task[task["id"]] = matching_archives
+
+    archived_rows = []
+    for task in all_tasks:
+        t_clean = task["title"].strip().lower()
+        if t_clean == "goal":
+            continue
+        pid = task.get("parent_id")
+        matching_archives = direct_archives_by_task.get(task["id"], [])
+        parent_archived = (
+            pid is not None
+            and pid in direct_archives_by_task
+            and any(_is_ym_in_range(ym, task.get("start_month"), task.get("end_month")) for ym in y_months)
+        )
+        if not matching_archives and not parent_archived:
+            continue
+        task_id = task["id"]
+        cells = []
+        task_total_completed = 0
+        for d_str in col_date_strs:
+            is_done = (task_id, d_str) in completed_map
+            cells.append(is_done)
+            if is_done:
+                task_total_completed += 1
+        parent_task = tasks_by_id.get(pid) if pid in tasks_by_id else None
+        archived_rows.append({
+            "task": task,
+            "is_subtask": bool(pid),
+            "parent_id": pid,
+            "parent_title": parent_task["title"] if parent_task else None,
+            "parent_category": parent_task["category"] if parent_task else None,
+            "is_inherited_archive": bool(parent_archived and not matching_archives),
+            "cells": cells,
+            "total_completed": task_total_completed,
+            "archive_entries": matching_archives
+        })
+
     return {
         "year": year,
         "scope": "yearly",
@@ -1383,6 +1714,7 @@ def get_yearly_grid_matrix(user_id: int, year: int, today_str: str = None):
         "days": cols_info,
         "tasks": tasks,
         "matrix": task_rows,
+        "archived_matrix": archived_rows,
         "total_tasks": len(tasks),
         "total_habits": len([t for t in tasks if t["title"].strip().lower() != "goal"]),
         "num_days": 12,
@@ -1645,18 +1977,22 @@ def export_all(user_id: int):
     
     cursor.execute("SELECT * FROM daily_summaries WHERE user_id = ?", (user_id,))
     summaries = [dict(r) for r in cursor.fetchall()]
+
+    cursor.execute("SELECT * FROM task_archives WHERE user_id = ?", (user_id,))
+    task_archives = [dict(r) for r in cursor.fetchall()]
     
     conn.close()
     
     return {
         "exported_at": datetime.now().isoformat(),
-        "version": "4.0",
+        "version": "4.1",
         "user_id": user_id,
         "categories": categories,
         "tasks": tasks,
         "completions": completions,
         "settings": settings,
-        "daily_summaries": summaries
+        "daily_summaries": summaries,
+        "task_archives": task_archives
     }
 
 def import_backup(user_id: int, data_dict: dict):

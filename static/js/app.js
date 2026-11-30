@@ -16,6 +16,7 @@ window.state = state;
 
 document.addEventListener("DOMContentLoaded", () => {
     initTheme();
+    initRangeSelectors();
     initCustomSelects();
     applyAppearancePrefs();
     initStateFromUI();
@@ -601,6 +602,10 @@ function switchView(viewName) {
     }
 
     document.getElementById("view-matrix").classList.toggle("hidden", viewName !== "matrix");
+    const matrixCtrlWrap = document.getElementById("matrix-controls-sticky-wrap");
+    if (matrixCtrlWrap) matrixCtrlWrap.classList.toggle("hidden", viewName !== "matrix");
+    const matrixCornerMask = document.getElementById("matrix-scroll-corner-mask-wrap");
+    if (matrixCornerMask) matrixCornerMask.classList.toggle("hidden", viewName !== "matrix");
     document.getElementById("view-heatmap").classList.toggle("hidden", viewName !== "heatmap");
     document.getElementById("view-today").classList.toggle("hidden", viewName !== "today");
     document.getElementById("view-yearly").classList.toggle("hidden", viewName !== "yearly");
@@ -786,8 +791,8 @@ function updateTaskModalLabels(isSubtask) {
     const deleteBtn = document.getElementById("task-delete-btn");
     const submitBtn = document.getElementById("task-submit-btn") || document.querySelector("#task-form button[type='submit']");
     if (titleLabel) titleLabel.textContent = isSubtask ? "Subtask Title *" : "Task Title *";
-    if (deleteBtn) deleteBtn.textContent = isSubtask ? "Delete Subtask" : "Delete Task";
-    if (submitBtn) submitBtn.textContent = isSubtask ? "Save Subtask" : "Save Task";
+    if (deleteBtn) deleteBtn.innerHTML = '<i data-lucide="trash-2" class="w-3.5 h-3.5"></i><span>Delete</span>';
+    if (submitBtn) submitBtn.textContent = "Save";
 }
 
 function setTaskTypeSelection(type) {
@@ -848,7 +853,12 @@ function onParentSelectChange(selectedId) {
     }
 }
 
+let _currentEditingTask = null;
+let _returnToEditTaskOnCancel = null;
+
 function openAddTaskModal() {
+    _currentEditingTask = null;
+    _returnToEditTaskOnCancel = null;
     document.getElementById("task-modal-title").innerHTML = '<i data-lucide="plus-circle" class="w-5 h-5 text-blue-400"></i> Add New Task/Subtask';
     document.getElementById("task-id-input").value = "";
     document.getElementById("task-parent-id-input").value = "";
@@ -856,6 +866,12 @@ function openAddTaskModal() {
     document.getElementById("task-title-input").disabled = false;
     document.getElementById("task-delete-btn").classList.add("hidden");
     document.getElementById("task-add-subtask-modal-btn").classList.add("hidden");
+    const archBtn = document.getElementById("task-archive-period-btn");
+    if (archBtn) archBtn.classList.add("hidden");
+    const archPanel = document.getElementById("task-archive-period-panel");
+    if (archPanel) archPanel.classList.add("hidden");
+    setRangeMonthValue("task-start", null);
+    setRangeMonthValue("task-end", null);
     
     // Show Task Type selector for creating new tasks
     const typeGroup = document.getElementById("task-type-selector-group");
@@ -869,6 +885,7 @@ function openAddTaskModal() {
 }
 
 function openAddSubtaskModal(parentId, parentTitle) {
+    _returnToEditTaskOnCancel = null;
     document.getElementById("task-modal-title").innerHTML = '<i data-lucide="corner-down-right" class="w-5 h-5 text-emerald-400"></i> Add Subtask';
     document.getElementById("task-id-input").value = "";
     document.getElementById("task-parent-id-input").value = parentId;
@@ -876,6 +893,12 @@ function openAddSubtaskModal(parentId, parentTitle) {
     document.getElementById("task-title-input").disabled = false;
     document.getElementById("task-delete-btn").classList.add("hidden");
     document.getElementById("task-add-subtask-modal-btn").classList.add("hidden");
+    const archBtn = document.getElementById("task-archive-period-btn");
+    if (archBtn) archBtn.classList.add("hidden");
+    const archPanel = document.getElementById("task-archive-period-panel");
+    if (archPanel) archPanel.classList.add("hidden");
+    setRangeMonthValue("task-start", null);
+    setRangeMonthValue("task-end", null);
 
     // Hide Task Type selector, Parent Habit dropdown, and Category group (locked to this parent task)
     const typeGroup = document.getElementById("task-type-selector-group");
@@ -906,10 +929,14 @@ function openAddSubtaskFromEditModal() {
     const parentId = document.getElementById("task-id-input").value;
     const parentTitle = document.getElementById("task-title-input").value;
     if (!parentId) return;
+    const taskToReturn = _currentEditingTask;
     openAddSubtaskModal(parentId, parentTitle);
+    _returnToEditTaskOnCancel = taskToReturn;
 }
 
 function openEditTaskModal(task) {
+    _currentEditingTask = task;
+    _returnToEditTaskOnCancel = null;
     const tClean = task.title.trim().toLowerCase();
     if (tClean === "goal" || tClean === "full day") {
         showToast(`The '${task.title}' task is a system task and cannot be edited.`, "info");
@@ -957,10 +984,310 @@ function openEditTaskModal(task) {
     }
 
     document.getElementById("task-modal").classList.remove("hidden");
+    const archBtn = document.getElementById("task-archive-period-btn");
+    if (archBtn) archBtn.classList.remove("hidden");
+    const archPanel = document.getElementById("task-archive-period-panel");
+    if (archPanel) archPanel.classList.add("hidden");
+    setRangeMonthValue("task-start", task.start_month || null);
+    setRangeMonthValue("task-end", task.end_month || null);
+    const curYm = `${state.currentYear}-${String(state.currentMonth).padStart(2, "0")}`;
+    setRangeMonthValue("archive-start", curYm);
+    setRangeMonthValue("archive-end", curYm);
     lucide.createIcons();
 }
 
-function closeTaskModal() {
+const RANGE_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const RANGE_MIN_YEAR = 2024;
+const RANGE_MAX_YEAR = 2030;
+
+function initRangeSelectors() {
+    const prefixes = ["task-start", "task-end", "archive-start", "archive-end", "edit-archive-start", "edit-archive-end"];
+    prefixes.forEach(prefix => {
+        const mSel = document.getElementById(`${prefix}-month`);
+        const ySel = document.getElementById(`${prefix}-year`);
+        if (mSel && mSel.options.length === 0) {
+            RANGE_MONTHS.forEach((mName, idx) => {
+                const opt = document.createElement("option");
+                opt.value = String(idx + 1).padStart(2, "0");
+                opt.textContent = mName;
+                mSel.appendChild(opt);
+            });
+        }
+        if (ySel && ySel.options.length === 0) {
+            for (let y = RANGE_MIN_YEAR; y <= RANGE_MAX_YEAR; y++) {
+                const opt = document.createElement("option");
+                opt.value = String(y);
+                opt.textContent = String(y);
+                ySel.appendChild(opt);
+            }
+        }
+    });
+
+    ["task", "archive", "edit-archive"].forEach(group => {
+        ["start-mode", "start-month", "start-year", "end-mode", "end-month", "end-year"].forEach(suffix => {
+            const el = document.getElementById(`${group}-${suffix}`);
+            if (el && el.dataset.rangeBound !== "1") {
+                el.dataset.rangeBound = "1";
+                el.addEventListener("change", () => {
+                    syncRangeConstraints(group);
+                    if (group === "edit-archive") updateEditArchiveConfirmState();
+                });
+            }
+        });
+    });
+    if (typeof initCustomSelects === "function") initCustomSelects();
+}
+
+function syncRangeConstraints(group) {
+    const startVal = getRangeMonthValue(`${group}-start`);
+    const endMSel = document.getElementById(`${group}-end-month`);
+    const endYSel = document.getElementById(`${group}-end-year`);
+    if (!endMSel || !endYSel) return;
+
+    const prevEndYear = endYSel.value;
+    const prevEndMonth = endMSel.value;
+    const [sYearStr, sMonthStr] = startVal ? startVal.split("-") : [null, null];
+    const minYear = sYearStr ? Number(sYearStr) : RANGE_MIN_YEAR;
+
+    endYSel.innerHTML = "";
+    for (let y = minYear; y <= RANGE_MAX_YEAR; y++) {
+        const opt = document.createElement("option");
+        opt.value = String(y);
+        opt.textContent = String(y);
+        endYSel.appendChild(opt);
+    }
+    const clampedYear = (prevEndYear && Number(prevEndYear) >= minYear && Number(prevEndYear) <= RANGE_MAX_YEAR)
+        ? prevEndYear
+        : String(minYear);
+    endYSel.value = clampedYear;
+
+    const minMonth = (sYearStr && clampedYear === sYearStr) ? Number(sMonthStr) : 1;
+    endMSel.innerHTML = "";
+    for (let m = minMonth; m <= 12; m++) {
+        const opt = document.createElement("option");
+        opt.value = String(m).padStart(2, "0");
+        opt.textContent = RANGE_MONTHS[m - 1];
+        endMSel.appendChild(opt);
+    }
+    endMSel.value = (prevEndMonth && Number(prevEndMonth) >= minMonth)
+        ? prevEndMonth
+        : String(minMonth).padStart(2, "0");
+
+    if (typeof rebuildCustomSelectMenu === "function") {
+        rebuildCustomSelectMenu(`${group}-end-year`);
+        rebuildCustomSelectMenu(`${group}-end-month`);
+    }
+}
+
+function onRangeModeChange(prefix) {
+    const modeSel = document.getElementById(`${prefix}-mode`);
+    const mSel = document.getElementById(`${prefix}-month`);
+    const ySel = document.getElementById(`${prefix}-year`);
+    if (!modeSel) return;
+    const isMonth = modeSel.value === "month";
+    const mWrap = document.querySelector(`.custom-select-wrapper[data-for="${prefix}-month"]`);
+    const yWrap = document.querySelector(`.custom-select-wrapper[data-for="${prefix}-year"]`);
+    if (mWrap) {
+        mWrap.classList.toggle("hidden", !isMonth);
+        if (mSel) mSel.classList.add("hidden");
+    } else if (mSel) {
+        mSel.classList.toggle("hidden", !isMonth);
+    }
+    if (yWrap) {
+        yWrap.classList.toggle("hidden", !isMonth);
+        if (ySel) ySel.classList.add("hidden");
+    } else if (ySel) {
+        ySel.classList.toggle("hidden", !isMonth);
+    }
+    const group = prefix.replace(/-(start|end)$/, "");
+    syncRangeConstraints(group);
+    if (typeof syncCustomSelectUI === "function") {
+        syncCustomSelectUI(`${prefix}-mode`);
+        syncCustomSelectUI(`${prefix}-month`);
+        syncCustomSelectUI(`${prefix}-year`);
+    }
+}
+
+function setRangeMonthValue(prefix, ymVal) {
+    const modeSel = document.getElementById(`${prefix}-mode`);
+    const mSel = document.getElementById(`${prefix}-month`);
+    const ySel = document.getElementById(`${prefix}-year`);
+    if (!modeSel) return;
+    if (ymVal && /^\d{4}-\d{2}$/.test(ymVal)) {
+        const [y, m] = ymVal.split("-");
+        modeSel.value = "month";
+        if (ySel) ySel.value = y;
+        if (mSel) mSel.value = m;
+    } else {
+        modeSel.value = prefix.endsWith("-start") ? "beginning" : "all_time";
+        if (ySel) ySel.value = String(state.currentYear);
+        if (mSel) mSel.value = String(state.currentMonth).padStart(2, "0");
+    }
+    onRangeModeChange(prefix);
+}
+
+function getRangeMonthValue(prefix) {
+    const modeSel = document.getElementById(`${prefix}-mode`);
+    const mSel = document.getElementById(`${prefix}-month`);
+    const ySel = document.getElementById(`${prefix}-year`);
+    if (!modeSel || modeSel.value !== "month") return null;
+    if (!mSel || !ySel) return null;
+    return `${ySel.value}-${mSel.value}`;
+}
+
+function openArchivePeriodModal() {
+    initRangeSelectors();
+    const modal = document.getElementById("archive-period-modal");
+    if (!modal) return;
+    const isSubtask = Boolean(document.getElementById("task-parent-id-input")?.value);
+    const modalTitleEl = document.getElementById("archive-period-modal-title");
+    if (modalTitleEl) {
+        modalTitleEl.innerHTML = `<i data-lucide="archive" class="w-5 h-5 text-amber-400"></i> ${isSubtask ? "Archive Subtask" : "Archive Task"}`;
+    }
+    const titleInput = document.getElementById("task-title-input");
+    const titleEl = document.getElementById("archive-period-task-title");
+    if (titleEl) titleEl.textContent = titleInput ? titleInput.value.trim() : "";
+    const curYm = `${state.currentYear}-${String(state.currentMonth).padStart(2, "0")}`;
+    setRangeMonthValue("archive-start", curYm);
+    setRangeMonthValue("archive-end", curYm);
+    modal.classList.remove("hidden");
+    lucide.createIcons();
+}
+
+function closeArchivePeriodModal() {
+    const modal = document.getElementById("archive-period-modal");
+    if (modal) modal.classList.add("hidden");
+}
+
+function toggleArchivePeriodPanel() {
+    openArchivePeriodModal();
+}
+
+async function submitArchiveTaskPeriod() {
+    const taskId = document.getElementById("task-id-input").value;
+    if (!taskId) return;
+    const start_month = getRangeMonthValue("archive-start");
+    const end_month = getRangeMonthValue("archive-end");
+    if (start_month && end_month && start_month > end_month) {
+        showToast("Archive start month cannot be after end month.", "error");
+        return;
+    }
+    try {
+        const res = await fetch(`/api/tasks/${taskId}/archive-period`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ start_month, end_month })
+        });
+        const json = await res.json();
+        if (json.success) {
+            showToast(`Archived for ${json.archive.label}`, "success");
+            closeArchivePeriodModal();
+            closeTaskModal(true);
+            await loadTasks();
+            if (window.loadMatrix) window.loadMatrix();
+        } else {
+            showToast(json.error || "Failed to archive task", "error");
+        }
+    } catch (err) {
+        showToast("Network error archiving task", "error");
+    }
+}
+
+async function unarchiveTaskPeriod(archiveId) {
+    try {
+        const res = await fetch(`/api/task-archives/${archiveId}`, { method: "DELETE" });
+        const json = await res.json();
+        if (json.success) {
+            showToast("Task unarchived for period!", "success");
+            await loadTasks();
+            if (window.loadMatrix) window.loadMatrix();
+        } else {
+            showToast(json.error || "Failed to unarchive", "error");
+        }
+    } catch (err) {
+        showToast("Network error unarchiving task", "error");
+    }
+}
+
+let editArchivePeriodState = { archiveId: null, initialStart: null, initialEnd: null };
+
+function openEditArchivePeriodModal(entry) {
+    if (!entry || !entry.id) return;
+    initRangeSelectors();
+    editArchivePeriodState = {
+        archiveId: entry.id,
+        initialStart: entry.start_month || null,
+        initialEnd: entry.end_month || null
+    };
+    const titleEl = document.getElementById("edit-archive-task-title");
+    if (titleEl) titleEl.textContent = entry.title || "";
+    setRangeMonthValue("edit-archive-start", editArchivePeriodState.initialStart);
+    setRangeMonthValue("edit-archive-end", editArchivePeriodState.initialEnd);
+    document.getElementById("edit-archive-period-modal").classList.remove("hidden");
+    updateEditArchiveConfirmState();
+    lucide.createIcons();
+}
+
+function closeEditArchivePeriodModal() {
+    document.getElementById("edit-archive-period-modal").classList.add("hidden");
+}
+
+function onEditArchivePeriodInputChange(prefix, isModeChange) {
+    if (isModeChange) onRangeModeChange(prefix);
+    updateEditArchiveConfirmState();
+}
+
+function updateEditArchiveConfirmState() {
+    const btn = document.getElementById("edit-archive-confirm-btn");
+    if (!btn) return;
+    const curStart = getRangeMonthValue("edit-archive-start");
+    const curEnd = getRangeMonthValue("edit-archive-end");
+    const changed = (curStart || null) !== (editArchivePeriodState.initialStart || null)
+        || (curEnd || null) !== (editArchivePeriodState.initialEnd || null);
+    btn.disabled = !changed;
+    btn.classList.toggle("opacity-40", !changed);
+    btn.classList.toggle("cursor-not-allowed", !changed);
+    btn.classList.toggle("hover:bg-amber-500", changed);
+    btn.classList.toggle("cursor-pointer", changed);
+}
+
+async function submitEditArchivePeriod() {
+    const archiveId = editArchivePeriodState.archiveId;
+    if (!archiveId) return;
+    const start_month = getRangeMonthValue("edit-archive-start");
+    const end_month = getRangeMonthValue("edit-archive-end");
+    if (start_month && end_month && start_month > end_month) {
+        showToast("Archive start month cannot be after end month.", "error");
+        return;
+    }
+    try {
+        const res = await fetch(`/api/task-archives/${archiveId}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ start_month, end_month })
+        });
+        const json = await res.json();
+        if (json.success) {
+            showToast(`Archive period updated to ${json.archive.label}`, "success");
+            closeEditArchivePeriodModal();
+            await loadTasks();
+            if (window.loadMatrix) window.loadMatrix();
+        } else {
+            showToast(json.error || "Failed to update archive period", "error");
+        }
+    } catch (err) {
+        showToast("Network error updating archive period", "error");
+    }
+}
+
+function closeTaskModal(forceClose = false) {
+    if (!forceClose && _returnToEditTaskOnCancel) {
+        const taskToRestore = _returnToEditTaskOnCancel;
+        _returnToEditTaskOnCancel = null;
+        openEditTaskModal(taskToRestore);
+        return;
+    }
+    _returnToEditTaskOnCancel = null;
     document.getElementById("task-modal").classList.add("hidden");
 }
 
@@ -980,7 +1307,19 @@ async function handleTaskSubmit(event) {
         return;
     }
 
-    const payload = { title, scope: state.gridMode === "yearly" ? "yearly" : "monthly" };
+    const start_month = getRangeMonthValue("task-start");
+    const end_month = getRangeMonthValue("task-end");
+    if (start_month && end_month && start_month > end_month) {
+        showToast("Start month cannot be after end month.", "error");
+        return;
+    }
+
+    const payload = {
+        title,
+        scope: state.gridMode === "yearly" ? "yearly" : "monthly",
+        start_month,
+        end_month
+    };
     if (parentId) {
         payload.parent_id = parseInt(parentId);
         payload.category = "";
@@ -1007,7 +1346,7 @@ async function handleTaskSubmit(event) {
         const data = await res.json();
         if (data.success) {
             showToast(taskId ? (parentId ? "Subtask updated!" : "Task updated!") : (parentId ? "Subtask created!" : "Task created!"), "success");
-            closeTaskModal();
+            closeTaskModal(true);
             await loadTasks();
             if (window.loadMatrix) window.loadMatrix();
             if (state.activeView === "today") loadTodayChecklist();
@@ -1044,7 +1383,7 @@ function handleTaskDelete() {
                 const data = await res.json();
                 if (data.success) {
                     showToast(isSubtask ? "Subtask removed" : "Task removed", "info");
-                    closeTaskModal();
+                    closeTaskModal(true);
                     await loadTasks();
                     if (window.loadMatrix) window.loadMatrix();
                     if (state.activeView === "today") loadTodayChecklist();
@@ -1416,41 +1755,87 @@ function updateThemeOptionsUI(activeMode = getThemeMode()) {
 
 // ----------------- Custom Themed Dropdowns ----------------- //
 
-const CUSTOM_SELECT_IDS = ["matrix-month-select", "matrix-year-select", "goal-threshold-select"];
+const RANGE_SELECT_IDS = [
+    "task-start-mode", "task-start-month", "task-start-year",
+    "task-end-mode", "task-end-month", "task-end-year",
+    "archive-start-mode", "archive-start-month", "archive-start-year",
+    "archive-end-mode", "archive-end-month", "archive-end-year",
+    "edit-archive-start-mode", "edit-archive-start-month", "edit-archive-start-year",
+    "edit-archive-end-mode", "edit-archive-end-month", "edit-archive-end-year"
+];
+const CUSTOM_SELECT_IDS = ["matrix-month-select", "matrix-year-select", "goal-threshold-select", ...RANGE_SELECT_IDS];
+
+function rebuildCustomSelectMenu(selectId) {
+    const select = document.getElementById(selectId);
+    const menu = document.getElementById(`${selectId}-menu`);
+    if (!select || !menu) return;
+    const isCompact = selectId === "goal-threshold-select";
+    const isRangeSelect = RANGE_SELECT_IDS.includes(selectId);
+    menu.innerHTML = "";
+    Array.from(select.options).forEach(opt => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.dataset.value = opt.value;
+        item.className = (isCompact || isRangeSelect)
+            ? "custom-select-option w-full px-2.5 py-1.5 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-2 transition-colors"
+            : "custom-select-option w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-4 transition-colors";
+        item.innerHTML = `<span>${escapeHtmlSafe(opt.textContent)}</span><span class="custom-select-check hidden text-blue-400 font-bold">✓</span>`;
+        item.addEventListener("click", (e) => {
+            e.stopPropagation();
+            select.value = opt.value;
+            menu.classList.add("hidden");
+            syncCustomSelectUI(selectId);
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        menu.appendChild(item);
+    });
+    syncCustomSelectUI(selectId);
+}
 
 function initCustomSelects() {
     CUSTOM_SELECT_IDS.forEach(selectId => {
         const select = document.getElementById(selectId);
         if (!select || select.dataset.customized === "1") return;
+        const wasHidden = select.classList.contains("hidden");
         select.dataset.customized = "1";
         select.classList.add("hidden");
 
         const isCompact = selectId === "goal-threshold-select";
+        const isRangeSelect = RANGE_SELECT_IDS.includes(selectId);
+        const isFixedMenu = isCompact || isRangeSelect;
         const oldMenu = document.getElementById(`${selectId}-menu`);
         if (oldMenu) oldMenu.remove();
 
         const wrapper = document.createElement("div");
-        wrapper.className = isCompact
-            ? "relative inline-block flex-shrink-0 custom-select-wrapper"
-            : "relative w-auto flex-shrink-0 custom-select-wrapper";
+        wrapper.className = isRangeSelect
+            ? `relative w-full min-w-0 custom-select-wrapper${wasHidden ? " hidden" : ""}`
+            : (isFixedMenu
+                ? `relative inline-block flex-shrink-0 custom-select-wrapper${wasHidden ? " hidden" : ""}`
+                : `relative w-auto flex-shrink-0 custom-select-wrapper${wasHidden ? " hidden" : ""}`);
         wrapper.dataset.for = selectId;
 
         const trigger = document.createElement("button");
         trigger.type = "button";
         trigger.id = `${selectId}-trigger`;
-        trigger.className = isCompact
-            ? "custom-select-trigger bg-amber-500/10 text-amber-300 text-[11px] font-bold rounded-md px-1.5 py-0.5 border border-amber-500/30 flex items-center gap-1 hover:bg-amber-500/20 transition-colors cursor-pointer"
-            : "custom-select-trigger w-auto h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-none font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
+        if (isCompact) {
+            trigger.className = "custom-select-trigger bg-amber-500/10 text-amber-300 text-[11px] font-bold rounded-md px-1.5 py-0.5 border border-amber-500/30 flex items-center gap-1 hover:bg-amber-500/20 transition-colors cursor-pointer";
+        } else if (isRangeSelect) {
+            trigger.className = "custom-select-trigger custom-range-trigger w-full h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-white text-xs leading-normal font-medium flex items-center justify-between gap-1.5 transition-colors cursor-pointer";
+        } else if (selectId === "matrix-month-select") {
+            trigger.className = "custom-select-trigger w-[68px] sm:w-[128px] h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
+        } else {
+            trigger.className = "custom-select-trigger w-auto h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
+        }
 
         const labelSpan = document.createElement("span");
-        labelSpan.className = "custom-select-label truncate leading-none";
+        labelSpan.className = "custom-select-label truncate leading-normal";
 
         const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         arrow.setAttribute("viewBox", "0 0 24 24");
         arrow.setAttribute("fill", "none");
         arrow.setAttribute("stroke", "currentColor");
         arrow.setAttribute("stroke-width", "2.2");
-        arrow.setAttribute("class", isCompact ? "w-3 h-3 opacity-80 flex-shrink-0" : "w-4 h-4 text-slate-400 flex-shrink-0");
+        arrow.setAttribute("class", isFixedMenu ? "w-3.5 h-3.5 text-slate-400 flex-shrink-0" : "w-4 h-4 text-slate-400 flex-shrink-0");
         const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
         path.setAttribute("stroke-linecap", "round");
         path.setAttribute("stroke-linejoin", "round");
@@ -1462,50 +1847,35 @@ function initCustomSelects() {
 
         const menu = document.createElement("div");
         menu.id = `${selectId}-menu`;
-        menu.className = isCompact
-            ? "custom-select-menu hidden fixed min-w-[50px] rounded-xl bg-slate-900 border border-slate-800 shadow-2xl py-1 z-[9999]"
+        menu.className = isFixedMenu
+            ? "custom-select-menu hidden fixed min-w-[50px] max-h-52 overflow-y-auto custom-scrollbar rounded-xl bg-slate-900 border border-slate-800 shadow-2xl py-1 z-[9999]"
             : "custom-select-menu hidden absolute left-0 top-full mt-1.5 min-w-full w-max rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl py-1.5 z-50";
-
-        Array.from(select.options).forEach(opt => {
-            const item = document.createElement("button");
-            item.type = "button";
-            item.dataset.value = opt.value;
-            item.className = isCompact
-                ? "custom-select-option w-full px-2.5 py-1.5 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-2 transition-colors"
-                : "custom-select-option w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-4 transition-colors";
-            item.innerHTML = `<span>${escapeHtmlSafe(opt.textContent)}</span><span class="custom-select-check hidden text-blue-400 font-bold">✓</span>`;
-            item.addEventListener("click", (e) => {
-                e.stopPropagation();
-                select.value = opt.value;
-                menu.classList.add("hidden");
-                syncCustomSelectUI(selectId);
-                select.dispatchEvent(new Event("change", { bubbles: true }));
-            });
-            menu.appendChild(item);
-        });
 
         trigger.addEventListener("click", (e) => {
             e.stopPropagation();
-            const wasHidden = menu.classList.contains("hidden");
+            const wasMenuHidden = menu.classList.contains("hidden");
             closeAllCustomSelectMenus();
-            if (wasHidden) {
-                if (isCompact) {
+            if (wasMenuHidden) {
+                if (isFixedMenu) {
                     const rect = trigger.getBoundingClientRect();
                     menu.style.left = `${rect.left}px`;
                     menu.style.top = `${rect.bottom + 6}px`;
+                    if (isRangeSelect) {
+                        menu.style.minWidth = `${rect.width}px`;
+                    }
                 }
                 menu.classList.remove("hidden");
             }
         });
 
         wrapper.appendChild(trigger);
-        if (isCompact) {
+        if (isFixedMenu) {
             document.body.appendChild(menu);
         } else {
             wrapper.appendChild(menu);
         }
         select.parentNode.insertBefore(wrapper, select.nextSibling);
-        syncCustomSelectUI(selectId);
+        rebuildCustomSelectMenu(selectId);
     });
 }
 
@@ -1593,31 +1963,31 @@ function renderCategoryFilterMenu() {
     const isMenuOpen = menu && !menu.classList.contains("hidden");
     const showBadge = isMenuOpen || !allSelected;
 
-    if (badge) {
+    document.querySelectorAll(".category-filter-badge").forEach(badgeEl => {
         if (showBadge) {
-            badge.textContent = String(selectedCount);
-            badge.classList.remove("hidden");
+            badgeEl.textContent = String(selectedCount);
+            badgeEl.classList.remove("hidden");
         } else {
-            badge.classList.add("hidden");
+            badgeEl.classList.add("hidden");
         }
-    }
-    if (btn) {
-        btn.classList.toggle("category-filter-active", !allSelected);
+    });
+    document.querySelectorAll(".category-filter-btn").forEach(btnEl => {
+        btnEl.classList.toggle("category-filter-active", !allSelected);
         if (!allSelected) {
-            btn.classList.add("border-blue-500/40", "bg-blue-500/10", "text-blue-400");
-            btn.classList.remove("bg-slate-800", "border-slate-700/60", "text-slate-300");
+            btnEl.classList.add("border-blue-500/40", "bg-blue-500/10", "text-blue-400");
+            btnEl.classList.remove("bg-slate-800", "border-slate-700/60", "text-slate-300");
         } else {
-            btn.classList.remove("border-blue-500/40", "bg-blue-500/10", "text-blue-400");
-            btn.classList.add("bg-slate-800", "border-slate-700/60", "text-slate-300");
+            btnEl.classList.remove("border-blue-500/40", "bg-blue-500/10", "text-blue-400");
+            btnEl.classList.add("bg-slate-800", "border-slate-700/60", "text-slate-300");
         }
-    }
+    });
 }
 window.renderCategoryFilterMenu = renderCategoryFilterMenu;
 
-function toggleCategoryFilterMenu(event) {
+function toggleCategoryFilterMenu(event, triggerEl) {
     if (event) event.stopPropagation();
     const menu = document.getElementById("category-filter-menu");
-    const btn = document.getElementById("category-filter-btn");
+    const btn = triggerEl || document.getElementById("category-filter-btn");
     if (!menu || !btn) return;
     const wasHidden = menu.classList.contains("hidden");
     closeAllCustomSelectMenus();

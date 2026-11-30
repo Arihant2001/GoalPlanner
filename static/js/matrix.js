@@ -149,7 +149,7 @@ function measureTextWidthPx(text, font) {
     return _measureCtx.measureText(text || "").width;
 }
 
-function computeResponsiveColumnWidths(numDays, taskRows = [], isYearlyMode = false) {
+function computeResponsiveColumnWidths(numDays, taskRows = [], isYearlyMode = false, isFiltered = false) {
     const wrapper = document.getElementById("matrix-scroll-wrapper") || document.getElementById("view-matrix");
     const containerWidth = wrapper ? wrapper.clientWidth : (window.innerWidth - 64);
     const isMobile = window.innerWidth < 640;
@@ -158,8 +158,9 @@ function computeResponsiveColumnWidths(numDays, taskRows = [], isYearlyMode = fa
         taskRows.filter(r => r.task && r.task.parent_id).map(r => r.task.parent_id)
     );
 
-    // Measure longest visible task / subtask title tightly so no wasted gap appears and max date columns show
-    let maxNeededTaskWidth = 172;
+    // Measure longest visible task / subtask title tightly; ensure corner header (> NOV 2026 [X/Y Tasks] [Filter N]) never protrudes
+    const headerFloor = isFiltered ? 216 : 192;
+    let maxNeededTaskWidth = headerFloor;
     taskRows.forEach(row => {
         const t = row.task;
         if (!t) return;
@@ -181,15 +182,15 @@ function computeResponsiveColumnWidths(numDays, taskRows = [], isYearlyMode = fa
         }
     });
 
-    // Cap reasonably on tiny mobile screens so day cells stay usable; never expand past longest needed title
-    const maxCap = containerWidth < 640 ? Math.max(172, Math.floor(containerWidth * 0.56)) : 360;
+    // Cap reasonably on tiny mobile screens so day cells stay usable; never shrink below headerFloor
+    const maxCap = containerWidth < 640 ? Math.max(headerFloor, Math.floor(containerWidth * 0.60)) : 360;
     const taskWidth = Math.min(maxCap, maxNeededTaskWidth);
     const totalWidth = containerWidth < 640 ? 48 : 52;
     const available = containerWidth - 2;
     const remaining = available - taskWidth - totalWidth;
     const calcDayWidth = Math.floor(remaining / numDays);
 
-    if (calcDayWidth >= 31 && containerWidth > 768) {
+    if (calcDayWidth >= 29 && containerWidth > 768) {
         const dayWidth = isYearlyMode ? Math.min(54, Math.max(38, calcDayWidth)) : Math.min(38, calcDayWidth);
         return {
             taskCol: `${taskWidth}px`,
@@ -198,6 +199,7 @@ function computeResponsiveColumnWidths(numDays, taskRows = [], isYearlyMode = fa
             taskWidthNum: taskWidth,
             dayWidthNum: dayWidth,
             totalWidthNum: totalWidth,
+            containerWidth: containerWidth,
             fitsScreen: true
         };
     } else {
@@ -209,6 +211,7 @@ function computeResponsiveColumnWidths(numDays, taskRows = [], isYearlyMode = fa
             taskWidthNum: taskWidth,
             dayWidthNum: dayWidth,
             totalWidthNum: totalWidth,
+            containerWidth: containerWidth,
             fitsScreen: false
         };
     }
@@ -266,11 +269,69 @@ window.addEventListener("resize", () => {
     }, 150);
 });
 
-function renderMatrix(data) {
+function isMainGridMinimized(scope) {
+    try {
+        return localStorage.getItem(`goalplanner_grid_minimized_${scope || "monthly"}`) === "1";
+    } catch (e) {
+        return false;
+    }
+}
+
+window.toggleMainGridMinimize = function(event) {
+    if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+    const scope = (currentMatrixData && currentMatrixData.scope) || (window.state && window.state.gridMode) || "monthly";
+    const next = !isMainGridMinimized(scope);
+    try {
+        localStorage.setItem(`goalplanner_grid_minimized_${scope}`, next ? "1" : "0");
+    } catch (e) {}
+    if (currentMatrixData) {
+        renderMatrix(currentMatrixData);
+    }
+};
+
+function isArchiveGridMinimized(scope) {
+    try {
+        return localStorage.getItem(`goalplanner_archive_grid_minimized_${scope || "monthly"}`) === "1";
+    } catch (e) {
+        return false;
+    }
+}
+
+let lastComputedMatrixWidths = null;
+window.toggleArchiveGridMinimize = function(event) {
+    if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+    const scope = (currentMatrixData && currentMatrixData.scope) || (window.state && window.state.gridMode) || "monthly";
+    const next = !isArchiveGridMinimized(scope);
+    try {
+        localStorage.setItem(`goalplanner_archive_grid_minimized_${scope}`, next ? "1" : "0");
+    } catch (e) {}
+    if (currentMatrixData) {
+        const isYearlyMode = currentMatrixData.scope === "yearly";
+        const widths = lastComputedMatrixWidths || computeResponsiveColumnWidths(currentMatrixData.num_days, currentMatrixData.matrix || [], isYearlyMode);
+        renderArchiveGrid(currentMatrixData, widths, isYearlyMode);
+        const wrapper = document.getElementById("matrix-scroll-wrapper");
+        if (wrapper && lastComputedMatrixWidths && wrapper.clientWidth !== lastComputedMatrixWidths.containerWidth) {
+            renderMatrix(currentMatrixData);
+            return;
+        }
+        lucide.createIcons();
+        if (window.renderCategoryFilterMenu) window.renderCategoryFilterMenu();
+    }
+};
+
+function renderMatrix(data, isRefitPass = false) {
     const table = document.getElementById("matrix-table");
     const numDays = data.num_days;
     const days = data.days;
     const taskRows = data.matrix;
+    const scope = data.scope || "monthly";
+    const isMinimized = isMainGridMinimized(scope);
     const hiddenCategories = window.getHiddenCategorySet ? window.getHiddenCategorySet() : new Set();
 
     const hiddenParentIds = new Set();
@@ -301,11 +362,14 @@ function renderMatrix(data) {
         : `${regularHabits.length} Tasks`;
 
     const isYearlyMode = data.scope === "yearly";
-    const widths = computeResponsiveColumnWidths(numDays, visibleTaskRows, isYearlyMode);
+    const isFiltered = hiddenCategories.size > 0;
+    const widths = computeResponsiveColumnWidths(numDays, visibleTaskRows, isYearlyMode, isFiltered);
+    lastComputedMatrixWidths = widths;
+    const exactTableWidth = `${widths.taskWidthNum + (numDays * widths.dayWidthNum) + widths.totalWidthNum}px`;
     table.style.setProperty("--task-col-width", widths.taskCol);
     table.style.setProperty("--day-col-width", widths.dayCol);
     table.style.setProperty("--total-col-width", widths.totalCol);
-    table.style.width = widths.fitsScreen ? "100%" : "max-content";
+    table.style.width = exactTableWidth;
 
     let html = "";
 
@@ -323,16 +387,19 @@ function renderMatrix(data) {
 
     // Row 1: Date Headers
     html += `<tr class="bg-slate-900 border-b border-slate-800">`;
-    const cornerLabel = isYearlyMode ? String(data.year) : `${data.month_name.slice(0, 3)} ${data.year}`;
+    const cornerLabel = "Goals";
     html += `
-        <th class="sticky-top-left bg-slate-900 border-r border-b border-slate-800 px-2 py-2 text-xs font-bold text-slate-300" style="border-left: 3.5px solid transparent !important;">
+        <th class="sticky-top-left bg-slate-900 border-r border-b border-slate-800 px-2 py-2 text-xs font-bold text-slate-300 overflow-hidden" style="border-left: 3.5px solid transparent !important;">
             <div class="flex items-center justify-between gap-1.5">
-                <span class="text-amber-400 font-extrabold tracking-wide uppercase whitespace-nowrap">${cornerLabel}</span>
+                <button type="button" onclick="toggleMainGridMinimize(event)" class="flex items-center gap-1 text-amber-400 font-extrabold tracking-wide uppercase whitespace-nowrap hover:text-amber-300 transition-colors cursor-pointer" title="${isMinimized ? 'Expand grid' : 'Minimise grid (show Goal only)'}">
+                    <i data-lucide="${isMinimized ? 'chevron-right' : 'chevron-down'}" class="w-3.5 h-3.5 flex-shrink-0"></i>
+                    <span>${cornerLabel}</span>
+                </button>
                 <div class="flex items-center gap-1 flex-shrink-0">
                     <span class="text-[10px] text-slate-400 px-1.5 py-0.5 rounded bg-slate-800 font-medium whitespace-nowrap">${taskCountLabel}</span>
-                    <button type="button" id="category-filter-btn" onclick="toggleCategoryFilterMenu(event)" class="h-5 px-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-slate-300 text-[10px] font-medium flex items-center gap-1 transition-colors cursor-pointer flex-shrink-0" title="Filter tasks by category">
+                    <button type="button" id="category-filter-btn" onclick="toggleCategoryFilterMenu(event, this)" class="category-filter-btn h-5 px-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-slate-300 text-[10px] font-medium flex items-center gap-1 transition-colors cursor-pointer flex-shrink-0" title="Filter tasks by category">
                         <i data-lucide="filter" class="w-3 h-3"></i>
-                        <span id="category-filter-badge" class="hidden text-[10px] font-bold leading-none">0</span>
+                        <span id="category-filter-badge" class="category-filter-badge hidden text-[10px] font-bold leading-none">0</span>
                     </button>
                 </div>
             </div>
@@ -340,18 +407,27 @@ function renderMatrix(data) {
     `;
     days.forEach(d => {
         const weekendClass = (!isYearlyMode && d.is_weekend) ? "weekend-header text-amber-400/90 font-semibold" : "text-slate-300";
-        const todayClass = d.is_today ? "today-header text-blue-400 font-black" : "";
+        const todayClass = d.is_today ? "today-header text-blue-400 font-bold" : "";
         if (isYearlyMode) {
             html += `
-                <th class="sticky-header bg-slate-900 border-r border-b border-slate-800/60 text-center p-1.5 ${todayClass}" title="${d.month_name} ${data.year}">
-                    <div class="text-xs font-bold leading-none py-1">${d.month_name}</div>
+                <th class="sticky-header bg-slate-900 border-r border-b border-slate-800/60 text-center ${d.is_today ? 'p-[3px]' : 'p-1.5'} ${todayClass}" ${d.is_today ? 'style="height: 1px;"' : ''} title="${d.month_name} ${data.year}">
+                    ${d.is_today
+                        ? `<div class="today-pill w-full h-full flex items-center justify-center rounded-lg text-xs font-bold leading-none">${d.month_name}</div>`
+                        : `<div class="text-xs font-bold leading-none py-1">${d.month_name}</div>`
+                    }
                 </th>
             `;
         } else {
             html += `
-                <th class="sticky-header bg-slate-900 border-r border-b border-slate-800/60 text-center p-1.5 ${weekendClass} ${todayClass}" title="${d.date} (${d.day_of_week})">
-                    <div class="text-[10px] uppercase tracking-tighter opacity-70 leading-none">${d.day_letter}</div>
-                    <div class="text-xs font-bold mt-0.5 leading-none">${d.day}</div>
+                <th class="sticky-header bg-slate-900 border-r border-b border-slate-800/60 text-center ${d.is_today ? 'p-[2px]' : 'p-1.5'} ${weekendClass} ${todayClass}" ${d.is_today ? 'style="height: 1px;"' : ''} title="${d.date} (${d.day_of_week})">
+                    ${d.is_today
+                        ? `<div class="today-pill w-full h-full flex flex-col items-center justify-center rounded-lg">
+                               <div class="text-[10px] uppercase tracking-tighter opacity-85 leading-none">${d.day_letter}</div>
+                               <div class="text-xs font-bold mt-0.5 leading-none">${d.day}</div>
+                           </div>`
+                        : `<div class="text-[10px] uppercase tracking-tighter opacity-70 leading-none">${d.day_letter}</div>
+                           <div class="text-xs font-bold mt-0.5 leading-none">${d.day}</div>`
+                    }
                 </th>
             `;
         }
@@ -367,7 +443,7 @@ function renderMatrix(data) {
         const task = row.task;
         const isGoalTask = row.is_goal || task.title.trim().toLowerCase() === "goal";
         const isFullDayTask = row.is_full_day || task.title.trim().toLowerCase() === "full day";
-        if (isYearlyMode && isFullDayTask) return;
+        if ((isYearlyMode || isMinimized) && isFullDayTask) return;
         if (!isGoalTask && !isFullDayTask) return;
 
         const rowClass = isGoalTask ? "goal-row" : "fullday-row";
@@ -388,7 +464,7 @@ function renderMatrix(data) {
                         </div>
                         <div class="truncate flex-1 min-w-0">
                             <span class="font-bold text-xs sm:text-sm truncate block ${isGoalTask ? 'text-amber-400 font-black' : 'text-amber-300 font-bold'}">
-                                ${task.title}
+                                ${isGoalTask ? 'Target' : task.title}
                             </span>
                         </div>
                     </div>
@@ -481,10 +557,10 @@ function renderMatrix(data) {
 
     html += `</thead>`;
 
-    // 2. TBODY: Regular Habit Rows
+    // 2. TBODY: Regular Habit Rows (hidden when grid is minimised)
     html += `<tbody id="matrix-tbody" class="divide-y divide-slate-800/60">`;
 
-    taskRows.forEach((row, rowIndex) => {
+    if (!isMinimized) taskRows.forEach((row, rowIndex) => {
         const task = row.task;
         const isGoalTask = row.is_goal || task.title.trim().toLowerCase() === "goal";
         const isFullDayTask = row.is_full_day || task.title.trim().toLowerCase() === "full day";
@@ -535,7 +611,7 @@ function renderMatrix(data) {
                                     ${task.title}
                                 </span>
                             </div>
-                            ${!isSubtask ? `<span class="text-[10px] text-slate-400 block truncate leading-none mt-0.5">${task.category || 'General'}</span>` : ''}
+                            ${!isSubtask ? `<span class="text-[10px] text-slate-400 block truncate leading-tight mt-0.5">${task.category || 'General'}</span>` : ''}
                         </div>
                     </div>
                     <div class="flex items-center gap-1 flex-shrink-0">
@@ -589,6 +665,12 @@ function renderMatrix(data) {
 
     html += `</tbody>`;
     table.innerHTML = html;
+    renderArchiveGrid(data, widths, isYearlyMode);
+    const scrollWrapper = document.getElementById("matrix-scroll-wrapper");
+    if (!isRefitPass && scrollWrapper && scrollWrapper.clientWidth !== widths.containerWidth) {
+        renderMatrix(data, true);
+        return;
+    }
     lucide.createIcons();
     if (window.initCustomSelects) window.initCustomSelects();
     if (window.renderCategoryFilterMenu) window.renderCategoryFilterMenu();
@@ -610,6 +692,236 @@ window.rerenderMatrix = function() {
         renderMatrix(currentMatrixData);
     }
 };
+
+function renderArchiveGrid(data, widths, isYearlyMode) {
+    const container = document.getElementById("archive-grid-container");
+    const body = document.getElementById("archive-grid-body");
+    const table = document.getElementById("archive-matrix-table");
+    if (!container || !body || !table) return;
+
+    const allArchivedRows = data.archived_matrix || [];
+    const scope = data.scope || "monthly";
+    const minimized = isArchiveGridMinimized(scope);
+    const hiddenCategories = window.getHiddenCategorySet ? window.getHiddenCategorySet() : new Set();
+
+    const visibleArchivedRows = allArchivedRows.filter(row => {
+        const t = row.task;
+        if (!t) return false;
+        const isSub = Boolean(row.is_subtask || t.parent_id);
+        const catKey = (isSub ? (row.parent_category || "General") : (t.category || "General")).trim().toLowerCase();
+        if (hiddenCategories.has(catKey)) return false;
+        return true;
+    });
+
+    const totalArchCount = allArchivedRows.filter(r => !r.is_subtask).length;
+    const visArchCount = visibleArchivedRows.filter(r => !r.is_subtask).length;
+    const archCountLabel = hiddenCategories.size > 0
+        ? `${visArchCount}/${totalArchCount} Tasks`
+        : `${totalArchCount} Tasks`;
+
+    body.classList.remove("hidden");
+
+    const numDays = data.num_days;
+    const days = data.days || [];
+    const exactArchWidth = `${widths.taskWidthNum + (numDays * widths.dayWidthNum) + widths.totalWidthNum}px`;
+    table.style.setProperty("--task-col-width", widths.taskCol);
+    table.style.setProperty("--day-col-width", widths.dayCol);
+    table.style.setProperty("--total-col-width", widths.totalCol);
+    table.style.width = exactArchWidth;
+
+    let html = `<colgroup>`;
+    html += `<col style="width: ${widths.taskCol}; min-width: ${widths.taskCol}; max-width: ${widths.taskCol};">`;
+    days.forEach(() => {
+        html += `<col style="width: ${widths.dayCol}; min-width: ${widths.dayCol}; max-width: ${widths.dayCol};">`;
+    });
+    html += `<col style="width: ${widths.totalCol}; min-width: ${widths.totalCol}; max-width: ${widths.totalCol};">`;
+    html += `</colgroup>`;
+
+    html += `<thead><tr class="bg-slate-900 border-b border-slate-800">`;
+    html += `
+        <th class="sticky-top-left bg-slate-900 border-r border-b border-slate-800 px-2 py-2 text-xs font-bold text-slate-300 overflow-hidden" style="border-left: 3.5px solid transparent !important;">
+            <div class="flex items-center justify-between gap-1.5">
+                <button type="button" onclick="toggleArchiveGridMinimize(event)" class="flex items-center gap-1 text-amber-400 font-extrabold tracking-wide uppercase whitespace-nowrap hover:text-amber-300 transition-colors cursor-pointer" title="${minimized ? 'Expand Archive' : 'Minimise Archive'}">
+                    <i data-lucide="${minimized ? 'chevron-right' : 'chevron-down'}" class="w-3.5 h-3.5 flex-shrink-0"></i>
+                    <span>Archive</span>
+                </button>
+                <div class="flex items-center gap-1 flex-shrink-0">
+                    <span class="text-[10px] text-slate-400 px-1.5 py-0.5 rounded bg-slate-800 font-medium whitespace-nowrap">${archCountLabel}</span>
+                    <button type="button" onclick="toggleCategoryFilterMenu(event, this)" class="category-filter-btn h-5 px-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-slate-300 text-[10px] font-medium flex items-center gap-1 transition-colors cursor-pointer flex-shrink-0" title="Filter tasks by category">
+                        <i data-lucide="filter" class="w-3 h-3"></i>
+                        <span class="category-filter-badge hidden text-[10px] font-bold leading-none">0</span>
+                    </button>
+                </div>
+            </div>
+        </th>
+    `;
+    days.forEach(d => {
+        const weekendClass = (!isYearlyMode && d.is_weekend) ? "weekend-header text-amber-400/90 font-semibold" : "text-slate-300";
+        const todayClass = d.is_today ? "today-header text-blue-400 font-bold" : "";
+        if (isYearlyMode) {
+            html += `
+                <th class="sticky-header bg-slate-900 border-r border-b border-slate-800/60 text-center ${d.is_today ? 'p-[3px]' : 'p-1.5'} ${todayClass}" ${d.is_today ? 'style="height: 1px;"' : ''} title="${d.month_name} ${data.year}">
+                    ${d.is_today
+                        ? `<div class="today-pill w-full h-full flex items-center justify-center rounded-lg text-xs font-bold leading-none">${d.month_name}</div>`
+                        : `<div class="text-xs font-bold leading-none py-1">${d.month_name}</div>`
+                    }
+                </th>
+            `;
+        } else {
+            html += `
+                <th class="sticky-header bg-slate-900 border-r border-b border-slate-800/60 text-center ${d.is_today ? 'p-[2px]' : 'p-1.5'} ${weekendClass} ${todayClass}" ${d.is_today ? 'style="height: 1px;"' : ''} title="${d.date} (${d.day_of_week})">
+                    ${d.is_today
+                        ? `<div class="today-pill w-full h-full flex flex-col items-center justify-center rounded-lg">
+                               <div class="text-[10px] uppercase tracking-tighter opacity-85 leading-none">${d.day_letter}</div>
+                               <div class="text-xs font-bold mt-0.5 leading-none">${d.day}</div>
+                           </div>`
+                        : `<div class="text-[10px] uppercase tracking-tighter opacity-70 leading-none">${d.day_letter}</div>
+                           <div class="text-xs font-bold mt-0.5 leading-none">${d.day}</div>`
+                    }
+                </th>
+            `;
+        }
+    });
+    html += `<th class="sticky-summary-header bg-slate-900 border-l border-b border-slate-800 p-1 text-center text-xs font-bold text-slate-300">Total</th></tr></thead>`;
+
+    html += `<tbody class="divide-y divide-slate-800/60">`;
+    if (!minimized) {
+        if (visibleArchivedRows.length === 0) {
+            html += `<tr><td colspan="${numDays + 2}" class="text-center py-5 text-xs text-slate-500">No tasks archived for this period.</td></tr>`;
+        } else {
+            const collapsedSet = getCollapsedSubtaskSet();
+            const archivedParentIds = new Set(
+                visibleArchivedRows.filter(r => !r.is_subtask && !r.task.parent_id).map(r => r.task.id)
+            );
+
+            visibleArchivedRows.forEach(row => {
+                const task = row.task;
+                const isSub = Boolean(row.is_subtask || task.parent_id);
+                const parentInArchive = isSub && task.parent_id && archivedParentIds.has(task.parent_id);
+                const isParentCollapsed = parentInArchive && collapsedSet.has(task.parent_id);
+                const hiddenClass = isParentCollapsed ? "hidden" : "";
+
+                const archSubtasks = !isSub ? visibleArchivedRows.filter(r => r.task.parent_id === task.id) : [];
+                const hasSubtasks = archSubtasks.length > 0;
+                const isCollapsed = hasSubtasks && collapsedSet.has(task.id);
+
+                const taskBorderColor = task.color || (isSub ? '#60a5fa' : '#64748b');
+                const entries = row.archive_entries || [];
+                const firstEntry = entries[0];
+                let periodLabel = firstEntry ? (firstEntry.label || "") : "";
+                if (periodLabel.includes(" – ")) {
+                    const parts = periodLabel.split(" – ");
+                    if (parts.length === 2 && parts[0].trim() === parts[1].trim()) {
+                        periodLabel = parts[0].trim();
+                    }
+                }
+                const parentTaskObj = (isSub && task.parent_id)
+                    ? ((data.tasks || []).find(t => t.id === task.parent_id) || ((data.matrix || []).find(r => r.task && r.task.id === task.parent_id) || {}).task)
+                    : null;
+                const resolvedParentTitle = row.parent_title || (parentTaskObj ? parentTaskObj.title : null);
+                const resolvedParentCategory = row.parent_category || (parentTaskObj ? parentTaskObj.category : null);
+                const categoryLabel = task.category || resolvedParentCategory || "General";
+
+                const rowClass = parentInArchive ? "subtask-row" : "hover:bg-slate-800/30";
+                const leftStickyClass = parentInArchive
+                    ? "sticky-col border-r border-b border-slate-800/60"
+                    : "sticky-col border-r border-b border-slate-800/60 bg-slate-900 group-hover:bg-slate-800/80";
+
+                let subtitleHtml = "";
+                if (!isSub) {
+                    subtitleHtml = `<div class="text-[10px] text-slate-400 truncate leading-tight mt-0.5">${categoryLabel}</div>${periodLabel ? `<div class="text-[10px] text-amber-400/80 truncate leading-tight mt-0.5">${periodLabel}</div>` : ''}`;
+                } else if (!parentInArchive) {
+                    subtitleHtml = `${resolvedParentTitle ? `<div class="text-[10px] text-blue-400 font-medium truncate leading-tight mt-0.5">From ${resolvedParentTitle}</div>` : ''}${periodLabel ? `<div class="text-[10px] text-amber-400/80 truncate leading-tight mt-0.5">${periodLabel}</div>` : ''}`;
+                }
+
+                html += `<tr class="${rowClass} ${hiddenClass} opacity-85 hover:opacity-100 transition-opacity group">`;
+                html += `
+                    <td class="${leftStickyClass} px-2 py-2 transition-colors" style="border-left: 3.5px solid ${taskBorderColor} !important;">
+                        <div class="flex items-center justify-between gap-1">
+                            <div class="flex items-center gap-1.5 overflow-hidden flex-1 min-w-0 ${parentInArchive ? 'pl-4' : ''}">
+                                ${(firstEntry && !parentInArchive) ? `
+                                <button type="button" onclick="unarchiveTaskPeriod(${firstEntry.id})" class="p-1 text-emerald-400/80 hover:text-emerald-300 hover:bg-emerald-500/15 rounded transition-colors flex items-center justify-center flex-shrink-0 cursor-pointer" title="Restore from archive (${periodLabel})">
+                                    <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                                </button>
+                                ` : ''}
+                                ${isSub ? '<i data-lucide="corner-down-right" class="w-3.5 h-3.5 text-blue-400/80 flex-shrink-0"></i>' : ''}
+                                <div class="truncate flex-1 min-w-0 ${hasSubtasks ? 'cursor-pointer select-none' : ''}" ${hasSubtasks ? `onclick="toggleParentSubtasks(${task.id}, event)" title="${isCollapsed ? `Click to show ${archSubtasks.length} subtask${archSubtasks.length > 1 ? 's' : ''}` : `Click to hide ${archSubtasks.length} subtask${archSubtasks.length > 1 ? 's' : ''}`}"` : ''}>
+                                    <div class="flex items-center gap-1 truncate">
+                                        <span class="${parentInArchive ? 'text-xs text-slate-300 font-normal leading-tight truncate' : 'font-bold text-xs text-slate-200 truncate'}">${task.title}</span>
+                                    </div>
+                                    ${subtitleHtml}
+                                </div>
+                            </div>
+                            ${(hasSubtasks || (firstEntry && !parentInArchive)) ? `
+                            <div class="flex items-center gap-1 flex-shrink-0">
+                                ${hasSubtasks ? `
+                                <button type="button" draggable="false" onclick="toggleParentSubtasks(${task.id}, event)" class="min-w-[20px] h-5 px-1.5 rounded-full bg-blue-500/15 hover:bg-blue-500/25 text-blue-400 text-[11px] font-bold flex items-center justify-center transition-colors select-none" title="${isCollapsed ? `Show ${archSubtasks.length} subtask${archSubtasks.length > 1 ? 's' : ''}` : `Hide ${archSubtasks.length} subtask${archSubtasks.length > 1 ? 's' : ''}`}">
+                                    ${archSubtasks.length}
+                                </button>
+                                ` : ''}
+                                ${(firstEntry && !parentInArchive) ? `
+                                <button type="button" draggable="false" onclick='event.stopPropagation(); openEditArchivePeriodModal(${JSON.stringify({ id: firstEntry.id, title: task.title, start_month: firstEntry.start_month || null, end_month: firstEntry.end_month || null }).replace(/'/g, "&apos;")})' class="p-1 hover:text-white text-slate-400 rounded transition-colors cursor-pointer" title="Edit archive period">
+                                    <i data-lucide="more-horizontal" class="w-3.5 h-3.5"></i>
+                                </button>
+                                ` : ''}
+                            </div>
+                            ` : ''}
+                        </div>
+                    </td>
+                `;
+                days.forEach((d, dayIndex) => {
+                    const isDone = row.cells[dayIndex] || false;
+                    const weekendCellClass = (!isYearlyMode && d.is_weekend) ? "weekend-cell" : "";
+                    const todayCellClass = d.is_today ? "today-cell" : "";
+                    html += `
+                        <td class="text-center p-0 matrix-day-cell border-r border-b border-slate-800/60 ${weekendCellClass} ${todayCellClass}">
+                            <div class="w-full h-full py-1.5 px-0.5 flex items-center justify-center">
+                                <input type="checkbox" disabled class="matrix-checkbox cursor-not-allowed opacity-40" ${isDone ? "checked" : ""}>
+                            </div>
+                        </td>
+                    `;
+                });
+                html += `
+                    <td class="sticky-summary-col border-l border-b border-slate-800/60 bg-slate-900 p-1 text-center text-xs font-semibold text-slate-400 whitespace-nowrap">
+                        <span>${row.total_completed}</span><span class="text-slate-600 text-[10px] font-normal">/${numDays}</span>
+                    </td>
+                </tr>`;
+            });
+        }
+    }
+    html += `</tbody>`;
+    table.innerHTML = html;
+    syncMatrixHorizontalScroll();
+    const mainWrap = document.getElementById("matrix-scroll-wrapper");
+    const archWrap = document.getElementById("archive-grid-body");
+    if (mainWrap && archWrap) {
+        archWrap.scrollLeft = mainWrap.scrollLeft;
+    }
+}
+
+let _scrollSyncBound = false;
+let _isSyncingScroll = false;
+function syncMatrixHorizontalScroll() {
+    if (_scrollSyncBound) return;
+    const mainWrap = document.getElementById("matrix-scroll-wrapper");
+    const archWrap = document.getElementById("archive-grid-body");
+    if (!mainWrap || !archWrap) return;
+    _scrollSyncBound = true;
+
+    mainWrap.addEventListener("scroll", () => {
+        if (_isSyncingScroll) return;
+        _isSyncingScroll = true;
+        archWrap.scrollLeft = mainWrap.scrollLeft;
+        requestAnimationFrame(() => { _isSyncingScroll = false; });
+    });
+
+    archWrap.addEventListener("scroll", () => {
+        if (_isSyncingScroll) return;
+        _isSyncingScroll = true;
+        mainWrap.scrollLeft = archWrap.scrollLeft;
+        requestAnimationFrame(() => { _isSyncingScroll = false; });
+    });
+}
 
 async function onMatrixCellChange(checkbox) {
     const numDays = (currentMatrixData && currentMatrixData.num_days) || 31;

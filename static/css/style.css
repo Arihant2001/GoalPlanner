@@ -110,7 +110,8 @@ html.dark #goal-threshold-select:hover {
 }
 
 /* Matrix Table Layout & Geometry Enforcement */
-#matrix-table {
+#matrix-table,
+#archive-matrix-table {
     border-collapse: separate !important;
     border-spacing: 0 !important;
     table-layout: fixed !important;
@@ -118,7 +119,8 @@ html.dark #goal-threshold-select:hover {
     min-width: 100% !important;
 }
 
-#matrix-table thead {
+#matrix-table thead,
+#archive-matrix-table thead {
     position: sticky;
     top: 0;
     z-index: 35;
@@ -317,7 +319,8 @@ html:not(.dark) .appearance-toggle-input:checked + .appearance-switch {
    DARK MODE COLOR PALETTE
    ========================================================================= */
 
-html.dark #matrix-table thead {
+html.dark #matrix-table thead,
+html.dark #archive-matrix-table thead {
     background-color: #0f172a !important;
 }
 
@@ -402,8 +405,13 @@ html.dark .weekend-header {
 
 /* Today Column in Dark Mode */
 html.dark .today-header {
-    background: linear-gradient(rgba(37, 99, 235, 0.28), rgba(37, 99, 235, 0.28)), #0f172a !important;
-    box-shadow: inset 2px 0 0 #3b82f6, inset -2px 0 0 #3b82f6 !important;
+    background: #0f172a !important;
+    box-shadow: none !important;
+}
+html.dark .today-header .today-pill {
+    background-color: rgba(59, 130, 246, 0.1) !important;
+    border: 1px solid rgba(59, 130, 246, 0.25) !important;
+    color: #60a5fa !important;
 }
 html.dark .today-cell {
     background-color: rgba(59, 130, 246, 0.07) !important;
@@ -612,7 +620,8 @@ html:not(.dark) .grid-mode-btn.active {
 }
 
 html:not(.dark) .custom-select-wrapper[data-for="matrix-month-select"] .custom-select-trigger,
-html:not(.dark) .custom-select-wrapper[data-for="matrix-year-select"] .custom-select-trigger {
+html:not(.dark) .custom-select-wrapper[data-for="matrix-year-select"] .custom-select-trigger,
+html:not(.dark) .custom-range-trigger {
     background-color: #ffffff !important;
     border: 1px solid #cbd5e1 !important;
     color: #0f172a !important;
@@ -620,7 +629,8 @@ html:not(.dark) .custom-select-wrapper[data-for="matrix-year-select"] .custom-se
 }
 
 html:not(.dark) .custom-select-wrapper[data-for="matrix-month-select"] .custom-select-trigger:hover,
-html:not(.dark) .custom-select-wrapper[data-for="matrix-year-select"] .custom-select-trigger:hover {
+html:not(.dark) .custom-select-wrapper[data-for="matrix-year-select"] .custom-select-trigger:hover,
+html:not(.dark) .custom-range-trigger:hover {
     background-color: #f8fafc !important;
     border-color: #94a3b8 !important;
 }
@@ -684,6 +694,20 @@ html:not(.dark) #current-username-display {
 }
 
 /* Container Surfaces, Cards & Control Bars */
+#matrix-scroll-corner-mask {
+    box-shadow: 0 0 0 32px #020617;
+}
+
+html:not(.dark) #matrix-scroll-corner-mask {
+    box-shadow: 0 0 0 32px #f8fafc;
+    border-color: #e2e8f0 !important;
+}
+
+html:not(.dark) #matrix-controls-sticky-wrap {
+    background-color: rgba(248, 250, 252, 0.95) !important;
+}
+
+html:not(.dark) #matrix-controls-bar,
 html:not(.dark) .bg-slate-900\/60,
 html:not(.dark) .bg-slate-900 {
     background-color: #ffffff !important;
@@ -699,6 +723,7 @@ html:not(.dark) .border-slate-700\/60 {
 }
 
 /* Navigator Buttons (Prev/Next Month) */
+html:not(.dark) #matrix-controls-bar button.bg-slate-800,
 html:not(.dark) #view-matrix button.bg-slate-800,
 html:not(.dark) #view-today button.bg-slate-800 {
     background-color: #f1f5f9 !important;
@@ -706,6 +731,7 @@ html:not(.dark) #view-today button.bg-slate-800 {
     color: #334155 !important;
 }
 
+html:not(.dark) #matrix-controls-bar button.bg-slate-800:hover,
 html:not(.dark) #view-matrix button.bg-slate-800:hover,
 html:not(.dark) #view-today button.bg-slate-800:hover {
     background-color: #e2e8f0 !important;
@@ -737,11 +763,13 @@ html:not(.dark) select option {
 }
 
 /* Matrix Table in Light Mode */
-html:not(.dark) #matrix-table {
+html:not(.dark) #matrix-table,
+html:not(.dark) #archive-matrix-table {
     color: #0f172a !important;
 }
 
-html:not(.dark) #matrix-table thead {
+html:not(.dark) #matrix-table thead,
+html:not(.dark) #archive-matrix-table thead {
     background-color: #f8fafc !important;
 }
 
@@ -881,9 +909,13 @@ html:not(.dark) .weekend-cell {
 }
 
 html:not(.dark) .today-header {
-    background: #eff6ff !important;
-    box-shadow: inset 2px 0 0 #2563eb, inset -2px 0 0 #2563eb !important;
-    color: #1d4ed8 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+}
+html:not(.dark) .today-header .today-pill {
+    background-color: rgba(59, 130, 246, 0.1) !important;
+    border: 1px solid rgba(37, 99, 235, 0.25) !important;
+    color: #2563eb !important;
 }
 
 html:not(.dark) .today-cell {

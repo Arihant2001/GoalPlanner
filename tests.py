@@ -396,8 +396,52 @@ def run_tests():
     fresh_client.delete(f'/api/tasks/{yt_task["id"]}')
     print("PASS: Yearly Grid view (12 months, no Full Day, isolated from Monthly) verified!")
 
+    # 17. Test Time-Range Task Visibility & Period-Based Archiving
+    tr_res = fresh_client.post('/api/tasks', json={
+        'title': 'Oct Only Habit',
+        'category': 'Mind',
+        'scope': 'monthly',
+        'start_month': '2026-10',
+        'end_month': '2026-10'
+    })
+    assert tr_res.status_code == 201
+    tr_task = tr_res.get_json()['task']
+    oct_titles = [r['task']['title'] for r in fresh_client.get('/api/matrix?year=2026&month=10').get_json()['data']['matrix']]
+    nov_titles = [r['task']['title'] for r in fresh_client.get('/api/matrix?year=2026&month=11').get_json()['data']['matrix']]
+    assert 'Oct Only Habit' in oct_titles, "Task with range 2026-10..2026-10 must appear in Oct 2026"
+    assert 'Oct Only Habit' not in nov_titles, "Task with range 2026-10..2026-10 must NOT appear in Nov 2026"
+
+    # Archive it for 2026-10 and verify it moves to archived_matrix
+    arch_res = fresh_client.post(f'/api/tasks/{tr_task["id"]}/archive-period', json={
+        'start_month': '2026-10',
+        'end_month': '2026-10'
+    })
+    assert arch_res.status_code == 201
+    arch_id = arch_res.get_json()['archive']['id']
+    oct_m = fresh_client.get('/api/matrix?year=2026&month=10').get_json()['data']
+    assert 'Oct Only Habit' not in [r['task']['title'] for r in oct_m['matrix']]
+    arch_match = [r for r in oct_m['archived_matrix'] if r['task']['title'] == 'Oct Only Habit']
+    assert len(arch_match) == 1
+    assert arch_match[0]['archive_entries'][0]['label'] == 'Oct 2026', "Same start/end month should format once"
+
+    # Update archive period via PUT and verify
+    upd_arch = fresh_client.put(f'/api/task-archives/{arch_id}', json={
+        'start_month': '2026-09',
+        'end_month': '2026-10'
+    })
+    assert upd_arch.status_code == 200
+    assert upd_arch.get_json()['archive']['label'] == 'Sep 2026 – Oct 2026'
+
+    # Unarchive period and verify it returns to active matrix
+    un_res = fresh_client.delete(f'/api/task-archives/{arch_id}')
+    assert un_res.status_code == 200
+    oct_m2 = fresh_client.get('/api/matrix?year=2026&month=10').get_json()['data']
+    assert 'Oct Only Habit' in [r['task']['title'] for r in oct_m2['matrix']]
+    fresh_client.delete(f'/api/tasks/{tr_task["id"]}?hard=true')
+    print("PASS: Task active time-range and period-based archive/restore verified!")
+
     print("\n=========================================")
-    print(" ALL 14 MULTI-USER & REGRESSION TESTS PASSED 100%! ")
+    print(" ALL 15 MULTI-USER & REGRESSION TESTS PASSED 100%! ")
     print("=========================================\n")
 
 if __name__ == '__main__':

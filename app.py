@@ -207,8 +207,18 @@ def create_task():
     category = data.get("category", "Mind")
     parent_id = data.get("parent_id")
     scope = "yearly" if data.get("scope") == "yearly" else "monthly"
+    start_month = data.get("start_month")
+    end_month = data.get("end_month")
     try:
-        task = database.add_task(session["user_id"], title=title, category=category, parent_id=parent_id, scope=scope)
+        task = database.add_task(
+            session["user_id"],
+            title=title,
+            category=category,
+            parent_id=parent_id,
+            scope=scope,
+            start_month=start_month,
+            end_month=end_month
+        )
         return jsonify({"success": True, "task": task}), 201
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
@@ -218,18 +228,64 @@ def create_task():
 def update_task_endpoint(task_id):
     data = request.get_json() or {}
     try:
+        kwargs = {}
+        if "start_month" in data:
+            kwargs["start_month"] = data.get("start_month")
+        if "end_month" in data:
+            kwargs["end_month"] = data.get("end_month")
         updated = database.update_task(
             session["user_id"],
             task_id=task_id,
             title=data.get("title"),
             category=data.get("category"),
-            is_archived=data.get("is_archived")
+            is_archived=data.get("is_archived"),
+            **kwargs
         )
         if not updated:
             return jsonify({"success": False, "error": "Task not found"}), 404
         return jsonify({"success": True, "task": updated})
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
+
+@app.route("/api/tasks/<int:task_id>/archive-period", methods=["POST"])
+@login_required
+def archive_task_period_endpoint(task_id):
+    data = request.get_json() or {}
+    try:
+        entry = database.archive_task_period(
+            session["user_id"],
+            task_id=task_id,
+            start_month=data.get("start_month"),
+            end_month=data.get("end_month")
+        )
+        return jsonify({"success": True, "archive": entry}), 201
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+
+@app.route("/api/task-archives/<int:archive_id>", methods=["PUT"])
+@login_required
+def update_task_archive_period_endpoint(archive_id):
+    data = request.get_json() or {}
+    try:
+        updated = database.update_task_archive_period(
+            session["user_id"],
+            archive_id=archive_id,
+            start_month=data.get("start_month"),
+            end_month=data.get("end_month")
+        )
+        if not updated:
+            return jsonify({"success": False, "error": "Archive entry not found"}), 404
+        return jsonify({"success": True, "archive": updated})
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+
+@app.route("/api/task-archives/<int:archive_id>", methods=["DELETE"])
+@login_required
+def unarchive_task_period_endpoint(archive_id):
+    removed = database.unarchive_task_period(session["user_id"], archive_id=archive_id)
+    if not removed:
+        return jsonify({"success": False, "error": "Archive entry not found"}), 404
+    return jsonify({"success": True, "message": "Task unarchived for period"})
 
 @app.route("/api/tasks/<int:task_id>", methods=["DELETE"])
 @login_required

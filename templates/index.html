@@ -32,7 +32,7 @@
     </script>
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
-    <link rel="stylesheet" href="/static/css/style.css?v=10.1">
+    <link rel="stylesheet" href="/static/css/style.css?v=11.30">
     <script>
         try {
             if (localStorage.getItem("goalplanner_grid_mode") === "yearly") {
@@ -43,8 +43,10 @@
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans transition-colors duration-200">
 
+    <!-- Top Sticky Chrome (Header + Matrix Controls Bar) -->
+    <div id="top-sticky-chrome" class="sticky top-0 z-40">
     <!-- Top Navigation Bar -->
-    <header class="sticky top-0 z-40 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-3 py-2.5 sm:px-6 sm:py-3">
+    <header class="bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-3 py-2.5 sm:px-6 sm:py-3">
         <div class="max-w-[1550px] mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
             
             <!-- Logo & Brand (Clean, without version label) -->
@@ -138,14 +140,10 @@
         </div>
     </header>
 
-    <!-- Main Container -->
-    <main class="flex-1 max-w-[1550px] w-full mx-auto px-4 sm:px-6 pt-4 pb-6 space-y-6">
-
-        <!-- ================= VIEW 1: MONTHLY GRID MATRIX ================= -->
-        <section id="view-matrix" class="space-y-4">
-            
-            <!-- Controls Bar: Month / Year Navigation and Add Task -->
-            <div class="flex items-center justify-between gap-1 sm:gap-3 bg-slate-900/60 p-1.5 sm:p-3 rounded-2xl border border-slate-800/80">
+    <!-- Controls Bar: Month / Year Navigation and Add Task (Always Visible / Sticky with Header) -->
+    <div id="matrix-controls-sticky-wrap" class="bg-slate-950/95 backdrop-blur-md">
+        <div class="max-w-[1550px] w-full mx-auto px-4 sm:px-6 py-2.5">
+            <div id="matrix-controls-bar" class="flex items-center justify-between gap-1 sm:gap-3 bg-slate-900/90 backdrop-blur-md p-1.5 sm:p-3 rounded-2xl border border-slate-800/80 shadow-sm">
                 
                 <!-- Date Selector (Left) -->
                 <div class="flex items-center gap-0.5 sm:gap-2 min-w-0">
@@ -205,11 +203,34 @@
                     </button>
                 </div>
             </div>
+        </div>
+    </div>
+    <div id="matrix-scroll-corner-mask-wrap" class="max-w-[1550px] w-full mx-auto px-4 sm:px-6 pointer-events-none">
+        <div class="overflow-hidden h-4 -mb-4">
+            <div id="matrix-scroll-corner-mask" class="w-full h-full rounded-t-2xl border-t border-x border-slate-800"></div>
+        </div>
+    </div>
+    </div>
+
+    <!-- Main Container -->
+    <main class="flex-1 max-w-[1550px] w-full mx-auto px-4 sm:px-6 pt-0 pb-6 space-y-6">
+
+        <!-- ================= VIEW 1: MONTHLY GRID MATRIX ================= -->
+        <section id="view-matrix" class="space-y-2.5">
 
             <!-- Spreadsheet Grid Container -->
-            <div class="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
-                <div id="matrix-scroll-wrapper" class="overflow-x-auto overflow-y-auto max-h-[72vh] relative custom-scrollbar">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden isolate relative z-0">
+                <div id="matrix-scroll-wrapper" class="overflow-x-auto relative custom-scrollbar">
                     <table id="matrix-table" class="text-left text-xs sm:text-sm select-none">
+                        <!-- Dynamically filled by matrix.js -->
+                    </table>
+                </div>
+            </div>
+
+            <!-- Archive Grid Container (Separate Minimisable Grid) -->
+            <div id="archive-grid-container" class="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden isolate relative z-0">
+                <div id="archive-grid-body" class="overflow-x-auto relative custom-scrollbar">
+                    <table id="archive-matrix-table" class="text-left text-xs sm:text-sm select-none">
                         <!-- Dynamically filled by matrix.js -->
                     </table>
                 </div>
@@ -433,7 +454,7 @@
 
     <!-- Add / Edit Task Modal -->
     <div id="task-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto custom-scrollbar p-6 shadow-2xl space-y-4">
             <div class="flex items-center justify-between pb-3 border-b border-slate-800">
                 <h3 id="task-modal-title" class="text-base font-bold text-white flex items-center gap-2">
                     <i data-lucide="plus-circle" class="w-5 h-5 text-blue-400"></i>
@@ -498,14 +519,46 @@
                     </div>
                 </div>
 
-                <div class="pt-3 border-t border-slate-800 flex items-center justify-between">
+                <!-- Active Time Range -->
+                <div id="task-range-group" class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2.5">
+                    <label class="block text-xs font-semibold text-slate-300">Active Period</label>
+                    <div class="grid grid-cols-[54px_1fr] items-center gap-2">
+                        <span class="text-[11px] text-slate-400 font-medium">Start</span>
+                        <div class="grid grid-cols-[1.45fr_1fr_1fr] items-center gap-2">
+                            <select id="task-start-mode" onchange="onRangeModeChange('task-start')" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer">
+                                <option value="beginning">Beginning</option>
+                                <option value="month">From Month</option>
+                            </select>
+                            <select id="task-start-month" class="hidden w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                            <select id="task-start-year" class="hidden w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-[54px_1fr] items-center gap-2">
+                        <span class="text-[11px] text-slate-400 font-medium">End</span>
+                        <div class="grid grid-cols-[1.45fr_1fr_1fr] items-center gap-2">
+                            <select id="task-end-mode" onchange="onRangeModeChange('task-end')" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer">
+                                <option value="all_time">All Time</option>
+                                <option value="month">Until Month</option>
+                            </select>
+                            <select id="task-end-month" class="hidden w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                            <select id="task-end-year" class="hidden w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
                     <div class="flex items-center gap-2">
-                        <button type="button" id="task-delete-btn" onclick="handleTaskDelete()" class="hidden text-xs text-red-400 hover:text-red-300 px-2 py-1 rounded transition-colors">
-                            Delete Task
+                        <button type="button" id="task-delete-btn" onclick="handleTaskDelete()" class="hidden text-xs text-red-400 hover:text-red-300 px-2 py-1 rounded transition-colors font-medium flex items-center gap-1">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            <span>Delete</span>
+                        </button>
+                        <button type="button" id="task-archive-period-btn" onclick="openArchivePeriodModal()" class="hidden text-xs text-amber-400 hover:text-amber-300 px-2 py-1 rounded transition-colors font-medium flex items-center gap-1">
+                            <i data-lucide="archive" class="w-3.5 h-3.5"></i>
+                            <span>Archive</span>
                         </button>
                         <button type="button" id="task-add-subtask-modal-btn" onclick="openAddSubtaskFromEditModal()" class="hidden text-xs text-emerald-400 hover:text-emerald-300 px-2 py-1 rounded transition-colors font-medium flex items-center gap-1">
-                            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                            Add Subtask
+                            <i data-lucide="corner-down-right" class="w-3.5 h-3.5"></i>
+                            <span>Subtask</span>
                         </button>
                     </div>
                     <div class="flex items-center gap-2 ml-auto">
@@ -513,11 +566,115 @@
                             Cancel
                         </button>
                         <button type="submit" id="task-submit-btn" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shadow-md shadow-blue-600/30 transition-all">
-                            Save Task
+                            Save
                         </button>
                     </div>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- Archive for Period Modal -->
+    <div id="archive-period-modal" class="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                <div>
+                    <h3 id="archive-period-modal-title" class="text-base font-bold text-white flex items-center gap-2">
+                        <i data-lucide="archive" class="w-5 h-5 text-amber-400"></i>
+                        Archive Task
+                    </h3>
+                    <p id="archive-period-task-title" class="text-xs text-slate-400 mt-0.5 truncate max-w-[300px]"></p>
+                </div>
+                <button type="button" onclick="closeArchivePeriodModal()" class="text-slate-400 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="space-y-2.5">
+                <div class="grid grid-cols-[54px_1fr] items-center gap-2">
+                    <span class="text-[11px] text-slate-400 font-medium">Start</span>
+                    <div class="grid grid-cols-[1.45fr_1fr_1fr] items-center gap-2">
+                        <select id="archive-start-mode" onchange="onRangeModeChange('archive-start')" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer">
+                            <option value="beginning">Beginning</option>
+                            <option value="month" selected>From Month</option>
+                        </select>
+                        <select id="archive-start-month" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                        <select id="archive-start-year" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-[54px_1fr] items-center gap-2">
+                    <span class="text-[11px] text-slate-400 font-medium">End</span>
+                    <div class="grid grid-cols-[1.45fr_1fr_1fr] items-center gap-2">
+                        <select id="archive-end-mode" onchange="onRangeModeChange('archive-end')" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer">
+                            <option value="all_time">All Time</option>
+                            <option value="month" selected>Until Month</option>
+                        </select>
+                        <select id="archive-end-month" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                        <select id="archive-end-year" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-2">
+                <button type="button" onclick="closeArchivePeriodModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition-all">
+                    Cancel
+                </button>
+                <button type="button" onclick="submitArchiveTaskPeriod()" class="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-white transition-all cursor-pointer">
+                    Archive
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Archive Period Modal -->
+    <div id="edit-archive-period-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                <div>
+                    <h3 class="text-base font-bold text-white flex items-center gap-2">
+                        <i data-lucide="archive" class="w-5 h-5 text-amber-400"></i>
+                        Edit Archive Period
+                    </h3>
+                    <p id="edit-archive-task-title" class="text-xs text-slate-400 mt-0.5 truncate max-w-[300px]"></p>
+                </div>
+                <button type="button" onclick="closeEditArchivePeriodModal()" class="text-slate-400 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="space-y-2.5">
+                <div class="grid grid-cols-[54px_1fr] items-center gap-2">
+                    <span class="text-[11px] text-slate-400 font-medium">Start</span>
+                    <div class="grid grid-cols-[1.45fr_1fr_1fr] items-center gap-2">
+                        <select id="edit-archive-start-mode" onchange="onEditArchivePeriodInputChange('edit-archive-start', true)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer">
+                            <option value="beginning">Beginning</option>
+                            <option value="month" selected>From Month</option>
+                        </select>
+                        <select id="edit-archive-start-month" onchange="onEditArchivePeriodInputChange('edit-archive-start', false)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                        <select id="edit-archive-start-year" onchange="onEditArchivePeriodInputChange('edit-archive-start', false)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-[54px_1fr] items-center gap-2">
+                    <span class="text-[11px] text-slate-400 font-medium">End</span>
+                    <div class="grid grid-cols-[1.45fr_1fr_1fr] items-center gap-2">
+                        <select id="edit-archive-end-mode" onchange="onEditArchivePeriodInputChange('edit-archive-end', true)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer">
+                            <option value="all_time">All Time</option>
+                            <option value="month" selected>Until Month</option>
+                        </select>
+                        <select id="edit-archive-end-month" onchange="onEditArchivePeriodInputChange('edit-archive-end', false)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                        <select id="edit-archive-end-year" onchange="onEditArchivePeriodInputChange('edit-archive-end', false)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-2">
+                <button type="button" onclick="closeEditArchivePeriodModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition-all">
+                    Cancel
+                </button>
+                <button type="button" id="edit-archive-confirm-btn" onclick="submitEditArchivePeriod()" disabled class="px-5 py-2 rounded-xl bg-amber-600 text-xs font-semibold text-white transition-all opacity-40 cursor-not-allowed">
+                    Confirm
+                </button>
+            </div>
         </div>
     </div>
 
@@ -899,9 +1056,9 @@
     <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
     <!-- App Scripts -->
-    <script src="/static/js/app.js?v=10.1"></script>
-    <script src="/static/js/matrix.js?v=10.1"></script>
-    <script src="/static/js/heatmap.js?v=10.1"></script>
+    <script src="/static/js/app.js?v=11.30"></script>
+    <script src="/static/js/matrix.js?v=11.30"></script>
+    <script src="/static/js/heatmap.js?v=11.30"></script>
     <script>
         document.addEventListener("DOMContentLoaded", () => {
             lucide.createIcons();
