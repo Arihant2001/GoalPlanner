@@ -325,6 +325,68 @@ window.toggleArchiveGridMinimize = function(event) {
     }
 };
 
+function isYmInRange(ym, startM, endM) {
+    if (startM && ym < startM) return false;
+    if (endM && ym > endM) return false;
+    return true;
+}
+
+function isYearlyRowActiveInMonth(row, dayIndex, data) {
+    if (!data || data.scope !== "yearly") return true;
+    if (row.active_months) return row.active_months[dayIndex] !== false;
+    if (!row.task) return true;
+    if (row.task.title.trim().toLowerCase() === "goal") return true;
+    const d = (data.days || [])[dayIndex];
+    const ym = d && d.date ? d.date.slice(0, 7) : "";
+    if (!ym) return true;
+    const inOwnRange = isYmInRange(ym, row.task.start_month, row.task.end_month);
+    const archivedForYm = (data.archived_matrix || []).some(ar =>
+        ar.task && (ar.task.id === row.task.id || (row.task.parent_id && ar.task.id === row.task.parent_id)) &&
+        (ar.archive_entries || []).some(a => isYmInRange(ym, a.start_month, a.end_month))
+    );
+    return inOwnRange && !archivedForYm;
+}
+
+function computeDayRegularDoneCount(taskRows, dayIndex, archivedRows = [], isYearlyMode = false) {
+    const uniqueRowsById = new Map();
+    [...(taskRows || []), ...(archivedRows || [])].forEach(r => {
+        if (!r || !r.task) return;
+        const existing = uniqueRowsById.get(r.task.id);
+        if (!existing) {
+            uniqueRowsById.set(r.task.id, { task: r.task, done: Boolean(r.cells && r.cells[dayIndex]) });
+        } else if (r.cells && r.cells[dayIndex]) {
+            existing.done = true;
+        }
+    });
+
+    let count = 0;
+    if (isYearlyMode) {
+        uniqueRowsById.forEach(({ task, done }) => {
+            const tTitle = task.title.trim().toLowerCase();
+            if (tTitle === "goal" || tTitle === "full day") return;
+            if (!task.parent_id && done) count++;
+        });
+        return count;
+    }
+
+    const subtaskParentsChecked = new Set();
+    uniqueRowsById.forEach(({ task, done }) => {
+        if (task.parent_id && done) {
+            subtaskParentsChecked.add(task.parent_id);
+        }
+    });
+    uniqueRowsById.forEach(({ task, done }) => {
+        const tTitle = task.title.trim().toLowerCase();
+        if (tTitle === "goal" || tTitle === "full day") return;
+        if (task.parent_id) {
+            if (done) count++;
+        } else if (done && !subtaskParentsChecked.has(task.id)) {
+            count++;
+        }
+    });
+    return count;
+}
+
 function renderMatrix(data, isRefitPass = false) {
     const table = document.getElementById("matrix-table");
     const numDays = data.num_days;
@@ -332,6 +394,22 @@ function renderMatrix(data, isRefitPass = false) {
     const taskRows = data.matrix;
     const scope = data.scope || "monthly";
     const isMinimized = isMainGridMinimized(scope);
+
+    if (scope === "yearly" && !isRefitPass) {
+        taskRows.forEach(pRow => {
+            const pt = pRow.task;
+            if (!pt || pRow.is_goal || pRow.is_full_day || pt.parent_id) return;
+            const subs = taskRows.filter(sr => sr.task && sr.task.parent_id === pt.id);
+            if (subs.length === 0) return;
+            for (let di = 0; di < numDays; di++) {
+                const activeSubs = subs.filter(sr => isYearlyRowActiveInMonth(sr, di, data));
+                if (activeSubs.length > 0) {
+                    pRow.cells[di] = activeSubs.every(sr => Boolean(sr.cells[di]));
+                }
+            }
+            pRow.total_completed = pRow.cells.filter(Boolean).length;
+        });
+    }
     const hiddenCategories = window.getHiddenCategorySet ? window.getHiddenCategorySet() : new Set();
 
     const hiddenParentIds = new Set();
@@ -476,10 +554,14 @@ function renderMatrix(data, isRefitPass = false) {
                             return !r.is_goal && !r.is_full_day && title !== "goal" && title !== "full day" && !t.parent_id;
                         });
                         let effectiveUnits = 0;
-                        regularMain.forEach(r => {
-                            const subCount = taskRows.filter(sr => sr.task && sr.task.parent_id === r.task.id).length;
-                            effectiveUnits += subCount > 0 ? subCount : 1;
-                        });
+                        if (isYearlyMode) {
+                            effectiveUnits = regularMain.length;
+                        } else {
+                            regularMain.forEach(r => {
+                                const subCount = taskRows.filter(sr => sr.task && sr.task.parent_id === r.task.id).length;
+                                effectiveUnits += subCount > 0 ? subCount : 1;
+                            });
+                        }
                         const maxGoalTarget = Math.max(1, Math.min(7, effectiveUnits));
                         const rawThreshold = Number(data.goal_threshold || (window.state ? window.state.goalThreshold : 3) || 3);
                         const selectedThreshold = Math.min(Math.max(1, rawThreshold), maxGoalTarget);
@@ -500,17 +582,13 @@ function renderMatrix(data, isRefitPass = false) {
         days.forEach((d, dayIndex) => {
             const isDone = row.cells[dayIndex] || false;
             if (isGoalTask) {
+                const dayCount = computeDayRegularDoneCount(taskRows, dayIndex, data.archived_matrix || [], isYearlyMode);
                 html += `
                     <td class="text-center p-0 matrix-day-cell ${cellStickyClass}">
                         <div class="w-full h-full py-1.5 px-0.5 flex items-center justify-center">
-                            <input type="checkbox" 
-                                draggable="false"
-                                id="goal-cell-${dayIndex}"
-                                class="matrix-checkbox goal-checkbox cursor-not-allowed opacity-90" 
-                                ${isDone ? "checked" : ""} 
-                                disabled
-                                style="${isDone ? `background-color: #eab308; border-color: #eab308; box-shadow: 0 0 10px rgba(234, 179, 8, 0.45);` : ''}"
-                                title="Goal on ${d.date}: ${isDone ? 'Achieved!' : 'Complete threshold tasks or Full Day to achieve'}">
+                            <div id="goal-cell-${dayIndex}"
+                                class="goal-count-box ${isDone ? 'achieved' : ''}"
+                                title="Target on ${d.date}: ${dayCount} completed (${isDone ? 'Achieved!' : 'Not achieved yet'})">${dayCount}</div>
                         </div>
                     </td>
                 `;
@@ -585,11 +663,7 @@ function renderMatrix(data, isRefitPass = false) {
         const rightStickyClass = isSubtask 
             ? "sticky-summary-col border-l border-b border-slate-800/60" 
             : "sticky-summary-col border-l border-b border-slate-800/60 bg-slate-900 group-hover:bg-slate-800/80";
-        const isDraggable = !isSubtask;
-
-        const draggableAttr = isDraggable 
-            ? `draggable="true" data-task-id="${task.id}" data-row-index="${rowIndex}" ondragstart="onTaskDragStart(event)" ondragover="onTaskDragOver(event)" ondragleave="onTaskDragLeave(event)" ondrop="onTaskDrop(event)" ondragend="onTaskDragEnd(event)"` 
-            : `data-task-id="${task.id}" data-row-index="${rowIndex}"`;
+        const draggableAttr = `draggable="true" data-task-id="${task.id}" data-parent-id="${task.parent_id || ''}" data-row-index="${rowIndex}" ondragstart="onTaskDragStart(event)" ondragover="onTaskDragOver(event)" ondragleave="onTaskDragLeave(event)" ondrop="onTaskDrop(event)" ondragend="onTaskDragEnd(event)"`;
 
         html += `<tr id="task-row-${task.id}" class="${rowClass} ${hiddenClass} transition-colors group" ${draggableAttr}>`;
 
@@ -599,11 +673,9 @@ function renderMatrix(data, isRefitPass = false) {
             <td class="${leftStickyClass} px-2 py-2 transition-colors" style="border-left: 3.5px solid ${taskBorderColor} !important;">
                 <div class="flex items-center justify-between gap-1">
                     <div class="flex items-center gap-1.5 overflow-hidden flex-1 min-w-0 ${isSubtask ? 'pl-4' : ''}">
-                        ${isDraggable ? `
-                        <div class="drag-handle p-1 text-slate-500 hover:text-white rounded transition-colors flex items-center justify-center opacity-40 group-hover:opacity-100 flex-shrink-0" title="Drag to reorder task position">
+                        <div class="drag-handle p-1 text-slate-500 hover:text-white rounded transition-colors flex items-center justify-center opacity-40 group-hover:opacity-100 flex-shrink-0" title="${isSubtask ? 'Drag to reorder subtask position' : 'Drag to reorder task position'}">
                             <i data-lucide="grip-vertical" class="w-3.5 h-3.5"></i>
                         </div>
-                        ` : ''}
                         ${isSubtask ? `<i data-lucide="corner-down-right" class="w-3.5 h-3.5 text-blue-400/80 flex-shrink-0"></i>` : ''}
                         <div class="truncate flex-1 min-w-0 ${hasSubtasks ? 'cursor-pointer select-none' : ''}" ${hasSubtasks ? `onclick="toggleParentSubtasks(${task.id}, event)" title="${isCollapsed ? `Click to show ${subtasks.length} subtask${subtasks.length > 1 ? 's' : ''}` : `Click to hide ${subtasks.length} subtask${subtasks.length > 1 ? 's' : ''}`}"` : ''}>
                             <div class="flex items-center gap-1 truncate">
@@ -633,6 +705,12 @@ function renderMatrix(data, isRefitPass = false) {
             const isDone = row.cells[dayIndex] || false;
             const weekendCellClass = d.is_weekend ? "weekend-cell" : "";
             const todayCellClass = d.is_today ? "today-cell" : "";
+            const isMonthActive = isYearlyRowActiveInMonth(row, dayIndex, data);
+
+            if (!isMonthActive) {
+                html += `<td class="text-center p-0 matrix-day-cell ${cellStickyClass} ${weekendCellClass} ${todayCellClass}"></td>`;
+                return;
+            }
 
             html += `
                 <td class="text-center p-0 matrix-day-cell ${cellStickyClass} ${weekendCellClass} ${todayCellClass}">
@@ -873,6 +951,19 @@ function renderArchiveGrid(data, widths, isYearlyMode) {
                     const isDone = row.cells[dayIndex] || false;
                     const weekendCellClass = (!isYearlyMode && d.is_weekend) ? "weekend-cell" : "";
                     const todayCellClass = d.is_today ? "today-cell" : "";
+                    let isMonthArchived = true;
+                    if (isYearlyMode) {
+                        if (row.archived_months) {
+                            isMonthArchived = row.archived_months[dayIndex] !== false;
+                        } else {
+                            const ym = (d.date || "").slice(0, 7);
+                            isMonthArchived = entries.some(a => isYmInRange(ym, a.start_month, a.end_month));
+                        }
+                    }
+                    if (!isMonthArchived) {
+                        html += `<td class="text-center p-0 matrix-day-cell border-r border-b border-slate-800/60 ${weekendCellClass} ${todayCellClass}"></td>`;
+                        return;
+                    }
                     html += `
                         <td class="text-center p-0 matrix-day-cell border-r border-b border-slate-800/60 ${weekendCellClass} ${todayCellClass}">
                             <div class="w-full h-full py-1.5 px-0.5 flex items-center justify-center">
@@ -972,15 +1063,22 @@ async function onMatrixCellChange(checkbox) {
         return;
     }
 
-    // Guard: Cannot untick a parent task while any of its subtasks are ticked
+    // Guard: Cannot untick a parent task while subtasks block it
+    const isYearlyScope = Boolean(currentMatrixData && currentMatrixData.scope === "yearly");
     if (!task.parent_id && !isChecked && taskTitle !== "goal" && taskTitle !== "full day") {
-        const hasCheckedSubtask = currentMatrixData.matrix.some(r => r.task.parent_id === taskId && r.cells[dayIndex]);
-        if (hasCheckedSubtask) {
+        const activeSubs = currentMatrixData.matrix.filter(r =>
+            r.task && r.task.parent_id === taskId &&
+            (!isYearlyScope || isYearlyRowActiveInMonth(r, dayIndex, currentMatrixData))
+        );
+        const blockedBySubtasks = isYearlyScope
+            ? (activeSubs.length > 0 && activeSubs.every(r => r.cells[dayIndex]))
+            : activeSubs.some(r => r.cells[dayIndex]);
+        if (blockedBySubtasks) {
             checkbox.checked = true;
             checkbox.style.backgroundColor = task.color || "#3b82f6";
             checkbox.style.borderColor = task.color || "#3b82f6";
             currentMatrixData.matrix[rowIndex].cells[dayIndex] = true;
-            showToast("Cannot uncheck a task while any of its subtasks are checked", "error");
+            showToast(isYearlyScope ? "Cannot uncheck a task while all of its subtasks are checked" : "Cannot uncheck a task while any of its subtasks are checked", "error");
             return;
         }
     }
@@ -1026,18 +1124,28 @@ async function onMatrixCellChange(checkbox) {
         rowTotalCell.innerHTML = `<span class="font-bold ${totalColorClass} text-sm">${newRowTotal}</span><span class="text-slate-500 text-[11px] font-normal">/${numDays}</span>`;
     }
 
-    // Automatic parent tick: ticking the checkbox of a subtask automatically ticks the parent!
-    if (task.parent_id && isChecked) {
+    // Automatic parent tick:
+    // - Monthly: ticking a subtask automatically ticks the parent
+    // - Yearly: parent is ticked automatically iff ALL active subtasks in that month are ticked
+    if (task.parent_id && (isYearlyScope || isChecked)) {
         const parentRowIndex = currentMatrixData.matrix.findIndex(r => r.task.id === task.parent_id);
         if (parentRowIndex !== -1) {
             const parentRow = currentMatrixData.matrix[parentRowIndex];
-            if (!parentRow.cells[dayIndex]) {
-                parentRow.cells[dayIndex] = true;
+            let targetParentState = true;
+            if (isYearlyScope) {
+                const siblingSubs = currentMatrixData.matrix.filter(r =>
+                    r.task && r.task.parent_id === task.parent_id &&
+                    isYearlyRowActiveInMonth(r, dayIndex, currentMatrixData)
+                );
+                targetParentState = siblingSubs.length > 0 && siblingSubs.every(r => r.cells[dayIndex]);
+            }
+            if (Boolean(parentRow.cells[dayIndex]) !== targetParentState) {
+                parentRow.cells[dayIndex] = targetParentState;
                 const parentCb = document.querySelector(`input[data-task-id="${task.parent_id}"][data-day-index="${dayIndex}"]`);
                 if (parentCb) {
-                    parentCb.checked = true;
-                    parentCb.style.backgroundColor = parentRow.task.color || "#3b82f6";
-                    parentCb.style.borderColor = parentRow.task.color || "#3b82f6";
+                    parentCb.checked = targetParentState;
+                    parentCb.style.backgroundColor = targetParentState ? (parentRow.task.color || "#3b82f6") : "transparent";
+                    parentCb.style.borderColor = targetParentState ? (parentRow.task.color || "#3b82f6") : "rgba(148, 163, 184, 0.4)";
                 }
                 let pTotal = 0;
                 parentRow.cells.forEach(c => { if (c) pTotal++; });
@@ -1050,28 +1158,12 @@ async function onMatrixCellChange(checkbox) {
         }
     }
 
-    // Recount regular habits after modification (subtasks count as 1 each; parent counts if no subtask checked)
-    regularDoneOnThisDay = 0;
+    // Recount regular habits after modification (subtasks count as 1 each in monthly; main tasks only in yearly)
+    regularDoneOnThisDay = computeDayRegularDoneCount(currentMatrixData.matrix, dayIndex, currentMatrixData.archived_matrix || [], isYearlyScope);
     let isFullDayCheckedOnThisDay = false;
-    const subtaskParentsCheckedAfter = new Set();
     currentMatrixData.matrix.forEach(r => {
-        if (r.task.parent_id && r.cells[dayIndex]) {
-            subtaskParentsCheckedAfter.add(r.task.parent_id);
-        }
-    });
-
-    currentMatrixData.matrix.forEach(r => {
-        const tTitle = r.task.title.trim().toLowerCase();
-        if (tTitle === "full day") {
+        if (r.task.title.trim().toLowerCase() === "full day") {
             isFullDayCheckedOnThisDay = Boolean(r.cells[dayIndex]);
-        } else if (tTitle !== "goal") {
-            if (r.task.parent_id) {
-                if (r.cells[dayIndex]) regularDoneOnThisDay++;
-            } else {
-                if (r.cells[dayIndex] && !subtaskParentsCheckedAfter.has(r.task.id)) {
-                    regularDoneOnThisDay++;
-                }
-            }
         }
     });
 
@@ -1116,18 +1208,11 @@ async function onMatrixCellChange(checkbox) {
     if (goalRowIndex !== -1) {
         currentMatrixData.matrix[goalRowIndex].cells[dayIndex] = shouldGoalBeDone;
         
-        const goalCheckbox = document.getElementById(`goal-cell-${dayIndex}`);
-        if (goalCheckbox) {
-            goalCheckbox.checked = shouldGoalBeDone;
-            if (shouldGoalBeDone) {
-                goalCheckbox.style.backgroundColor = "#eab308";
-                goalCheckbox.style.borderColor = "#eab308";
-                goalCheckbox.style.boxShadow = "0 0 10px rgba(234, 179, 8, 0.45)";
-            } else {
-                goalCheckbox.style.backgroundColor = "transparent";
-                goalCheckbox.style.borderColor = "rgba(148, 163, 184, 0.4)";
-                goalCheckbox.style.boxShadow = "none";
-            }
+        const goalCell = document.getElementById(`goal-cell-${dayIndex}`);
+        if (goalCell) {
+            goalCell.textContent = String(regularDoneOnThisDay);
+            goalCell.classList.toggle("achieved", shouldGoalBeDone);
+            goalCell.title = `Target on ${dateStr}: ${regularDoneOnThisDay} completed (${shouldGoalBeDone ? 'Achieved!' : 'Not achieved yet'})`;
         }
 
         let goalTotal = 0;
@@ -1168,6 +1253,7 @@ async function onMatrixCellChange(checkbox) {
 
 // ----------------- Drag & Drop Row Reordering ----------------- //
 let draggedTaskId = null;
+let draggedParentId = null;
 
 function onTaskDragStart(e) {
     if (e.target.tagName === 'INPUT' || e.target.closest('button')) {
@@ -1176,6 +1262,7 @@ function onTaskDragStart(e) {
     }
     const row = e.currentTarget;
     draggedTaskId = parseInt(row.dataset.taskId);
+    draggedParentId = row.dataset.parentId ? parseInt(row.dataset.parentId) : null;
     if (!draggedTaskId) return;
 
     row.classList.add('dragging-row');
@@ -1186,12 +1273,16 @@ function onTaskDragStart(e) {
 }
 
 function onTaskDragOver(e) {
-    e.preventDefault(); // Required for drop event to fire
-    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-
     const row = e.currentTarget;
     const targetTaskId = parseInt(row.dataset.taskId);
-    if (!targetTaskId || targetTaskId === draggedTaskId) return;
+    const targetParentId = row.dataset.parentId ? parseInt(row.dataset.parentId) : null;
+    if (!targetTaskId || targetTaskId === draggedTaskId || draggedParentId !== targetParentId) {
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+        return;
+    }
+
+    e.preventDefault(); // Required for drop event to fire
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
 
     row.classList.remove('drag-over-top', 'drag-over-bottom');
     const rect = row.getBoundingClientRect();
@@ -1210,6 +1301,7 @@ function onTaskDragLeave(e) {
 
 function onTaskDragEnd(e) {
     draggedTaskId = null;
+    draggedParentId = null;
     document.querySelectorAll('#matrix-tbody tr').forEach(r => {
         r.classList.remove('dragging-row', 'drag-over-top', 'drag-over-bottom');
     });
@@ -1219,40 +1311,52 @@ async function onTaskDrop(e) {
     e.preventDefault();
     const row = e.currentTarget;
     const targetTaskId = parseInt(row.dataset.taskId);
+    const targetParentId = row.dataset.parentId ? parseInt(row.dataset.parentId) : null;
     const sourceTaskId = draggedTaskId || (e.dataTransfer ? parseInt(e.dataTransfer.getData('text/plain')) : null);
+    const sourceParentId = draggedParentId;
 
     document.querySelectorAll('#matrix-tbody tr').forEach(r => {
         r.classList.remove('dragging-row', 'drag-over-top', 'drag-over-bottom');
     });
 
-    if (!sourceTaskId || !targetTaskId || sourceTaskId === targetTaskId) return;
+    if (!sourceTaskId || !targetTaskId || sourceTaskId === targetTaskId || sourceParentId !== targetParentId) return;
 
     const rect = row.getBoundingClientRect();
     const isAfter = (e.clientY - rect.top) > (rect.height / 2);
 
     if (!currentMatrixData || !currentMatrixData.matrix) return;
-    const regularTasks = currentMatrixData.matrix
-        .filter(r => {
-            const title = r.task.title.trim().toLowerCase();
-            return !r.task.parent_id && title !== 'goal' && title !== 'full day';
-        })
-        .map(r => r.task);
 
-    const fromIdx = regularTasks.findIndex(t => t.id === sourceTaskId);
-    const toIdx = regularTasks.findIndex(t => t.id === targetTaskId);
+    let reorderList;
+    if (sourceParentId !== null) {
+        reorderList = currentMatrixData.matrix
+            .filter(r => r.task && Number(r.task.parent_id) === Number(sourceParentId))
+            .map(r => r.task);
+    } else {
+        reorderList = currentMatrixData.matrix
+            .filter(r => {
+                const title = r.task.title.trim().toLowerCase();
+                return !r.task.parent_id && title !== 'goal' && title !== 'full day';
+            })
+            .map(r => r.task);
+    }
+
+    const fromIdx = reorderList.findIndex(t => t.id === sourceTaskId);
+    const toIdx = reorderList.findIndex(t => t.id === targetTaskId);
     if (fromIdx === -1 || toIdx === -1) return;
 
-    const [movedTask] = regularTasks.splice(fromIdx, 1);
-    let insertIdx = regularTasks.findIndex(t => t.id === targetTaskId);
+    const [movedTask] = reorderList.splice(fromIdx, 1);
+    let insertIdx = reorderList.findIndex(t => t.id === targetTaskId);
     if (isAfter) insertIdx += 1;
-    regularTasks.splice(insertIdx, 0, movedTask);
+    reorderList.splice(insertIdx, 0, movedTask);
 
-    const orderedIds = regularTasks.map(t => t.id);
-    const userId = (window.state && window.state.user && window.state.user.id) || 'default';
-    try {
-        localStorage.setItem('goalplanner_habit_order_' + userId, JSON.stringify(orderedIds));
-    } catch (e) {
-        console.warn("Failed to persist order in localStorage:", e);
+    const orderedIds = reorderList.map(t => t.id);
+    if (sourceParentId === null) {
+        const userId = (window.state && window.state.user && window.state.user.id) || 'default';
+        try {
+            localStorage.setItem('goalplanner_habit_order_' + userId, JSON.stringify(orderedIds));
+        } catch (err) {
+            console.warn("Failed to persist order in localStorage:", err);
+        }
     }
 
     try {
@@ -1265,7 +1369,7 @@ async function onTaskDrop(e) {
         if (json.success) {
             if (window.loadTasks) await window.loadTasks();
             await loadMatrix();
-            showToast("Task reordered successfully", "success");
+            showToast(sourceParentId !== null ? "Subtask reordered successfully" : "Task reordered successfully", "success");
         } else {
             showToast(json.error || "Failed to reorder task", "error");
         }
@@ -1276,7 +1380,7 @@ async function onTaskDrop(e) {
 }
 
 function onFixedRowDragOver(e) {
-    if (!draggedTaskId) return;
+    if (!draggedTaskId || draggedParentId !== null) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
     const row = e.currentTarget;

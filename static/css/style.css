@@ -249,6 +249,44 @@ tr.drag-over-row td {
     cursor: not-allowed;
 }
 
+.goal-count-box {
+    width: 20px;
+    height: 20px;
+    border: 2px solid rgba(148, 163, 184, 0.4);
+    border-radius: 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    color: #94a3b8;
+    background-color: transparent;
+    cursor: not-allowed;
+    user-select: none;
+    transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.goal-count-box.achieved {
+    background-color: #eab308;
+    border-color: #eab308;
+    color: #ffffff;
+    box-shadow: 0 0 10px rgba(234, 179, 8, 0.45);
+    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.2);
+}
+
+html:not(.dark) .goal-count-box {
+    border-color: #cbd5e1;
+    background-color: #ffffff;
+    color: #64748b;
+}
+
+html:not(.dark) .goal-count-box.achieved {
+    background-color: #eab308;
+    border-color: #eab308;
+    color: #ffffff;
+}
+
 /* Subtask Checkbox */
 tr.subtask-row .matrix-checkbox {
     width: 17px !important;

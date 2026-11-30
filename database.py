@@ -613,7 +613,7 @@ def _is_task_active_for_ym(task_dict, ym_str, arch_map, tasks_by_id):
         return False
     return True
 
-def _format_archive_period_label(start_m, end_m):
+def _format_archive_period_label(start_m, end_m, scope="monthly"):
     def fmt(ym):
         if not ym:
             return None
@@ -645,6 +645,8 @@ def get_effective_task_units(cursor, user_id, scope="monthly", ym_str=None, year
         elif year is not None:
             y_months = [f"{int(year):04d}-{m:02d}" for m in range(1, 13)]
             rows = [r for r in rows if any(_is_task_active_for_ym(r, ym, arch_map, tasks_by_id) for ym in y_months)]
+    if scope == "yearly":
+        return sum(1 for r in rows if r["parent_id"] is None)
     parent_ids_with_subs = {r["parent_id"] for r in rows if r["parent_id"] is not None}
     return sum(1 for r in rows if r["parent_id"] is not None) + \
            sum(1 for r in rows if r["parent_id"] is None and r["id"] not in parent_ids_with_subs)
@@ -710,11 +712,6 @@ def evaluate_goal_for_date(user_id, date_str, conn=None):
     """, [user_id, date_str] + excluded_ids)
     
     rows = [dict(r) for r in cursor.fetchall()]
-    arch_map = _get_task_archives_map(cursor, user_id)
-    cursor.execute("SELECT id, title, parent_id, start_month, end_month FROM tasks WHERE user_id = ? AND scope = 'monthly' AND is_archived = 0", (user_id,))
-    tasks_by_id = {r["id"]: dict(r) for r in cursor.fetchall()}
-    ym_str = date_str[:7]
-    rows = [r for r in rows if r["id"] in tasks_by_id and _is_task_active_for_ym(tasks_by_id[r["id"]], ym_str, arch_map, tasks_by_id)]
     subtask_parents = {r["parent_id"] for r in rows if r["parent_id"] is not None}
     regular_completed = sum(1 for r in rows if r["parent_id"] is not None) + \
                         sum(1 for r in rows if r["parent_id"] is None and r["id"] not in subtask_parents)
@@ -876,14 +873,7 @@ def evaluate_yearly_goal_for_month(user_id, date_str, conn=None):
       AND t.id != ?
     """, (user_id, date_str, goal_id))
     rows = [dict(r) for r in cursor.fetchall()]
-    arch_map = _get_task_archives_map(cursor, user_id)
-    cursor.execute("SELECT id, title, parent_id, start_month, end_month FROM tasks WHERE user_id = ? AND scope = 'yearly' AND is_archived = 0", (user_id,))
-    tasks_by_id = {r["id"]: dict(r) for r in cursor.fetchall()}
-    ym_str = date_str[:7]
-    rows = [r for r in rows if r["id"] in tasks_by_id and _is_task_active_for_ym(tasks_by_id[r["id"]], ym_str, arch_map, tasks_by_id)]
-    subtask_parents = {r["parent_id"] for r in rows if r["parent_id"] is not None}
-    regular_completed = sum(1 for r in rows if r["parent_id"] is not None) + \
-                        sum(1 for r in rows if r["parent_id"] is None and r["id"] not in subtask_parents)
+    regular_completed = sum(1 for r in rows if r["parent_id"] is None)
 
     goal_state = 1 if regular_completed >= threshold else 0
     cursor.execute("""
@@ -907,21 +897,40 @@ def recalculate_yearly_goals(user_id, threshold: int = None, target_year: int = 
     cursor.execute("SELECT id, title, parent_id, start_month, end_month FROM tasks WHERE user_id = ? AND scope = 'yearly' AND is_archived = 0", (user_id,))
     tasks_by_id = {r["id"]: dict(r) for r in cursor.fetchall()}
 
+    subtasks_by_parent = {}
+    for t in tasks_by_id.values():
+        if t["parent_id"] is not None:
+            subtasks_by_parent.setdefault(t["parent_id"], []).append(t)
+
     for m in range(1, 13):
         d_str = f"{int(target_year):04d}-{m:02d}-01"
         ym_str = d_str[:7]
+        cursor.execute("""
+        SELECT task_id FROM completions
+        WHERE user_id = ? AND date = ? AND completed = 1
+        """, (user_id, d_str))
+        completed_ids_on_d = {r["task_id"] for r in cursor.fetchall()}
+
+        # Sync each yearly parent task that has active subtasks in ym_str
+        for p_id, sub_list in subtasks_by_parent.items():
+            active_sub_ids = [s["id"] for s in sub_list if _is_task_active_for_ym(s, ym_str, arch_map, tasks_by_id)]
+            if not active_sub_ids:
+                continue
+            all_done = 1 if all(sid in completed_ids_on_d for sid in active_sub_ids) else 0
+            if (all_done == 1 and p_id not in completed_ids_on_d) or (all_done == 0 and p_id in completed_ids_on_d):
+                cursor.execute("""
+                INSERT INTO completions (user_id, task_id, date, completed, updated_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(task_id, date) DO UPDATE SET completed = excluded.completed, updated_at = CURRENT_TIMESTAMP
+                """, (user_id, p_id, d_str, all_done))
+                if all_done == 1:
+                    completed_ids_on_d.add(p_id)
+                else:
+                    completed_ids_on_d.discard(p_id)
+
         active_units = get_effective_task_units(cursor, user_id, scope="yearly", ym_str=ym_str)
         eff_threshold = min(base_threshold, max(1, min(7, active_units))) if active_units > 0 else base_threshold
-        cursor.execute("""
-        SELECT t.id, t.parent_id
-        FROM completions c
-        JOIN tasks t ON c.task_id = t.id
-        WHERE c.user_id = ? AND c.date = ? AND c.completed = 1 AND t.is_archived = 0 AND t.scope = 'yearly' AND t.id != ?
-        """, (user_id, d_str, goal_id))
-        rows = [dict(r) for r in cursor.fetchall() if r["id"] in tasks_by_id and _is_task_active_for_ym(tasks_by_id[r["id"]], ym_str, arch_map, tasks_by_id)]
-        subtask_parents = {r["parent_id"] for r in rows if r["parent_id"] is not None}
-        cnt = sum(1 for r in rows if r["parent_id"] is not None) + \
-              sum(1 for r in rows if r["parent_id"] is None and r["id"] not in subtask_parents)
+        cnt = sum(1 for tid in completed_ids_on_d if tid in tasks_by_id and tasks_by_id[tid]["parent_id"] is None and tid != goal_id)
         new_state = 1 if cnt >= eff_threshold else 0
         cursor.execute("""
         INSERT INTO completions (user_id, task_id, date, completed, updated_at)
@@ -1149,7 +1158,7 @@ def archive_task_period(user_id, task_id, start_month=None, end_month=None):
         "task_id": task_id,
         "start_month": sm,
         "end_month": em,
-        "label": _format_archive_period_label(sm, em)
+        "label": _format_archive_period_label(sm, em, scope=t_scope)
     }
 
 def update_task_archive_period(user_id, archive_id, start_month=None, end_month=None):
@@ -1185,7 +1194,7 @@ def update_task_archive_period(user_id, archive_id, start_month=None, end_month=
         "task_id": t_id,
         "start_month": sm,
         "end_month": em,
-        "label": _format_archive_period_label(sm, em)
+        "label": _format_archive_period_label(sm, em, scope=t_scope)
     }
 
 def unarchive_task_period(user_id, archive_id):
@@ -1315,21 +1324,46 @@ def toggle_completion(user_id, task_id, date_str, target_state=None):
     else:
         new_state = 0 if (row and row["completed"] == 1) else 1
 
-    # Parent-Subtask rule: cannot uncheck a parent task while any active subtask is checked
+    # Parent-Subtask rule:
+    # - Monthly: cannot uncheck a parent task while any active subtask is checked
+    # - Yearly: cannot uncheck a parent task while ALL active subtasks in that month are checked
     if task_row["parent_id"] is None and new_state == 0 and t_clean not in ("goal", "full day"):
         cursor.execute("""
-        SELECT COUNT(*) AS cnt
-        FROM completions c
-        JOIN tasks t ON c.task_id = t.id
-        WHERE c.user_id = ?
-          AND t.parent_id = ?
-          AND t.is_archived = 0
-          AND c.date = ?
-          AND c.completed = 1
-        """, (user_id, task_id, date_str))
-        if cursor.fetchone()["cnt"] > 0:
-            conn.close()
-            raise ValueError("Cannot uncheck a task while any of its subtasks are checked.")
+        SELECT id, title, parent_id, start_month, end_month
+        FROM tasks
+        WHERE user_id = ? AND parent_id = ? AND is_archived = 0
+        """, (user_id, task_id))
+        sub_rows = [dict(r) for r in cursor.fetchall()]
+        if task_scope == "yearly":
+            arch_map = _get_task_archives_map(cursor, user_id)
+            cursor.execute("SELECT id, title, parent_id, start_month, end_month FROM tasks WHERE id = ? AND user_id = ?", (task_id, user_id))
+            p_row_dict = dict(cursor.fetchone())
+            tasks_by_id = {p_row_dict["id"]: p_row_dict, **{s["id"]: s for s in sub_rows}}
+            ym_str = date_str[:7]
+            active_sub_ids = [s["id"] for s in sub_rows if _is_task_active_for_ym(s, ym_str, arch_map, tasks_by_id)]
+            if active_sub_ids:
+                placeholders_sub = ",".join("?" for _ in active_sub_ids)
+                cursor.execute(f"""
+                SELECT COUNT(*) AS cnt FROM completions
+                WHERE user_id = ? AND task_id IN ({placeholders_sub}) AND date = ? AND completed = 1
+                """, [user_id] + active_sub_ids + [date_str])
+                if cursor.fetchone()["cnt"] >= len(active_sub_ids):
+                    conn.close()
+                    raise ValueError("Cannot uncheck a task while all of its subtasks are checked.")
+        else:
+            cursor.execute("""
+            SELECT COUNT(*) AS cnt
+            FROM completions c
+            JOIN tasks t ON c.task_id = t.id
+            WHERE c.user_id = ?
+              AND t.parent_id = ?
+              AND t.is_archived = 0
+              AND c.date = ?
+              AND c.completed = 1
+            """, (user_id, task_id, date_str))
+            if cursor.fetchone()["cnt"] > 0:
+                conn.close()
+                raise ValueError("Cannot uncheck a task while any of its subtasks are checked.")
 
     # Full Day rule: Full Day cannot be checked if 0 regular tasks are completed on that date
     if t_clean == "full day" and new_state == 1:
@@ -1363,14 +1397,44 @@ def toggle_completion(user_id, task_id, date_str, target_state=None):
         VALUES (?, ?, ?, ?)
         """, (user_id, task_id, date_str, new_state))
         
-    # Automatic parent tick: ticking subtask automatically ticks the parent!
+    # Automatic parent tick:
+    # - Monthly: ticking any subtask automatically ticks the parent
+    # - Yearly: parent is ticked automatically iff ALL active subtasks in that month are ticked
     parent_id = task_row["parent_id"]
-    if parent_id and new_state == 1:
-        cursor.execute("""
-        INSERT INTO completions (user_id, task_id, date, completed, updated_at)
-        VALUES (?, ?, ?, 1, CURRENT_TIMESTAMP)
-        ON CONFLICT(task_id, date) DO UPDATE SET completed = 1, updated_at = CURRENT_TIMESTAMP
-        """, (user_id, parent_id, date_str))
+    if parent_id:
+        if task_scope == "yearly":
+            cursor.execute("""
+            SELECT id, title, parent_id, start_month, end_month
+            FROM tasks
+            WHERE user_id = ? AND parent_id = ? AND is_archived = 0
+            """, (user_id, parent_id))
+            sub_rows = [dict(r) for r in cursor.fetchall()]
+            arch_map = _get_task_archives_map(cursor, user_id)
+            cursor.execute("SELECT id, title, parent_id, start_month, end_month FROM tasks WHERE id = ? AND user_id = ?", (parent_id, user_id))
+            p_row_dict = dict(cursor.fetchone())
+            tasks_by_id = {p_row_dict["id"]: p_row_dict, **{s["id"]: s for s in sub_rows}}
+            ym_str = date_str[:7]
+            active_sub_ids = [s["id"] for s in sub_rows if _is_task_active_for_ym(s, ym_str, arch_map, tasks_by_id)]
+            all_sub_done = 0
+            if active_sub_ids:
+                placeholders_sub = ",".join("?" for _ in active_sub_ids)
+                cursor.execute(f"""
+                SELECT COUNT(*) AS cnt FROM completions
+                WHERE user_id = ? AND task_id IN ({placeholders_sub}) AND date = ? AND completed = 1
+                """, [user_id] + active_sub_ids + [date_str])
+                if cursor.fetchone()["cnt"] >= len(active_sub_ids):
+                    all_sub_done = 1
+            cursor.execute("""
+            INSERT INTO completions (user_id, task_id, date, completed, updated_at)
+            VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(task_id, date) DO UPDATE SET completed = excluded.completed, updated_at = CURRENT_TIMESTAMP
+            """, (user_id, parent_id, date_str, all_sub_done))
+        elif new_state == 1:
+            cursor.execute("""
+            INSERT INTO completions (user_id, task_id, date, completed, updated_at)
+            VALUES (?, ?, ?, 1, CURRENT_TIMESTAMP)
+            ON CONFLICT(task_id, date) DO UPDATE SET completed = 1, updated_at = CURRENT_TIMESTAMP
+            """, (user_id, parent_id, date_str))
         
     conn.commit()
     if task_scope == "yearly":
@@ -1654,6 +1718,7 @@ def get_yearly_grid_matrix(user_id: int, year: int, today_str: str = None):
             "is_full_day": False,
             "is_subtask": is_subtask,
             "parent_id": task.get("parent_id"),
+            "active_months": [True if is_goal else _is_task_active_for_ym(task, ym, arch_map, tasks_by_id) for ym in y_months],
             "cells": cells,
             "total_completed": task_total_completed
         })
@@ -1664,7 +1729,7 @@ def get_yearly_grid_matrix(user_id: int, year: int, today_str: str = None):
         if t_clean == "goal":
             continue
         matching_archives = [
-            {**a, "label": _format_archive_period_label(a["start_month"], a["end_month"])}
+            {**a, "label": _format_archive_period_label(a["start_month"], a["end_month"], scope="yearly")}
             for a in arch_map.get(task["id"], [])
             if any(_is_ym_in_range(ym, a["start_month"], a["end_month"]) for ym in y_months)
         ]
@@ -1701,6 +1766,7 @@ def get_yearly_grid_matrix(user_id: int, year: int, today_str: str = None):
             "parent_title": parent_task["title"] if parent_task else None,
             "parent_category": parent_task["category"] if parent_task else None,
             "is_inherited_archive": bool(parent_archived and not matching_archives),
+            "archived_months": [_is_task_archived_for_ym(task_id, ym, arch_map, parent_id=pid) for ym in y_months],
             "cells": cells,
             "total_completed": task_total_completed,
             "archive_entries": matching_archives

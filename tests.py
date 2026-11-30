@@ -397,6 +397,9 @@ def run_tests():
     print("PASS: Yearly Grid view (12 months, no Full Day, isolated from Monthly) verified!")
 
     # 17. Test Time-Range Task Visibility & Period-Based Archiving
+    for existing_t in fresh_client.get('/api/tasks?scope=monthly').get_json().get('tasks', []):
+        if existing_t['title'] == 'Oct Only Habit':
+            fresh_client.delete(f'/api/tasks/{existing_t["id"]}?hard=true')
     tr_res = fresh_client.post('/api/tasks', json={
         'title': 'Oct Only Habit',
         'category': 'Mind',

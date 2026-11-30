@@ -936,6 +936,7 @@ function openAddSubtaskFromEditModal() {
 
 function openEditTaskModal(task) {
     _currentEditingTask = task;
+    _currentEditingTask = task;
     _returnToEditTaskOnCancel = null;
     const tClean = task.title.trim().toLowerCase();
     if (tClean === "goal" || tClean === "full day") {
