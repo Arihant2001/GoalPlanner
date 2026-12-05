@@ -474,6 +474,55 @@ def set_setting(user_id, key, value):
         
     conn.commit()
     conn.close()
+
+def get_user_year_bounds(user_id):
+    cur_year = date.today().year
+    max_year = cur_year + 1
+    user = get_user_by_id(user_id)
+    created_year = cur_year
+    created_at_str = None
+    if user and user.get("created_at"):
+        created_at_str = str(user["created_at"])
+        try:
+            created_year = int(created_at_str[:4])
+        except (TypeError, ValueError):
+            created_year = cur_year
+    min_allowed_year = created_year - 5
+    raw_start = get_setting(user_id, "planner_start_year", default="")
+    start_year = created_year
+    if raw_start:
+        try:
+            parsed = int(raw_start)
+            if min_allowed_year <= parsed <= cur_year:
+                start_year = parsed
+        except (TypeError, ValueError):
+            pass
+    return {
+        "created_at": created_at_str,
+        "created_year": created_year,
+        "start_year": start_year,
+        "max_year": max_year
+    }
+
+def set_planner_start_year(user_id, start_year=None):
+    cur_year = date.today().year
+    bounds = get_user_year_bounds(user_id)
+    min_allowed_year = bounds["created_year"] - 5
+    if start_year is None or str(start_year).strip() == "":
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM settings WHERE user_id = ? AND key = 'planner_start_year'", (user_id,))
+        conn.commit()
+        conn.close()
+        return get_user_year_bounds(user_id)
+    try:
+        yr = int(start_year)
+    except (TypeError, ValueError):
+        raise ValueError("Invalid start year.")
+    if yr < min_allowed_year or yr > cur_year:
+        raise ValueError(f"Start year must be between {min_allowed_year} and {cur_year}.")
+    set_setting(user_id, "planner_start_year", str(yr))
+    return get_user_year_bounds(user_id)
     
     if key == "goal_threshold":
         recalculate_all_goals(user_id, int(value))
@@ -1789,9 +1838,31 @@ def get_yearly_grid_matrix(user_id: int, year: int, today_str: str = None):
 
 # ----------------- Heatmap & Streaks ----------------- #
 
-def get_heatmap(user_id: int, year: int, task_id: int = None, today_str: str = None):
+def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: str = None, category: str = None):
     conn = get_connection()
     cursor = conn.cursor()
+
+    if today_str:
+        try:
+            today = date.fromisoformat(today_str)
+        except ValueError:
+            today = date.today()
+    else:
+        today = date.today()
+    today_str = today.isoformat()
+
+    # "Current" mode (year is None): rolling previous 1 year up to today.
+    # Specific year mode: Jan 1 of that year up to min(Dec 31, today) (no future dates).
+    if year is None:
+        start = today - timedelta(days=364)
+        end = today
+        mode = "current"
+    else:
+        start = date(year, 1, 1)
+        end = min(date(year, 12, 31), today)
+        mode = "year"
+    start_date = start.isoformat()
+    end_date = end.isoformat()
     
     cursor.execute("SELECT id FROM tasks WHERE user_id = ? AND scope = 'monthly' AND LOWER(TRIM(title)) = 'goal' AND is_archived = 0 LIMIT 1", (user_id,))
     goal_row = cursor.fetchone()
@@ -1801,37 +1872,82 @@ def get_heatmap(user_id: int, year: int, task_id: int = None, today_str: str = N
         cursor.execute("SELECT * FROM tasks WHERE user_id = ? AND id = ? AND scope = 'monthly'", (user_id, task_id))
         task_row = cursor.fetchone()
         filter_task = dict(task_row) if task_row else None
-        total_tasks_target = 1
+        cursor.execute("""
+        SELECT COUNT(*) AS cnt FROM tasks
+        WHERE user_id = ? AND parent_id = ? AND scope = 'monthly' AND is_archived = 0
+        """, (user_id, task_id))
+        sub_cnt = cursor.fetchone()["cnt"] or 0
+        total_tasks_target = sub_cnt if sub_cnt > 0 else 1
+    elif category:
+        filter_task = None
+        cursor.execute("""
+        SELECT t.id, t.parent_id
+        FROM tasks t
+        LEFT JOIN tasks p ON t.parent_id = p.id
+        WHERE t.user_id = ? AND t.scope = 'monthly' AND t.is_archived = 0
+          AND LOWER(TRIM(t.title)) NOT IN ('goal', 'full day')
+          AND COALESCE(NULLIF(t.category, ''), p.category) = ?
+        """, (user_id, category))
+        active_rows = cursor.fetchall()
+        sub_counts_by_parent = {}
+        main_ids = []
+        for r in active_rows:
+            if r["parent_id"]:
+                sub_counts_by_parent[r["parent_id"]] = sub_counts_by_parent.get(r["parent_id"], 0) + 1
+            else:
+                main_ids.append(r["id"])
+        total_tasks_target = sum(sub_counts_by_parent.get(mid, 0) or 1 for mid in main_ids) or 1
     else:
         filter_task = None
-        # Heatmap counts regular tasks (excludes Goal, Full Day, and Subtasks)
+        # Match Grid Tab Target count: each active main task counts as len(active_subtasks) if it has subtasks, else 1
         cursor.execute("""
-        SELECT COUNT(*) AS cnt FROM tasks 
-        WHERE user_id = ? AND scope = 'monthly' AND is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day') AND parent_id IS NULL
+        SELECT id, parent_id FROM tasks
+        WHERE user_id = ? AND scope = 'monthly' AND is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')
         """, (user_id,))
-        total_tasks_target = cursor.fetchone()["cnt"] or 1
-        
-    start_date = f"{year:04d}-01-01"
-    end_date = f"{year:04d}-12-31"
+        active_rows = cursor.fetchall()
+        sub_counts_by_parent = {}
+        main_ids = []
+        for r in active_rows:
+            if r["parent_id"]:
+                sub_counts_by_parent[r["parent_id"]] = sub_counts_by_parent.get(r["parent_id"], 0) + 1
+            else:
+                main_ids.append(r["id"])
+        total_tasks_target = sum(sub_counts_by_parent.get(mid, 0) or 1 for mid in main_ids) or 1
     
     if task_id:
         cursor.execute("""
-        SELECT date, COUNT(*) AS count
-        FROM completions
-        WHERE user_id = ? AND date >= ? AND date <= ? AND task_id = ? AND completed = 1
-        GROUP BY date
-        """, (user_id, start_date, end_date, task_id))
+        SELECT c.date, t.id AS task_id, t.parent_id
+        FROM completions c
+        JOIN tasks t ON c.task_id = t.id
+        WHERE c.user_id = ? AND c.date >= ? AND c.date <= ? AND (c.task_id = ? OR t.parent_id = ?) AND c.completed = 1 AND t.is_archived = 0
+        """, (user_id, start_date, end_date, task_id, task_id))
+    elif category:
+        cursor.execute("""
+        SELECT c.date, t.id AS task_id, t.parent_id
+        FROM completions c
+        JOIN tasks t ON c.task_id = t.id
+        LEFT JOIN tasks p ON t.parent_id = p.id
+        WHERE c.user_id = ? AND c.date >= ? AND c.date <= ? AND c.completed = 1 AND t.is_archived = 0
+          AND t.scope = 'monthly' AND LOWER(TRIM(t.title)) NOT IN ('goal', 'full day')
+          AND COALESCE(NULLIF(t.category, ''), p.category) = ?
+        """, (user_id, start_date, end_date, category))
     else:
         cursor.execute("""
-        SELECT c.date, COUNT(*) AS count
+        SELECT c.date, t.id AS task_id, t.parent_id
         FROM completions c
         JOIN tasks t ON c.task_id = t.id
         WHERE c.user_id = ? AND c.date >= ? AND c.date <= ? AND c.completed = 1 AND t.is_archived = 0 
-          AND t.scope = 'monthly' AND LOWER(TRIM(t.title)) NOT IN ('goal', 'full day') AND t.parent_id IS NULL
-        GROUP BY c.date
+          AND t.scope = 'monthly' AND LOWER(TRIM(t.title)) NOT IN ('goal', 'full day')
         """, (user_id, start_date, end_date))
-        
-    day_counts = {r["date"]: r["count"] for r in cursor.fetchall()}
+
+    day_rows = {}
+    for r in cursor.fetchall():
+        day_rows.setdefault(r["date"], []).append((r["task_id"], r["parent_id"]))
+
+    day_counts = {}
+    for d_str, rows_for_day in day_rows.items():
+        subtask_parents = {pid for _, pid in rows_for_day if pid}
+        day_counts[d_str] = sum(1 for tid, pid in rows_for_day if pid or tid not in subtask_parents)
     
     # Dates where Goal was achieved for this user
     goal_dates = set()
@@ -1844,37 +1960,114 @@ def get_heatmap(user_id: int, year: int, task_id: int = None, today_str: str = N
         
     if task_id:
         cursor.execute("""
-        SELECT date, t.title
+        SELECT c.date, t.id AS task_id, t.title, t.parent_id, p.title AS parent_title
         FROM completions c
         JOIN tasks t ON c.task_id = t.id
-        WHERE c.user_id = ? AND c.date >= ? AND c.date <= ? AND task_id = ? AND completed = 1
-        """, (user_id, start_date, end_date, task_id))
+        LEFT JOIN tasks p ON t.parent_id = p.id
+        WHERE c.user_id = ? AND c.date >= ? AND c.date <= ? AND (c.task_id = ? OR t.parent_id = ?) AND c.completed = 1
+        ORDER BY (t.parent_id IS NOT NULL), t.sort_order ASC, t.id
+        """, (user_id, start_date, end_date, task_id, task_id))
+    elif category:
+        cursor.execute("""
+        SELECT c.date, t.id AS task_id, t.title, t.parent_id, p.title AS parent_title
+        FROM completions c
+        JOIN tasks t ON c.task_id = t.id
+        LEFT JOIN tasks p ON t.parent_id = p.id
+        WHERE c.user_id = ? AND c.date >= ? AND c.date <= ? AND c.completed = 1 AND t.is_archived = 0
+          AND t.scope = 'monthly' AND LOWER(TRIM(t.title)) NOT IN ('goal', 'full day')
+          AND COALESCE(NULLIF(t.category, ''), p.category) = ?
+        ORDER BY (t.parent_id IS NOT NULL), t.sort_order ASC, t.id
+        """, (user_id, start_date, end_date, category))
     else:
         cursor.execute("""
-        SELECT c.date, t.title
+        SELECT c.date, t.id AS task_id, t.title, t.parent_id, p.title AS parent_title
         FROM completions c
         JOIN tasks t ON c.task_id = t.id
+        LEFT JOIN tasks p ON t.parent_id = p.id
         WHERE c.user_id = ? AND c.date >= ? AND c.date <= ? AND c.completed = 1 AND t.is_archived = 0 
-          AND LOWER(TRIM(t.title)) NOT IN ('goal', 'full day')
+          AND t.scope = 'monthly' AND LOWER(TRIM(t.title)) NOT IN ('goal', 'full day')
+        ORDER BY (t.parent_id IS NOT NULL), t.sort_order ASC, t.id
         """, (user_id, start_date, end_date))
         
     tasks_per_day = {}
+    items_per_day = {}
     for r in cursor.fetchall():
         tasks_per_day.setdefault(r["date"], []).append(r["title"])
-        
+        items_per_day.setdefault(r["date"], []).append({
+            "task_id": r["task_id"],
+            "parent_id": r["parent_id"],
+            "title": r["title"],
+            "parent_title": r["parent_title"],
+            "is_subtask": bool(r["parent_id"])
+        })
+
+    # All-time stats (up to today_str, honoring task_id or category filter for active days & check-offs)
+    if task_id:
+        cursor.execute("""
+        SELECT c.date, t.id AS task_id, t.parent_id
+        FROM completions c
+        JOIN tasks t ON c.task_id = t.id
+        WHERE c.user_id = ? AND c.date <= ? AND (c.task_id = ? OR t.parent_id = ?) AND c.completed = 1 AND t.is_archived = 0
+        """, (user_id, today_str, task_id, task_id))
+    elif category:
+        cursor.execute("""
+        SELECT c.date, t.id AS task_id, t.parent_id
+        FROM completions c
+        JOIN tasks t ON c.task_id = t.id
+        LEFT JOIN tasks p ON t.parent_id = p.id
+        WHERE c.user_id = ? AND c.date <= ? AND c.completed = 1 AND t.is_archived = 0
+          AND t.scope = 'monthly' AND LOWER(TRIM(t.title)) NOT IN ('goal', 'full day')
+          AND COALESCE(NULLIF(t.category, ''), p.category) = ?
+        """, (user_id, today_str, category))
+    else:
+        cursor.execute("""
+        SELECT c.date, t.id AS task_id, t.parent_id
+        FROM completions c
+        JOIN tasks t ON c.task_id = t.id
+        WHERE c.user_id = ? AND c.date <= ? AND c.completed = 1 AND t.is_archived = 0
+          AND t.scope = 'monthly' AND LOWER(TRIM(t.title)) NOT IN ('goal', 'full day')
+        """, (user_id, today_str))
+
+    all_time_day_rows = {}
+    for r in cursor.fetchall():
+        all_time_day_rows.setdefault(r["date"], []).append((r["task_id"], r["parent_id"]))
+
+    all_time_active_days = 0
+    all_time_completed_actions = 0
+    for rows_for_day in all_time_day_rows.values():
+        subtask_parents = {pid for _, pid in rows_for_day if pid}
+        cnt = sum(1 for tid, pid in rows_for_day if pid or tid not in subtask_parents)
+        if cnt > 0:
+            all_time_active_days += 1
+            all_time_completed_actions += cnt
+
+    all_time_longest_streak = 0
+    all_goal_dates = set()
+    if goal_id:
+        cursor.execute("""
+        SELECT DISTINCT date FROM completions
+        WHERE user_id = ? AND date <= ? AND task_id = ? AND completed = 1
+        ORDER BY date ASC
+        """, (user_id, today_str, goal_id))
+        prev_dt = None
+        run_len = 0
+        for r in cursor.fetchall():
+            all_goal_dates.add(r["date"])
+            try:
+                cur_dt = date.fromisoformat(r["date"])
+            except ValueError:
+                continue
+            if prev_dt is not None and (cur_dt - prev_dt).days == 1:
+                run_len += 1
+            else:
+                run_len = 1
+            if run_len > all_time_longest_streak:
+                all_time_longest_streak = run_len
+            prev_dt = cur_dt
+
     conn.close()
     
-    start = date(year, 1, 1)
-    end = date(year, 12, 31)
     cur = start
-    if today_str:
-        try:
-            today = date.fromisoformat(today_str)
-        except ValueError:
-            today = date.today()
-    else:
-        today = date.today()
-    today_str = today.isoformat()
     
     heatmap_days = []
     total_active_days = 0
@@ -1910,12 +2103,14 @@ def get_heatmap(user_id: int, year: int, task_id: int = None, today_str: str = N
             "date": d_str,
             "day": cur.day,
             "month": cur.month,
+            "year": cur.year,
             "day_of_week": cur.weekday(),
             "count": cnt,
             "total_tasks": total_tasks_target,
             "percentage": pct,
             "level": level,
             "completed_tasks": tasks_per_day.get(d_str, []),
+            "completed_items": items_per_day.get(d_str, []),
             "is_today": (d_str == today_str),
             "is_future": (cur > today)
         })
@@ -1939,22 +2134,23 @@ def get_heatmap(user_id: int, year: int, task_id: int = None, today_str: str = N
     streak_start = None
     streak_end = None
     check_date = today
-    if today_str not in goal_dates:
+    if today_str not in all_goal_dates:
         check_date = today - timedelta(days=1)
         
-    while check_date >= start:
-        if check_date.isoformat() in goal_dates:
-            if streak_end is None:
-                streak_end = check_date.isoformat()
-            streak_start = check_date.isoformat()
-            current_streak += 1
-            check_date -= timedelta(days=1)
-        else:
-            break
+    while check_date.isoformat() in all_goal_dates:
+        if streak_end is None:
+            streak_end = check_date.isoformat()
+        streak_start = check_date.isoformat()
+        current_streak += 1
+        check_date -= timedelta(days=1)
             
     return {
-        "year": year,
+        "mode": mode,
+        "year": year if year is not None else today.year,
+        "start_date": start_date,
+        "end_date": end_date,
         "filter_task": filter_task,
+        "filter_category": category,
         "days": heatmap_days,
         "total_active_days": total_active_days,
         "total_completed_actions": total_completed_actions,
@@ -1962,7 +2158,10 @@ def get_heatmap(user_id: int, year: int, task_id: int = None, today_str: str = N
         "current_streak_start": streak_start,
         "current_streak_end": streak_end,
         "longest_streak": longest_streak,
-        "today_goal_met": (today_str in goal_dates)
+        "all_time_longest_streak": all_time_longest_streak,
+        "all_time_active_days": all_time_active_days,
+        "all_time_completed_actions": all_time_completed_actions,
+        "today_goal_met": (today_str in all_goal_dates)
     }
 
 # ----------------- Year Overview & Statistics ----------------- #

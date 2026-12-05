@@ -7,6 +7,7 @@ const state = {
     selectedDateStr: new Date().toISOString().split("T")[0],
     activeView: "matrix",
     gridMode: (() => { try { return localStorage.getItem("goalplanner_grid_mode") === "yearly" ? "yearly" : "monthly"; } catch (e) { return "monthly"; } })(),
+    heatmapFilterMode: "goal",
     tasks: [],
     categories: [],
     goalThreshold: 3,
@@ -48,6 +49,9 @@ async function checkAuth() {
 
 function onAuthSuccess(user) {
     state.user = user;
+    if (typeof syncAllYearDropdowns === "function") {
+        syncAllYearDropdowns(user);
+    }
     const userSection = document.getElementById("user-header-section");
     const nameDisplay = document.getElementById("current-username-display");
     if (userSection) {
@@ -336,7 +340,6 @@ function initStateFromUI() {
 
     const monthSelect = document.getElementById("matrix-month-select");
     const yearSelect = document.getElementById("matrix-year-select");
-    const heatmapYearSelect = document.getElementById("heatmap-year-select");
     const yearlySelect = document.getElementById("yearly-view-year-select");
 
     if (monthSelect) {
@@ -347,7 +350,6 @@ function initStateFromUI() {
         yearSelect.value = state.currentYear;
         syncCustomSelectUI("matrix-year-select");
     }
-    if (heatmapYearSelect) heatmapYearSelect.value = state.currentYear;
     if (yearlySelect) yearlySelect.value = state.currentYear;
 }
 
@@ -606,6 +608,12 @@ function switchView(viewName) {
     if (matrixCtrlWrap) matrixCtrlWrap.classList.toggle("hidden", viewName !== "matrix");
     const matrixCornerMask = document.getElementById("matrix-scroll-corner-mask-wrap");
     if (matrixCornerMask) matrixCornerMask.classList.toggle("hidden", viewName !== "matrix");
+    const heatmapCtrlWrap = document.getElementById("heatmap-controls-sticky-wrap");
+    if (heatmapCtrlWrap) heatmapCtrlWrap.classList.toggle("hidden", viewName !== "heatmap");
+    const todayCtrlWrap = document.getElementById("today-controls-sticky-wrap");
+    if (todayCtrlWrap) todayCtrlWrap.classList.toggle("hidden", viewName !== "today");
+    const yearlyCtrlWrap = document.getElementById("yearly-controls-sticky-wrap");
+    if (yearlyCtrlWrap) yearlyCtrlWrap.classList.toggle("hidden", viewName !== "yearly");
     document.getElementById("view-heatmap").classList.toggle("hidden", viewName !== "heatmap");
     document.getElementById("view-today").classList.toggle("hidden", viewName !== "today");
     document.getElementById("view-yearly").classList.toggle("hidden", viewName !== "yearly");
@@ -662,19 +670,29 @@ function onGridModeChange(mode) {
 }
 
 function changeMonth(delta) {
+    const minY = state.startYear || new Date().getFullYear();
+    const maxY = state.maxYear || (new Date().getFullYear() + 1);
     if (state.gridMode === "yearly") {
-        state.currentYear += delta;
+        state.currentYear = Math.min(maxY, Math.max(minY, state.currentYear + delta));
         updateDateSelects();
         if (window.loadMatrix) window.loadMatrix();
         return;
     }
     state.currentMonth += delta;
     if (state.currentMonth > 12) {
-        state.currentMonth = 1;
-        state.currentYear += 1;
+        if (state.currentYear < maxY) {
+            state.currentMonth = 1;
+            state.currentYear += 1;
+        } else {
+            state.currentMonth = 12;
+        }
     } else if (state.currentMonth < 1) {
-        state.currentMonth = 12;
-        state.currentYear -= 1;
+        if (state.currentYear > minY) {
+            state.currentMonth = 12;
+            state.currentYear -= 1;
+        } else {
+            state.currentMonth = 1;
+        }
     }
     updateDateSelects();
     if (window.loadMatrix) window.loadMatrix();
@@ -727,21 +745,77 @@ async function loadTasks() {
     }
 }
 
+function onHeatmapFilterModeChange(mode) {
+    state.heatmapFilterMode = mode === "category" ? "category" : "goal";
+    const goalBtn = document.getElementById("heatmap-mode-btn-goal");
+    const catBtn = document.getElementById("heatmap-mode-btn-category");
+    if (goalBtn && catBtn) {
+        const isCat = state.heatmapFilterMode === "category";
+        goalBtn.classList.toggle("active", !isCat);
+        goalBtn.classList.toggle("bg-blue-600", !isCat);
+        goalBtn.classList.toggle("text-white", !isCat);
+        goalBtn.classList.toggle("shadow-sm", !isCat);
+        goalBtn.classList.toggle("text-slate-400", isCat);
+
+        catBtn.classList.toggle("active", isCat);
+        catBtn.classList.toggle("bg-blue-600", isCat);
+        catBtn.classList.toggle("text-white", isCat);
+        catBtn.classList.toggle("shadow-sm", isCat);
+        catBtn.classList.toggle("text-slate-400", !isCat);
+    }
+
+    const select = document.getElementById("heatmap-task-filter");
+    if (select) select.value = "all";
+    populateHeatmapTaskFilter();
+    if (typeof loadHeatmap === "function") {
+        loadHeatmap(state.activeView === "heatmap");
+    }
+}
+window.onHeatmapFilterModeChange = onHeatmapFilterModeChange;
+
 function populateHeatmapTaskFilter() {
     const select = document.getElementById("heatmap-task-filter");
     if (!select) return;
 
     const currentVal = select.value;
-    select.innerHTML = '<option value="all">⚡ All Habits (Aggregate)</option>';
-    state.tasks.forEach(task => {
-        const tTitle = task.title.trim().toLowerCase();
-        if (tTitle === "goal" || tTitle === "full day" || task.parent_id) return;
-        const opt = document.createElement("option");
-        opt.value = task.id;
-        opt.textContent = `${task.title} (${task.category})`;
-        select.appendChild(opt);
-    });
-    select.value = currentVal || "all";
+    select.innerHTML = '<option value="all">All</option>';
+
+    if (state.heatmapFilterMode === "category") {
+        const seen = new Set();
+        (state.categories || []).forEach(c => {
+            if (c && c.name && !seen.has(c.name)) {
+                seen.add(c.name);
+            }
+        });
+        (state.tasks || []).forEach(task => {
+            const tTitle = task.title.trim().toLowerCase();
+            if (tTitle === "goal" || tTitle === "full day" || task.parent_id) return;
+            if (task.category && !seen.has(task.category)) {
+                seen.add(task.category);
+            }
+        });
+        seen.forEach(catName => {
+            const opt = document.createElement("option");
+            opt.value = catName;
+            opt.textContent = catName;
+            select.appendChild(opt);
+        });
+    } else {
+        state.tasks.forEach(task => {
+            const tTitle = task.title.trim().toLowerCase();
+            if (tTitle === "goal" || tTitle === "full day" || task.parent_id) return;
+            const opt = document.createElement("option");
+            opt.value = task.id;
+            opt.textContent = `${task.title} (${task.category})`;
+            select.appendChild(opt);
+        });
+    }
+
+    const validValues = new Set(Array.from(select.options).map(o => o.value));
+    select.value = validValues.has(currentVal) ? currentVal : "all";
+    if (typeof rebuildCustomSelectMenu === "function") {
+        rebuildCustomSelectMenu("heatmap-task-filter");
+    }
 }
 
 function onCategorySelectChange(category) {
@@ -998,8 +1072,81 @@ function openEditTaskModal(task) {
 }
 
 const RANGE_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const RANGE_MIN_YEAR = 2024;
-const RANGE_MAX_YEAR = 2030;
+let RANGE_MIN_YEAR = new Date().getFullYear();
+let RANGE_MAX_YEAR = new Date().getFullYear() + 1;
+
+function populateYearSelectOptions(sel, minYear, maxYear, fallbackVal) {
+    if (!sel) return;
+    const prevVal = sel.value;
+    sel.innerHTML = "";
+    for (let y = minYear; y <= maxYear; y++) {
+        const opt = document.createElement("option");
+        opt.value = String(y);
+        opt.textContent = String(y);
+        sel.appendChild(opt);
+    }
+    const prevNum = parseInt(prevVal, 10);
+    if (!Number.isNaN(prevNum) && prevNum >= minYear && prevNum <= maxYear) {
+        sel.value = String(prevNum);
+    } else if (fallbackVal !== undefined) {
+        const fbNum = Math.min(maxYear, Math.max(minYear, parseInt(fallbackVal, 10) || minYear));
+        sel.value = String(fbNum);
+    }
+}
+
+function syncAllYearDropdowns(bounds) {
+    const curYear = new Date().getFullYear();
+    if (bounds) {
+        if (bounds.created_year) state.createdYear = Number(bounds.created_year);
+        if (bounds.start_year) state.startYear = Number(bounds.start_year);
+        if (bounds.max_year) state.maxYear = Number(bounds.max_year);
+    }
+    const minYear = state.startYear || state.createdYear || curYear;
+    const maxYear = state.maxYear || (curYear + 1);
+    state.startYear = minYear;
+    state.maxYear = maxYear;
+    RANGE_MIN_YEAR = minYear;
+    RANGE_MAX_YEAR = maxYear;
+
+    if (state.currentYear < minYear) state.currentYear = minYear;
+    if (state.currentYear > maxYear) state.currentYear = maxYear;
+
+    ["matrix-year-select", "yearly-view-year-select"].forEach(id => {
+        const sel = document.getElementById(id);
+        populateYearSelectOptions(sel, minYear, maxYear, state.currentYear);
+        if (typeof rebuildCustomSelectMenu === "function") {
+            rebuildCustomSelectMenu(id);
+        }
+    });
+
+    // Heatmap dropdown: "Current" (rolling 1 year) + descending past years from (curYear - 1) down to minYear
+    const hmYearSel = document.getElementById("heatmap-year-select");
+    if (hmYearSel) {
+        const prevVal = hmYearSel.value || "current";
+        hmYearSel.innerHTML = `<option value="current">Current</option>`;
+        const hmMaxYear = curYear - 1;
+        for (let y = hmMaxYear; y >= minYear; y--) {
+            const opt = document.createElement("option");
+            opt.value = String(y);
+            opt.textContent = String(y);
+            hmYearSel.appendChild(opt);
+        }
+        const validValues = new Set(Array.from(hmYearSel.options).map(o => o.value));
+        hmYearSel.value = validValues.has(prevVal) ? prevVal : "current";
+        if (typeof rebuildCustomSelectMenu === "function") {
+            rebuildCustomSelectMenu("heatmap-year-select");
+        }
+    }
+
+    ["task-start", "task-end", "archive-start", "archive-end", "edit-archive-start", "edit-archive-end"].forEach(prefix => {
+        const ySel = document.getElementById(`${prefix}-year`);
+        populateYearSelectOptions(ySel, minYear, maxYear, state.currentYear);
+        if (typeof rebuildCustomSelectMenu === "function") {
+            rebuildCustomSelectMenu(`${prefix}-year`);
+        }
+    });
+    ["task", "archive", "edit-archive"].forEach(group => syncRangeConstraints(group));
+}
 
 function initRangeSelectors() {
     const prefixes = ["task-start", "task-end", "archive-start", "archive-end", "edit-archive-start", "edit-archive-end"];
@@ -1407,14 +1554,29 @@ function changeTodayDate(deltaDays) {
     loadTodayChecklist();
 }
 
+function formatDateWithDay(dateInput) {
+    let dt;
+    if (dateInput instanceof Date) {
+        dt = dateInput;
+    } else if (typeof dateInput === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dateInput)) {
+        const [y, m, d] = dateInput.split("-").map(Number);
+        dt = new Date(y, m - 1, d);
+    } else {
+        dt = new Date(dateInput);
+    }
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    return `${dt.getDate()} ${months[dt.getMonth()]}, ${dt.getFullYear()} | ${days[dt.getDay()]}`;
+}
+window.formatDateWithDay = formatDateWithDay;
+
 async function loadTodayChecklist() {
     const container = document.getElementById("today-checklist-container");
     const d = new Date(state.selectedDateStr);
     const isToday = state.selectedDateStr === state.todayDateStr;
 
-    const options = { weekday: "long", month: "short", day: "numeric", year: "numeric" };
     document.getElementById("today-header-date").textContent = isToday ? "Today" : d.toLocaleDateString(undefined, { weekday: "long" });
-    document.getElementById("today-sub-date").textContent = d.toLocaleDateString(undefined, options);
+    document.getElementById("today-sub-date").textContent = formatDateWithDay(state.selectedDateStr);
 
     container.innerHTML = '<div class="text-center py-6 text-slate-500">Loading tasks...</div>';
 
@@ -1764,7 +1926,16 @@ const RANGE_SELECT_IDS = [
     "edit-archive-start-mode", "edit-archive-start-month", "edit-archive-start-year",
     "edit-archive-end-mode", "edit-archive-end-month", "edit-archive-end-year"
 ];
-const CUSTOM_SELECT_IDS = ["matrix-month-select", "matrix-year-select", "goal-threshold-select", ...RANGE_SELECT_IDS];
+const CUSTOM_SELECT_IDS = [
+    "matrix-month-select",
+    "matrix-year-select",
+    "goal-threshold-select",
+    "heatmap-task-filter",
+    "heatmap-year-select",
+    "yearly-view-year-select",
+    "settings-start-year-select",
+    ...RANGE_SELECT_IDS
+];
 
 function rebuildCustomSelectMenu(selectId) {
     const select = document.getElementById(selectId);
@@ -1802,7 +1973,7 @@ function initCustomSelects() {
         select.classList.add("hidden");
 
         const isCompact = selectId === "goal-threshold-select";
-        const isRangeSelect = RANGE_SELECT_IDS.includes(selectId);
+        const isRangeSelect = RANGE_SELECT_IDS.includes(selectId) || selectId === "settings-start-year-select";
         const isFixedMenu = isCompact || isRangeSelect;
         const oldMenu = document.getElementById(`${selectId}-menu`);
         if (oldMenu) oldMenu.remove();
@@ -1819,11 +1990,13 @@ function initCustomSelects() {
         trigger.type = "button";
         trigger.id = `${selectId}-trigger`;
         if (isCompact) {
-            trigger.className = "custom-select-trigger bg-amber-500/10 text-amber-300 text-[11px] font-bold rounded-md px-1.5 py-0.5 border border-amber-500/30 flex items-center gap-1 hover:bg-amber-500/20 transition-colors cursor-pointer";
+            trigger.className = "custom-select-trigger gp-compact-trigger bg-amber-500/10 text-amber-300 text-[11px] font-bold rounded-md px-1.5 py-0.5 border border-amber-500/30 flex items-center gap-1 hover:bg-amber-500/20 transition-colors cursor-pointer";
         } else if (isRangeSelect) {
             trigger.className = "custom-select-trigger custom-range-trigger w-full h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-white text-xs leading-normal font-medium flex items-center justify-between gap-1.5 transition-colors cursor-pointer";
         } else if (selectId === "matrix-month-select") {
             trigger.className = "custom-select-trigger w-[68px] sm:w-[128px] h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
+        } else if (selectId === "heatmap-task-filter") {
+            trigger.className = "custom-select-trigger w-[140px] sm:w-[205px] h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
         } else {
             trigger.className = "custom-select-trigger w-auto h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
         }
@@ -2225,9 +2398,24 @@ async function handleAuthChangeUsername(event) {
 }
 
 // 2. Account Modal (Deleted Tasks & Subtasks, Change Password, Backup & Export)
+function formatCreatedDateLabel(createdAtStr, fallbackYear) {
+    if (createdAtStr && /^\d{4}-\d{2}-\d{2}/.test(createdAtStr)) {
+        const [y, m, d] = createdAtStr.slice(0, 10).split("-").map(Number);
+        const dt = new Date(y, m - 1, d);
+        if (!Number.isNaN(dt.getTime())) {
+            return dt.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+        }
+    }
+    return String(fallbackYear || new Date().getFullYear());
+}
+
 function openAccountModal() {
     const modal = document.getElementById("account-modal");
     if (!modal) return;
+    const createdLabel = document.getElementById("account-created-at-label");
+    if (createdLabel) {
+        createdLabel.textContent = formatCreatedDateLabel(state.user && state.user.created_at, state.createdYear);
+    }
     modal.classList.remove("hidden");
     if (window.lucide) lucide.createIcons();
     loadDeletedTasks();
@@ -2451,6 +2639,72 @@ function applyAppearancePrefs() {
     }
 }
 
+function openSettingsModal() {
+    const modal = document.getElementById("settings-modal");
+    if (!modal) return;
+    const curYear = new Date().getFullYear();
+    const createdYear = state.createdYear || curYear;
+    const startYear = state.startYear || createdYear;
+    const minPickerYear = createdYear - 5;
+
+    const createdLabel = document.getElementById("settings-created-year-label");
+    if (createdLabel) {
+        createdLabel.textContent = String(createdYear);
+    }
+
+    const sel = document.getElementById("settings-start-year-select");
+    populateYearSelectOptions(sel, minPickerYear, curYear, startYear);
+    if (typeof initCustomSelects === "function") initCustomSelects();
+    if (typeof rebuildCustomSelectMenu === "function") rebuildCustomSelectMenu("settings-start-year-select");
+
+    modal.classList.remove("hidden");
+    if (window.lucide) lucide.createIcons();
+}
+
+function closeSettingsModal() {
+    const modal = document.getElementById("settings-modal");
+    if (modal) modal.classList.add("hidden");
+}
+
+function resetSettingsStartYear() {
+    const sel = document.getElementById("settings-start-year-select");
+    const createdYear = state.createdYear || new Date().getFullYear();
+    if (sel) {
+        sel.value = String(createdYear);
+        if (typeof syncCustomSelectUI === "function") syncCustomSelectUI("settings-start-year-select");
+    }
+}
+
+async function saveSettingsModal() {
+    const sel = document.getElementById("settings-start-year-select");
+    if (!sel) return;
+    const chosenYear = parseInt(sel.value, 10);
+    try {
+        const res = await fetch("/api/settings/start-year", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ start_year: chosenYear })
+        });
+        const json = await res.json().catch(() => null);
+        if (!json) {
+            showToast(res.status === 404 ? "Server needs restart to enable this setting" : `Server error (${res.status})`, "error");
+            return;
+        }
+        if (json.success) {
+            syncAllYearDropdowns(json);
+            closeSettingsModal();
+            showToast(`Planner start year set to ${json.start_year}`, "success");
+            if (window.loadMatrix && state.activeView === "matrix") window.loadMatrix();
+            if (window.loadHeatmap && state.activeView === "heatmap") window.loadHeatmap();
+            if (state.activeView === "yearly") loadYearlyOverview();
+        } else {
+            showToast(json.error || "Failed to update settings", "error");
+        }
+    } catch (err) {
+        showToast("Network error saving settings", "error");
+    }
+}
+
 function openAppearanceModal() {
     const modal = document.getElementById("appearance-modal");
     if (!modal) return;
@@ -2518,6 +2772,10 @@ window.permanentDeleteTask = permanentDeleteTask;
 window.closeConfirmDeleteModal = closeConfirmDeleteModal;
 window.executeConfirmAction = executeConfirmAction;
 window.executePermanentDeleteTask = executeConfirmAction;
+window.openSettingsModal = openSettingsModal;
+window.closeSettingsModal = closeSettingsModal;
+window.resetSettingsStartYear = resetSettingsStartYear;
+window.saveSettingsModal = saveSettingsModal;
 window.openAppearanceModal = openAppearanceModal;
 window.closeAppearanceModal = closeAppearanceModal;
 window.onAppearanceToggleChange = onAppearanceToggleChange;

@@ -32,7 +32,8 @@
     </script>
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
-    <link rel="stylesheet" href="/static/css/style.css?v=11.41">
+    <link rel="stylesheet" href="/static/css/components.css?v=11.60">
+    <link rel="stylesheet" href="/static/css/style.css?v=11.60">
     <script>
         try {
             if (localStorage.getItem("goalplanner_grid_mode") === "yearly") {
@@ -43,8 +44,8 @@
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans transition-colors duration-200">
 
-    <!-- Top Sticky Chrome (Header + Matrix Controls Bar) -->
-    <div id="top-sticky-chrome" class="sticky top-0 z-40">
+    <!-- Top Sticky Chrome (Header + Active Tab Middle Controls Bar) -->
+    <div id="top-sticky-chrome" class="gp-top-chrome">
     <!-- Top Navigation Bar -->
     <header class="relative z-20 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-3 py-2.5 sm:px-6 sm:py-3">
         <div class="max-w-[1550px] mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
@@ -129,6 +130,10 @@
                             <i data-lucide="sliders" class="w-4 h-4 text-emerald-400"></i>
                             <span>Appearance</span>
                         </button>
+                        <button type="button" onclick="closeUserMenu(); openSettingsModal()" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="settings" class="w-4 h-4 text-sky-400"></i>
+                            <span>Settings</span>
+                        </button>
                         <div class="my-1 border-t border-slate-800"></div>
                         <button type="button" onclick="closeUserMenu(); handleAuthLogout()" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-semibold text-red-400 hover:bg-red-500/10 flex items-center gap-2.5 transition-colors">
                             <i data-lucide="log-out" class="w-4 h-4 text-red-400"></i>
@@ -141,9 +146,9 @@
     </header>
 
     <!-- Controls Bar: Month / Year Navigation and Add Task (Always Visible / Sticky with Header) -->
-    <div id="matrix-controls-sticky-wrap" class="relative z-10 bg-slate-950/95 backdrop-blur-md">
-        <div class="max-w-[1550px] w-full mx-auto px-4 sm:px-6 py-2.5">
-            <div id="matrix-controls-bar" class="flex items-center justify-between gap-1 sm:gap-3 bg-slate-900/90 backdrop-blur-md p-1.5 sm:p-3 rounded-2xl border border-slate-800/80 shadow-sm">
+    <div id="matrix-controls-sticky-wrap" class="gp-controls-wrap">
+        <div class="gp-controls-inner">
+            <div id="matrix-controls-bar" class="gp-middle-bar">
                 
                 <!-- Date Selector (Left) -->
                 <div class="flex items-center gap-0.5 sm:gap-2 min-w-0">
@@ -210,10 +215,81 @@
             <div id="matrix-scroll-corner-mask" class="w-full h-full rounded-t-2xl border-t border-x border-slate-800"></div>
         </div>
     </div>
+
+    <!-- Heatmap Controls Bar (Sticky with Header) -->
+    <div id="heatmap-controls-sticky-wrap" class="hidden gp-controls-wrap">
+        <div class="gp-controls-inner">
+            <div id="heatmap-controls-bar" class="gp-middle-bar flex-wrap">
+                <div class="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+                    <!-- Goal / Category Segmented Pill Toggle -->
+                    <div id="heatmap-filter-mode-toggle" class="flex-shrink-0 h-7 sm:h-9 p-0.5 sm:p-1 gap-0.5 sm:gap-1 rounded-lg sm:rounded-xl bg-slate-800/80 border border-slate-700/60 flex items-center text-[11px] sm:text-xs font-semibold leading-none">
+                        <button type="button" id="heatmap-mode-btn-goal" onclick="onHeatmapFilterModeChange('goal')" class="heatmap-mode-btn active h-full px-2 sm:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all bg-blue-600 text-white shadow-sm" title="Filter by Goal">
+                            Goal
+                        </button>
+                        <button type="button" id="heatmap-mode-btn-category" onclick="onHeatmapFilterModeChange('category')" class="heatmap-mode-btn h-full px-2 sm:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all text-slate-400 hover:text-white" title="Filter by Category">
+                            Category
+                        </button>
+                    </div>
+                    <select id="heatmap-task-filter" onchange="loadHeatmap()" class="bg-slate-800 text-white text-xs font-semibold rounded-xl px-3 py-1.5 border border-slate-700 cursor-pointer">
+                        <option value="all">All</option>
+                    </select>
+                    <select id="heatmap-year-select" onchange="loadHeatmap()" class="bg-slate-800 text-white text-xs font-semibold rounded-xl px-3 py-1.5 border border-slate-700 cursor-pointer">
+                        <option value="current">Current</option>
+                    </select>
+                </div>
+                <div class="flex items-center gap-1.5 text-xs text-slate-400 flex-shrink-0">
+                    <span>Less</span>
+                    <span class="w-3 h-3 rounded-sm heatmap-cell-0 inline-block"></span>
+                    <span class="w-3 h-3 rounded-sm heatmap-cell-1 inline-block"></span>
+                    <span class="w-3 h-3 rounded-sm heatmap-cell-2 inline-block"></span>
+                    <span class="w-3 h-3 rounded-sm heatmap-cell-3 inline-block"></span>
+                    <span class="w-3 h-3 rounded-sm heatmap-cell-4 inline-block"></span>
+                    <span>More</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Today's Checklist Controls Bar (Sticky with Header) -->
+    <div id="today-controls-sticky-wrap" class="hidden gp-controls-wrap">
+        <div class="gp-controls-inner">
+            <div id="today-controls-bar" class="gp-middle-bar">
+                <button onclick="changeTodayDate(-1)" class="flex-shrink-0 h-7 w-6 sm:h-9 sm:w-9 flex items-center justify-center rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all active:scale-95" title="Previous Day">
+                    <i data-lucide="chevron-left" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
+                </button>
+                <div class="text-center min-w-0">
+                    <h2 id="today-header-date" class="text-xs sm:text-sm font-bold text-white leading-tight">Today</h2>
+                    <p id="today-sub-date" class="text-[10px] sm:text-[11px] text-slate-400 leading-tight"></p>
+                </div>
+                <button onclick="changeTodayDate(1)" class="flex-shrink-0 h-7 w-6 sm:h-9 sm:w-9 flex items-center justify-center rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all active:scale-95" title="Next Day">
+                    <i data-lucide="chevron-right" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Yearly Stats Controls Bar (Sticky with Header) -->
+    <div id="yearly-controls-sticky-wrap" class="hidden gp-controls-wrap">
+        <div class="gp-controls-inner">
+            <div id="yearly-controls-bar" class="gp-middle-bar">
+                <div class="flex items-center gap-2 min-w-0">
+                    <i data-lucide="calendar" class="w-4 h-4 sm:w-5 sm:h-5 text-blue-400 flex-shrink-0"></i>
+                    <div class="min-w-0">
+                        <h2 class="text-xs sm:text-sm font-bold text-white truncate">Yearly Progress & Month Breakdown</h2>
+                        <p class="hidden sm:block text-[11px] text-slate-400 truncate">Track and compare your performance across every month.</p>
+                    </div>
+                </div>
+                <select id="yearly-view-year-select" onchange="loadYearlyOverview()" class="bg-slate-800 text-white text-xs font-semibold rounded-xl px-3 py-1.5 border border-slate-700 cursor-pointer flex-shrink-0">
+                    <option value="2026">2026</option>
+                    <option value="2027">2027</option>
+                </select>
+            </div>
+        </div>
+    </div>
     </div>
 
     <!-- Main Container -->
-    <main class="flex-1 max-w-[1550px] w-full mx-auto px-4 sm:px-6 pt-0 pb-6 space-y-6">
+    <main class="flex-1 max-w-[1550px] w-full mx-auto px-4 sm:px-6 pt-0 pb-6">
 
         <!-- ================= VIEW 1: MONTHLY GRID MATRIX ================= -->
         <section id="view-matrix" class="space-y-2.5">
@@ -238,115 +314,97 @@
         </section>
 
         <!-- ================= VIEW 2: GITHUB-STYLE HEATMAP ================= -->
-        <section id="view-heatmap" class="hidden space-y-6">
-            
-            <!-- Heatmap Header & Filters -->
-            <div class="flex flex-wrap items-center justify-between gap-4 bg-slate-900/60 p-4 rounded-2xl border border-slate-800">
-                <div>
-                    <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                        <i data-lucide="flame" class="w-5 h-5 text-emerald-400"></i>
-                        Consistency Heatmap
-                    </h2>
-                    <p class="text-xs text-slate-400">52-week activity map tracking daily task momentum (Goal task excluded).</p>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-3">
-                    <!-- Task Filter -->
-                    <div class="flex items-center gap-2">
-                        <label for="heatmap-task-filter" class="text-xs text-slate-400 font-medium">Habit:</label>
-                        <select id="heatmap-task-filter" onchange="loadHeatmap()" class="bg-slate-800 text-white text-xs font-semibold rounded-xl px-3 py-1.5 border border-slate-700 focus:ring-2 focus:ring-emerald-500 cursor-pointer">
-                            <option value="all">⚡ All Habits (Aggregate)</option>
-                        </select>
-                    </div>
-
-                    <!-- Year Filter -->
-                    <select id="heatmap-year-select" onchange="loadHeatmap()" class="bg-slate-800 text-white text-xs font-semibold rounded-xl px-3 py-1.5 border border-slate-700 focus:ring-2 focus:ring-emerald-500 cursor-pointer">
-                        <option value="2025">2025</option>
-                        <option value="2026">2026</option>
-                        <option value="2027">2027</option>
-                    </select>
-                </div>
-            </div>
+        <section id="view-heatmap" class="hidden gp-section-stack">
 
             <!-- Heatmap Canvas / SVG Box -->
-            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
-                <div class="overflow-x-auto pb-2 custom-scrollbar">
-                    <div id="github-heatmap-container" class="min-w-[820px] flex flex-col gap-2">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
+                <div id="heatmap-layout-row" class="flex items-start gap-2">
+                    <div id="heatmap-day-labels" class="flex flex-col flex-shrink-0" style="gap: var(--hm-cell-gap, 3px); padding-top: 1px;">
                         <!-- Rendered by heatmap.js -->
                     </div>
-                </div>
-
-                <!-- Heatmap Legend -->
-                <div class="flex items-center justify-between text-xs text-slate-400 pt-3 border-t border-slate-800">
-                    <div id="heatmap-summary-sentence">Loading activity...</div>
-                    <div class="flex items-center gap-1.5">
-                        <span>Less</span>
-                        <span class="w-3 h-3 rounded-sm heatmap-cell-0 inline-block"></span>
-                        <span class="w-3 h-3 rounded-sm heatmap-cell-1 inline-block"></span>
-                        <span class="w-3 h-3 rounded-sm heatmap-cell-2 inline-block"></span>
-                        <span class="w-3 h-3 rounded-sm heatmap-cell-3 inline-block"></span>
-                        <span class="w-3 h-3 rounded-sm heatmap-cell-4 inline-block shadow-sm"></span>
-                        <span>More</span>
+                    <div id="heatmap-scroll-wrap" class="flex-1 min-w-0 overflow-x-auto pb-1 custom-scrollbar">
+                        <div id="github-heatmap-container" class="w-full flex flex-col gap-2">
+                            <!-- Rendered by heatmap.js -->
+                        </div>
                     </div>
                 </div>
             </div>
 
             <!-- Streak & Consistency Metrics Cards -->
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-                    <div class="flex items-center justify-between text-slate-400 text-xs font-medium mb-1">
-                        <span>Current Streak</span>
-                        <i data-lucide="zap" class="w-4 h-4 text-amber-400"></i>
-                    </div>
-                    <div id="stat-current-streak" class="text-2xl font-black text-amber-400">0 Days</div>
-                    <div class="text-[11px] text-slate-500 mt-1">Keep it rolling!</div>
-                </div>
-
-                <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-                    <div class="flex items-center justify-between text-slate-400 text-xs font-medium mb-1">
+                    <div class="flex items-center justify-between text-slate-400 text-xs font-medium mb-2">
                         <span>Longest Streak</span>
                         <i data-lucide="trophy" class="w-4 h-4 text-yellow-500"></i>
                     </div>
-                    <div id="stat-longest-streak" class="text-2xl font-black text-yellow-500">0 Days</div>
-                    <div class="text-[11px] text-slate-500 mt-1">Your personal best</div>
+                    <div class="flex items-end justify-between gap-4">
+                        <div>
+                            <div id="stat-longest-streak" class="text-2xl font-black text-yellow-500 leading-tight">0 Days</div>
+                            <div class="stat-period-label text-[11px] text-slate-500 mt-0.5">This Year</div>
+                        </div>
+                        <div class="text-right">
+                            <div id="stat-alltime-longest-streak" class="text-2xl font-black text-yellow-500/80 leading-tight">0 Days</div>
+                            <div class="text-[11px] text-slate-500 mt-0.5">All Time</div>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-                    <div class="flex items-center justify-between text-slate-400 text-xs font-medium mb-1">
+                    <div class="flex items-center justify-between text-slate-400 text-xs font-medium mb-2">
                         <span>Active Days</span>
                         <i data-lucide="calendar" class="w-4 h-4 text-blue-400"></i>
                     </div>
-                    <div id="stat-active-days" class="text-2xl font-black text-blue-400">0</div>
-                    <div class="text-[11px] text-slate-500 mt-1">Days with completed tasks</div>
+                    <div class="flex items-end justify-between gap-4">
+                        <div>
+                            <div id="stat-active-days" class="text-2xl font-black text-blue-400 leading-tight">0</div>
+                            <div class="stat-period-label text-[11px] text-slate-500 mt-0.5">This Year</div>
+                        </div>
+                        <div class="text-right">
+                            <div id="stat-alltime-active-days" class="text-2xl font-black text-blue-400/80 leading-tight">0</div>
+                            <div class="text-[11px] text-slate-500 mt-0.5">All Time</div>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-                    <div class="flex items-center justify-between text-slate-400 text-xs font-medium mb-1">
+                    <div class="flex items-center justify-between text-slate-400 text-xs font-medium mb-2">
                         <span>Total Check-offs</span>
                         <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400"></i>
                     </div>
-                    <div id="stat-total-actions" class="text-2xl font-black text-emerald-400">0</div>
-                    <div class="text-[11px] text-slate-500 mt-1">All habits accomplished</div>
+                    <div class="flex items-end justify-between gap-4">
+                        <div>
+                            <div id="stat-total-actions" class="text-2xl font-black text-emerald-400 leading-tight">0</div>
+                            <div class="stat-period-label text-[11px] text-slate-500 mt-0.5">This Year</div>
+                        </div>
+                        <div class="text-right">
+                            <div id="stat-alltime-total-actions" class="text-2xl font-black text-emerald-400/80 leading-tight">0</div>
+                            <div class="text-[11px] text-slate-500 mt-0.5">All Time</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Selected Day Completed Tasks & Subtasks Grid -->
+            <div id="heatmap-day-details-card" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-3">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <i data-lucide="check-square" class="w-4 h-4 text-emerald-400 flex-shrink-0"></i>
+                        <h3 id="heatmap-details-title" class="text-xs sm:text-sm font-bold text-white truncate">Completed Tasks</h3>
+                        <span id="heatmap-details-today-badge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">Today</span>
+                        <span id="heatmap-details-count" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">0/0 Tasks</span>
+                    </div>
+                    <button id="heatmap-details-today-btn" type="button" onclick="selectHeatmapToday()" class="hidden text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors">
+                        Back to Today
+                    </button>
+                </div>
+                <div id="heatmap-details-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                    <!-- Populated by heatmap.js -->
                 </div>
             </div>
         </section>
 
         <!-- ================= VIEW 3: TODAY'S QUICK CHECKLIST ================= -->
-        <section id="view-today" class="hidden max-w-2xl mx-auto space-y-6">
-            
-            <!-- Date Navigator -->
-            <div class="flex items-center justify-between bg-slate-900 p-3 rounded-2xl border border-slate-800">
-                <button onclick="changeTodayDate(-1)" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">
-                    <i data-lucide="chevron-left" class="w-4 h-4"></i>
-                </button>
-                <div class="text-center">
-                    <h2 id="today-header-date" class="text-base font-bold text-white">Today</h2>
-                    <p id="today-sub-date" class="text-xs text-slate-400"></p>
-                </div>
-                <button onclick="changeTodayDate(1)" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">
-                    <i data-lucide="chevron-right" class="w-4 h-4"></i>
-                </button>
-            </div>
+        <section id="view-today" class="hidden gp-section-stack">
 
             <!-- Today's Progress Card -->
             <div class="bg-gradient-to-br from-blue-900/40 via-slate-900 to-indigo-950/40 border border-blue-500/20 p-5 rounded-2xl flex items-center justify-between shadow-xl">
@@ -386,21 +444,7 @@
         </section>
 
         <!-- ================= VIEW 4: YEARLY STATS & OVERVIEW ================= -->
-        <section id="view-yearly" class="hidden space-y-6">
-            <div class="flex items-center justify-between bg-slate-900/60 p-4 rounded-2xl border border-slate-800">
-                <div>
-                    <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                        <i data-lucide="calendar" class="w-5 h-5 text-blue-400"></i>
-                        Yearly Progress & Month Breakdown
-                    </h2>
-                    <p class="text-xs text-slate-400">Track and compare your performance across every month.</p>
-                </div>
-                <select id="yearly-view-year-select" onchange="loadYearlyOverview()" class="bg-slate-800 text-white text-xs font-semibold rounded-xl px-3 py-1.5 border border-slate-700 focus:ring-2 focus:ring-blue-500 cursor-pointer">
-                    <option value="2025">2025</option>
-                    <option value="2026">2026</option>
-                    <option value="2027">2027</option>
-                </select>
-            </div>
+        <section id="view-yearly" class="hidden gp-section-stack">
 
             <!-- 12-Month Cards Grid -->
             <div id="yearly-months-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
@@ -763,12 +807,15 @@
     <div id="account-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 max-h-[88vh] flex flex-col animate-in fade-in zoom-in-95 duration-200">
             <div class="flex items-center justify-between pb-3 border-b border-slate-800 flex-shrink-0">
-                <h3 class="text-base font-bold text-white flex items-center gap-2">
-                    <div class="p-2 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                        <i data-lucide="shield" class="w-4 h-4"></i>
-                    </div>
-                    Account & Data
-                </h3>
+                <div>
+                    <h3 class="text-base font-bold text-white flex items-center gap-2">
+                        <div class="p-2 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                            <i data-lucide="shield" class="w-4 h-4"></i>
+                        </div>
+                        Account & Data
+                    </h3>
+                    <p class="text-[11px] text-slate-400 mt-1">Account created: <span id="account-created-at-label" class="text-slate-200 font-semibold">-</span></p>
+                </div>
                 <button type="button" onclick="closeAccountModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
                     <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
@@ -811,6 +858,43 @@
                         <div class="text-center py-6 text-xs text-slate-500">Loading...</div>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <div class="p-2 rounded-xl bg-sky-500/10 text-sky-400 border border-sky-500/20">
+                        <i data-lucide="settings" class="w-4 h-4"></i>
+                    </div>
+                    Settings
+                </h3>
+                <button type="button" onclick="closeSettingsModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div class="space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <label for="settings-start-year-select" class="text-xs font-bold uppercase tracking-wider text-slate-400">Planner Start Year</label>
+                    <button type="button" onclick="resetSettingsStartYear()" class="text-[11px] font-medium text-sky-400 hover:text-sky-300 transition-colors">Reset to Default</button>
+                </div>
+                <p class="text-[11px] text-slate-400 leading-relaxed">
+                    Defaults to the year your account was created (<span id="settings-created-year-label" class="text-slate-200 font-semibold">2026</span>).
+                </p>
+                <select id="settings-start-year-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white cursor-pointer"></select>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+                <button type="button" onclick="closeSettingsModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition-all">
+                    Cancel
+                </button>
+                <button type="button" onclick="saveSettingsModal()" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shadow-md shadow-blue-600/30 transition-all cursor-pointer">
+                    Save
+                </button>
             </div>
         </div>
     </div>
@@ -1056,9 +1140,9 @@
     <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
     <!-- App Scripts -->
-    <script src="/static/js/app.js?v=11.41"></script>
-    <script src="/static/js/matrix.js?v=11.41"></script>
-    <script src="/static/js/heatmap.js?v=11.41"></script>
+    <script src="/static/js/app.js?v=11.60"></script>
+    <script src="/static/js/matrix.js?v=11.60"></script>
+    <script src="/static/js/heatmap.js?v=11.60"></script>
     <script>
         document.addEventListener("DOMContentLoaded", () => {
             lucide.createIcons();

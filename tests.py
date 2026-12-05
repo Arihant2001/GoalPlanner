@@ -443,6 +443,27 @@ def run_tests():
     fresh_client.delete(f'/api/tasks/{tr_task["id"]}?hard=true')
     print("PASS: Task active time-range and period-based archive/restore verified!")
 
+    # 18. Test Year Bounds & Settings Start Year
+    me_res = fresh_client.get('/api/auth/me')
+    assert me_res.status_code == 200
+    me_user = me_res.get_json()['user']
+    assert me_user['max_year'] == me_user['created_year'] + 1 or me_user['max_year'] >= me_user['created_year'] + 1
+    assert me_user['start_year'] == me_user['created_year']
+
+    bad_yr = fresh_client.post('/api/settings/start-year', json={'start_year': me_user['max_year'] + 1})
+    assert bad_yr.status_code == 400, "Future start year beyond current year must be rejected"
+    too_old_yr = fresh_client.post('/api/settings/start-year', json={'start_year': me_user['created_year'] - 6})
+    assert too_old_yr.status_code == 400, "Start year older than 5 years before creation must be rejected"
+
+    set_yr = fresh_client.post('/api/settings/start-year', json={'start_year': 2024})
+    assert set_yr.status_code == 200
+    assert set_yr.get_json()['start_year'] == 2024
+
+    reset_yr = fresh_client.post('/api/settings/start-year', json={'start_year': None})
+    assert reset_yr.status_code == 200
+    assert reset_yr.get_json()['start_year'] == me_user['created_year']
+    print("PASS: Settings start year and year dropdown bounds verified!")
+
     print("\n=========================================")
     print(" ALL 15 MULTI-USER & REGRESSION TESTS PASSED 100%! ")
     print("=========================================\n")

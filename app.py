@@ -40,6 +40,10 @@ def favicon():
 
 # ----------------- Authentication Endpoints ----------------- #
 
+def _build_user_payload(user):
+    bounds = database.get_user_year_bounds(user["id"])
+    return {"id": user["id"], "username": user["username"], **bounds}
+
 @app.route("/api/auth/me", methods=["GET"])
 def auth_me():
     user_id = session.get("user_id")
@@ -49,7 +53,7 @@ def auth_me():
     if not user:
         session.clear()
         return jsonify({"success": True, "user": None})
-    return jsonify({"success": True, "user": {"id": user["id"], "username": user["username"]}})
+    return jsonify({"success": True, "user": _build_user_payload(user)})
 
 @app.route("/api/auth/register", methods=["POST"])
 def auth_register():
@@ -69,7 +73,7 @@ def auth_register():
         session.permanent = bool(remember)
         session["user_id"] = user["id"]
         session["username"] = user["username"]
-        return jsonify({"success": True, "user": {"id": user["id"], "username": user["username"]}}), 201
+        return jsonify({"success": True, "user": _build_user_payload(user)}), 201
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
 
@@ -91,7 +95,7 @@ def auth_login():
     session["user_id"] = user["id"]
     session["username"] = user["username"]
     database.seed_user_defaults(user["id"])
-    return jsonify({"success": True, "user": {"id": user["id"], "username": user["username"]}})
+    return jsonify({"success": True, "user": _build_user_payload(user)})
 
 @app.route("/api/auth/logout", methods=["POST"])
 def auth_logout():
@@ -134,7 +138,19 @@ def auth_change_username():
     try:
         user = database.update_username(session["user_id"], new_username)
         session["username"] = user["username"]
-        return jsonify({"success": True, "user": {"id": user["id"], "username": user["username"]}, "message": "Username updated successfully!"})
+        return jsonify({"success": True, "user": _build_user_payload(user), "message": "Username updated successfully!"})
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+
+@app.route("/api/settings/start-year", methods=["GET", "POST"])
+@login_required
+def settings_start_year_endpoint():
+    if request.method == "GET":
+        return jsonify({"success": True, **database.get_user_year_bounds(session["user_id"])})
+    data = request.get_json() or {}
+    try:
+        bounds = database.set_planner_start_year(session["user_id"], data.get("start_year"))
+        return jsonify({"success": True, **bounds})
     except ValueError as e:
         return jsonify({"success": False, "error": str(e)}), 400
 
@@ -407,13 +423,18 @@ def save_daily_note_endpoint():
 @app.route("/api/heatmap", methods=["GET"])
 @login_required
 def get_heatmap_endpoint():
-    now = datetime.now()
-    year = int(request.args.get("year", now.year))
+    year_param = request.args.get("year", "current")
+    if not year_param or str(year_param).lower() == "current":
+        year = None
+    else:
+        year = int(year_param)
     task_id_param = request.args.get("task_id")
     task_id = int(task_id_param) if task_id_param and task_id_param != "all" else None
+    category_param = request.args.get("category")
+    category = category_param.strip() if category_param and category_param.strip().lower() != "all" else None
     today_str = request.args.get("today")
     
-    data = database.get_heatmap(session["user_id"], year=year, task_id=task_id, today_str=today_str)
+    data = database.get_heatmap(session["user_id"], year=year, task_id=task_id, today_str=today_str, category=category)
     return jsonify({"success": True, "data": data})
 
 @app.route("/api/yearly-stats", methods=["GET"])
