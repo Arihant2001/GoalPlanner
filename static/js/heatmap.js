@@ -4,6 +4,7 @@ let selectedHeatmapDate = null;
 let heatmapTodayStr = null;
 
 async function loadHeatmap(renderDOM = true) {
+    updateHeatmapNavButtons();
     const yearSelect = document.getElementById("heatmap-year-select");
     const taskSelect = document.getElementById("heatmap-task-filter");
     const yearVal = yearSelect ? (yearSelect.value || "current") : "current";
@@ -45,6 +46,59 @@ async function loadHeatmap(renderDOM = true) {
         const allTimeTotalEl = document.getElementById("stat-alltime-total-actions");
         if (allTimeTotalEl) allTimeTotalEl.textContent = data.all_time_completed_actions ?? data.total_completed_actions ?? 0;
 
+        const formatRangeText = (s, e) => {
+            if (!s && !e) return "—";
+            const sl = formatStreakDateLabel(s);
+            const el = formatStreakDateLabel(e);
+            if (sl && el && sl !== el) return `${sl} – ${el}`;
+            return sl || el || "—";
+        };
+        const longestStreakRangeEl = document.getElementById("stat-longest-streak-range");
+        if (longestStreakRangeEl) {
+            longestStreakRangeEl.textContent = (data.longest_streak > 0)
+                ? formatRangeText(data.longest_streak_start, data.longest_streak_end)
+                : "—";
+        }
+        const allTimeStreakRangeEl = document.getElementById("stat-alltime-longest-streak-range");
+        if (allTimeStreakRangeEl) {
+            allTimeStreakRangeEl.textContent = (allTimeStreak > 0)
+                ? formatRangeText(data.all_time_longest_streak_start || data.longest_streak_start, data.all_time_longest_streak_end || data.longest_streak_end)
+                : "—";
+        }
+
+        // Compute fallback from data.days if backend hasn't been restarted yet
+        let fallbackMaxCount = 0;
+        let fallbackMaxDate = null;
+        if (Array.isArray(data.days)) {
+            data.days.forEach(day => {
+                if ((day.count || 0) >= fallbackMaxCount && (day.count || 0) > 0) {
+                    fallbackMaxCount = day.count;
+                    fallbackMaxDate = day.date;
+                }
+            });
+        }
+
+        const maxDayCount = Number(data.max_day_count ?? fallbackMaxCount);
+        const maxDayDate = data.max_day_date || fallbackMaxDate;
+        const maxDayCountEl = document.getElementById("stat-max-day-count");
+        if (maxDayCountEl) maxDayCountEl.textContent = maxDayCount;
+        const maxDayDateEl = document.getElementById("stat-max-day-date");
+        if (maxDayDateEl) {
+            maxDayDateEl.textContent = (maxDayCount > 0 && maxDayDate)
+                ? (window.formatDateWithDay ? window.formatDateWithDay(maxDayDate) : maxDayDate)
+                : "—";
+        }
+        const allTimeMaxCount = Number(data.all_time_max_day_count ?? maxDayCount ?? 0);
+        const allTimeMaxCountEl = document.getElementById("stat-alltime-max-day-count");
+        if (allTimeMaxCountEl) allTimeMaxCountEl.textContent = allTimeMaxCount;
+        const allTimeMaxDateEl = document.getElementById("stat-alltime-max-day-date");
+        if (allTimeMaxDateEl) {
+            const dtStr = data.all_time_max_day_date || (maxDayCount > 0 ? maxDayDate : null);
+            allTimeMaxDateEl.textContent = (allTimeMaxCount > 0 && dtStr)
+                ? (window.formatDateWithDay ? window.formatDateWithDay(dtStr) : dtStr)
+                : "—";
+        }
+
         const periodLabelText = (yearVal === "current" || data.mode === "current") ? "This Year" : String(data.year);
         document.querySelectorAll("#view-heatmap .stat-period-label").forEach(el => {
             el.textContent = periodLabelText;
@@ -67,9 +121,10 @@ async function loadHeatmap(renderDOM = true) {
 
 function formatStreakDateLabel(isoDate) {
     if (!isoDate) return "";
+    if (window.formatDateShort) return window.formatDateShort(isoDate);
     const [y, m, d] = isoDate.split("-").map(Number);
-    const dt = new Date(y, m - 1, d);
-    return dt.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return `${d} ${months[m - 1]}, ${y}`;
 }
 
 function updateHeaderStreakBadge(streakCount, startDate, endDate, todayGoalMet = false) {
@@ -150,7 +205,7 @@ function renderHeatmapGrid(data, localToday) {
 
     // Create Tooltip DOM
     heatmapTooltip = document.createElement("div");
-    heatmapTooltip.className = "heatmap-tooltip opacity-0 pointer-events-none fixed z-50 bg-slate-900 border border-slate-700 text-white text-xs rounded-xl p-3 shadow-2xl backdrop-blur-md transition-opacity duration-150";
+    heatmapTooltip.className = "heatmap-tooltip opacity-0 pointer-events-none fixed z-50 bg-slate-900 border border-slate-700 text-white text-xs rounded-xl p-3 shadow-2xl backdrop-blur-md transition-opacity duration-150 whitespace-nowrap";
     document.body.appendChild(heatmapTooltip);
 
     const days = (data.days || []).filter(day => !day.is_future && (!localToday || day.date <= localToday));
@@ -286,7 +341,7 @@ function updateHeatmapResponsiveSize() {
     const numMonths = parseInt(container.dataset.numMonths || "0", 10);
     if (!totalCols || !numMonths) return;
 
-    const avail = scrollWrap.clientWidth;
+    const avail = Math.max(0, scrollWrap.clientWidth - 8);
     if (avail <= 0) return;
 
     let cellGap = 3;
@@ -488,7 +543,11 @@ function onHeatmapCellEnter(event, cell) {
     `;
 
     const rect = cell.getBoundingClientRect();
-    heatmapTooltip.style.left = `${rect.left + rect.width / 2}px`;
+    const tipWidth = heatmapTooltip.offsetWidth || 140;
+    const minLeft = tipWidth / 2 + 8;
+    const maxLeft = window.innerWidth - tipWidth / 2 - 8;
+    const clampedLeft = Math.min(maxLeft, Math.max(minLeft, rect.left + rect.width / 2));
+    heatmapTooltip.style.left = `${clampedLeft}px`;
     heatmapTooltip.style.top = `${rect.top - 8}px`;
     heatmapTooltip.classList.remove("opacity-0");
 }
@@ -499,4 +558,62 @@ function onHeatmapCellLeave() {
     }
 }
 
+function updateHeatmapNavButtons() {
+    const yearSelect = document.getElementById("heatmap-year-select");
+    const prevBtn = document.getElementById("heatmap-prev-year-btn");
+    const nextBtn = document.getElementById("heatmap-next-year-btn");
+    const todayBtn = document.getElementById("heatmap-today-btn");
+    if (!yearSelect) return;
+
+    const idx = yearSelect.selectedIndex;
+    const isCurrent = yearSelect.value === "current" || idx <= 0;
+    const isOldest = idx < 0 || idx >= yearSelect.options.length - 1;
+
+    if (prevBtn) prevBtn.disabled = isOldest;
+    if (nextBtn) nextBtn.disabled = isCurrent;
+    if (todayBtn) todayBtn.disabled = isCurrent;
+}
+
+function changeHeatmapYear(delta) {
+    const yearSelect = document.getElementById("heatmap-year-select");
+    if (!yearSelect) return;
+
+    // Options are ordered newest -> oldest: ["current", "2025", "2024", ...]
+    // delta = -1 (past) moves to idx + 1; delta = +1 (future) moves to idx - 1
+    const targetIdx = yearSelect.selectedIndex - delta;
+    if (targetIdx < 0 || targetIdx >= yearSelect.options.length) return;
+
+    yearSelect.selectedIndex = targetIdx;
+    if (typeof syncCustomSelectUI === "function") {
+        syncCustomSelectUI("heatmap-year-select");
+    }
+    updateHeatmapNavButtons();
+    loadHeatmap();
+}
+
+function jumpToHeatmapCurrent() {
+    const yearSelect = document.getElementById("heatmap-year-select");
+    if (!yearSelect || yearSelect.value === "current") return;
+
+    yearSelect.value = "current";
+    if (typeof syncCustomSelectUI === "function") {
+        syncCustomSelectUI("heatmap-year-select");
+    }
+    updateHeatmapNavButtons();
+    loadHeatmap();
+}
+
+function goToHeatmapSelectedGrid() {
+    const targetDate = selectedHeatmapDate || heatmapTodayStr;
+    if (!targetDate) return;
+    const [y, m] = targetDate.split("-").map(Number);
+    if (window.navigateToDailyGrid) {
+        window.navigateToDailyGrid(y, m);
+    }
+}
+window.goToHeatmapSelectedGrid = goToHeatmapSelectedGrid;
+
 window.loadHeatmap = loadHeatmap;
+window.changeHeatmapYear = changeHeatmapYear;
+window.jumpToHeatmapCurrent = jumpToHeatmapCurrent;
+window.updateHeatmapNavButtons = updateHeatmapNavButtons;

@@ -351,6 +351,7 @@ function initStateFromUI() {
         syncCustomSelectUI("matrix-year-select");
     }
     if (yearlySelect) yearlySelect.value = state.currentYear;
+    updateMatrixNavButtons();
 }
 
 // ----------------- Categories Management ----------------- //
@@ -578,7 +579,7 @@ async function updateGoalThreshold(newThreshold) {
             const hint = document.getElementById("threshold-hint-text");
             if (hint) hint.textContent = `${state.goalThreshold} task${state.goalThreshold > 1 ? 's' : ''}`;
             if (window.loadMatrix) window.loadMatrix();
-            if (scope === "monthly" && state.activeView === "today") loadTodayChecklist();
+            if (scope === "monthly" && state.activeView === "today" && window.loadMonthlyChecklist) loadMonthlyChecklist();
         } else {
             showToast(json.error || "Failed to update threshold", "error");
         }
@@ -623,7 +624,7 @@ function switchView(viewName) {
     } else if (viewName === "heatmap") {
         if (window.loadHeatmap) window.loadHeatmap();
     } else if (viewName === "today") {
-        loadTodayChecklist();
+        if (window.loadMonthlyChecklist) loadMonthlyChecklist();
     } else if (viewName === "yearly") {
         loadYearlyOverview();
     }
@@ -665,6 +666,7 @@ function onGridModeChange(mode) {
     if (monthNative && monthNative.dataset.customized !== "1") {
         monthNative.classList.toggle("hidden", state.gridMode === "yearly");
     }
+    updateMatrixNavButtons();
     loadTasks();
     if (window.loadMatrix) window.loadMatrix();
 }
@@ -711,7 +713,59 @@ function onDateSelectChange() {
     const yearSelect = document.getElementById("matrix-year-select");
     state.currentMonth = parseInt(monthSelect.value);
     state.currentYear = parseInt(yearSelect.value);
+    updateMatrixNavButtons();
     if (window.loadMatrix) window.loadMatrix();
+}
+
+function navigateToDailyGrid(year, month) {
+    state.gridMode = "monthly";
+    try {
+        localStorage.setItem("goalplanner_grid_mode", "monthly");
+    } catch (e) {}
+    syncGridModeToggleUI();
+    renderCategoryFilterMenu();
+    const monthWrapper = document.querySelector('.custom-select-wrapper[data-for="matrix-month-select"]');
+    if (monthWrapper) monthWrapper.classList.remove("hidden");
+    document.documentElement.classList.remove("yearly-mode-init");
+    const monthNative = document.getElementById("matrix-month-select");
+    if (monthNative && monthNative.dataset.customized !== "1") {
+        monthNative.classList.remove("hidden");
+    }
+    const minY = state.startYear || state.createdYear || new Date().getFullYear();
+    const maxY = state.maxYear || (new Date().getFullYear() + 1);
+    state.currentYear = Math.min(maxY, Math.max(minY, Number(year) || state.currentYear));
+    state.currentMonth = Math.min(12, Math.max(1, Number(month) || state.currentMonth));
+    updateDateSelects();
+    switchView("matrix");
+}
+window.navigateToDailyGrid = navigateToDailyGrid;
+
+function updateMatrixNavButtons() {
+    const prevBtn = document.getElementById("matrix-prev-btn");
+    const nextBtn = document.getElementById("matrix-next-btn");
+    const todayBtn = document.getElementById("matrix-today-btn");
+    const now = new Date();
+    const minY = state.startYear || state.createdYear || now.getFullYear();
+    const maxY = state.maxYear || (now.getFullYear() + 1);
+    const isYearly = state.gridMode === "yearly";
+
+    if (prevBtn) {
+        prevBtn.disabled = isYearly
+            ? (state.currentYear <= minY)
+            : (state.currentYear <= minY && state.currentMonth <= 1);
+    }
+    if (nextBtn) {
+        nextBtn.disabled = isYearly
+            ? (state.currentYear >= maxY)
+            : (state.currentYear >= maxY && state.currentMonth >= 12);
+    }
+    if (todayBtn) {
+        const nowYear = now.getFullYear();
+        const nowMonth = now.getMonth() + 1;
+        todayBtn.disabled = isYearly
+            ? (state.currentYear === nowYear)
+            : (state.currentYear === nowYear && state.currentMonth === nowMonth);
+    }
 }
 
 function updateDateSelects() {
@@ -725,6 +779,7 @@ function updateDateSelects() {
         yearSelect.value = state.currentYear;
         syncCustomSelectUI("matrix-year-select");
     }
+    updateMatrixNavButtons();
 }
 
 // ----------------- Tasks Management ----------------- //
@@ -1111,7 +1166,7 @@ function syncAllYearDropdowns(bounds) {
     if (state.currentYear < minYear) state.currentYear = minYear;
     if (state.currentYear > maxYear) state.currentYear = maxYear;
 
-    ["matrix-year-select", "yearly-view-year-select"].forEach(id => {
+    ["matrix-year-select", "yearly-view-year-select", "checklist-year-select", "checklist-add-year", "checklist-move-year"].forEach(id => {
         const sel = document.getElementById(id);
         populateYearSelectOptions(sel, minYear, maxYear, state.currentYear);
         if (typeof rebuildCustomSelectMenu === "function") {
@@ -1136,6 +1191,13 @@ function syncAllYearDropdowns(bounds) {
         if (typeof rebuildCustomSelectMenu === "function") {
             rebuildCustomSelectMenu("heatmap-year-select");
         }
+        if (typeof updateHeatmapNavButtons === "function") {
+            updateHeatmapNavButtons();
+        }
+        if (typeof updateChecklistNavButtons === "function") {
+            updateChecklistNavButtons();
+        }
+        updateMatrixNavButtons();
     }
 
     ["task-start", "task-end", "archive-start", "archive-end", "edit-archive-start", "edit-archive-end"].forEach(prefix => {
@@ -1497,7 +1559,7 @@ async function handleTaskSubmit(event) {
             closeTaskModal(true);
             await loadTasks();
             if (window.loadMatrix) window.loadMatrix();
-            if (state.activeView === "today") loadTodayChecklist();
+            if (state.activeView === "today" && window.loadMonthlyChecklist) loadMonthlyChecklist();
         } else {
             showToast(data.error || "Failed to save task", "error");
         }
@@ -1534,7 +1596,7 @@ function handleTaskDelete() {
                     closeTaskModal(true);
                     await loadTasks();
                     if (window.loadMatrix) window.loadMatrix();
-                    if (state.activeView === "today") loadTodayChecklist();
+                    if (state.activeView === "today" && window.loadMonthlyChecklist) loadMonthlyChecklist();
                 } else {
                     showToast(data.error || "Could not delete task", "error");
                 }
@@ -1545,233 +1607,31 @@ function handleTaskDelete() {
     );
 }
 
-// ----------------- Today's Checklist View ----------------- //
+// ----------------- Shared Date Formatters ----------------- //
 
-function changeTodayDate(deltaDays) {
-    const d = new Date(state.selectedDateStr);
-    d.setDate(d.getDate() + deltaDays);
-    state.selectedDateStr = d.toISOString().split("T")[0];
-    loadTodayChecklist();
+function parseLocalDateInput(dateInput) {
+    if (dateInput instanceof Date) return dateInput;
+    if (typeof dateInput === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dateInput)) {
+        const [y, m, d] = dateInput.split("-").map(Number);
+        return new Date(y, m - 1, d);
+    }
+    return new Date(dateInput);
 }
 
+function formatDateShort(dateInput) {
+    const dt = parseLocalDateInput(dateInput);
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return `${dt.getDate()} ${months[dt.getMonth()]}, ${dt.getFullYear()}`;
+}
+window.formatDateShort = formatDateShort;
+
 function formatDateWithDay(dateInput) {
-    let dt;
-    if (dateInput instanceof Date) {
-        dt = dateInput;
-    } else if (typeof dateInput === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dateInput)) {
-        const [y, m, d] = dateInput.split("-").map(Number);
-        dt = new Date(y, m - 1, d);
-    } else {
-        dt = new Date(dateInput);
-    }
+    const dt = parseLocalDateInput(dateInput);
     const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     return `${dt.getDate()} ${months[dt.getMonth()]}, ${dt.getFullYear()} | ${days[dt.getDay()]}`;
 }
 window.formatDateWithDay = formatDateWithDay;
-
-async function loadTodayChecklist() {
-    const container = document.getElementById("today-checklist-container");
-    const d = new Date(state.selectedDateStr);
-    const isToday = state.selectedDateStr === state.todayDateStr;
-
-    document.getElementById("today-header-date").textContent = isToday ? "Today" : d.toLocaleDateString(undefined, { weekday: "long" });
-    document.getElementById("today-sub-date").textContent = formatDateWithDay(state.selectedDateStr);
-
-    container.innerHTML = '<div class="text-center py-6 text-slate-500">Loading tasks...</div>';
-
-    try {
-        const year = d.getFullYear();
-        const month = d.getMonth() + 1;
-        const res = await fetch(`/api/matrix?year=${year}&month=${month}`);
-        const json = await res.json();
-
-        if (!json.success) return;
-
-        const matrixData = json.data;
-        const dayIdx = d.getDate() - 1;
-        const threshold = matrixData.goal_threshold || 3;
-
-        let regularCompleted = 0;
-        let regularTotal = 0;
-        let goalIsCompleted = false;
-        let fullDayIsCompleted = false;
-
-        matrixData.matrix.forEach(row => {
-            const tTitle = row.task.title.trim().toLowerCase();
-            const isDone = Boolean(row.cells[dayIdx]);
-            if (tTitle === "goal") {
-                goalIsCompleted = isDone;
-            } else if (tTitle === "full day") {
-                fullDayIsCompleted = isDone;
-            } else if (!row.task.parent_id) {
-                regularTotal++;
-                if (isDone) regularCompleted++;
-            }
-        });
-
-        const pct = regularTotal > 0 ? Math.round((regularCompleted / regularTotal) * 100) : 0;
-        updateProgressRing(regularCompleted, regularTotal, pct);
-
-        container.innerHTML = "";
-
-        // Render Goal Card at top (Non-clickable, automatic)
-        const goalCard = document.createElement("div");
-        goalCard.className = `p-4 rounded-2xl border transition-all ${
-            goalIsCompleted 
-            ? "bg-amber-500/10 border-amber-500/40 shadow-lg shadow-amber-500/10" 
-            : "bg-slate-900/60 border-slate-800"
-        }`;
-        
-        const goalStatusSubtext = goalIsCompleted 
-            ? (fullDayIsCompleted ? '🎉 Goal achieved via Full Day focus!' : '🎉 Target reached! Main goal achieved.')
-            : (fullDayIsCompleted 
-                ? 'Check 1 task to complete your Full Day goal.' 
-                : `Complete any ${threshold} tasks (or check Full Day with 1 task) to achieve.`);
-
-        goalCard.innerHTML = `
-            <div class="flex items-center justify-between">
-                <div class="flex items-center gap-3">
-                    <div class="w-9 h-9 rounded-xl ${goalIsCompleted ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-amber-400'} flex items-center justify-center font-bold">
-                        <i data-lucide="target" class="w-5 h-5"></i>
-                    </div>
-                    <div>
-                        <div class="font-bold text-sm text-white flex items-center gap-1.5">
-                            Daily Goal
-                            <span class="text-[10px] px-1.5 py-0.5 rounded-full ${goalIsCompleted ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-slate-800 text-slate-400'}">
-                                ${goalIsCompleted ? 'ACHIEVED' : `${regularCompleted}/${threshold} tasks`}
-                            </span>
-                        </div>
-                        <div class="text-[11px] text-slate-400">
-                            ${goalStatusSubtext}
-                        </div>
-                    </div>
-                </div>
-                <input type="checkbox" ${goalIsCompleted ? 'checked' : ''} disabled class="matrix-checkbox pointer-events-none opacity-90" style="${goalIsCompleted ? 'background-color: #eab308; border-color: #eab308;' : ''}">
-            </div>
-        `;
-        container.appendChild(goalCard);
-
-        const collapsedSet = (() => {
-            try {
-                return new Set(JSON.parse(localStorage.getItem("goalplanner_collapsed_subtasks") || "[]"));
-            } catch (e) {
-                return new Set();
-            }
-        })();
-
-        matrixData.matrix.forEach(row => {
-            const task = row.task;
-            if (row.is_goal || task.title.trim().toLowerCase() === "goal") return;
-
-            const isSubtask = Boolean(task.parent_id);
-            const isCompleted = row.cells[dayIdx] || false;
-            const isParentCollapsed = isSubtask && task.parent_id && collapsedSet.has(task.parent_id);
-
-            const subtasks = !isSubtask ? matrixData.matrix.filter(r => r.task.parent_id === task.id) : [];
-            const hasSubtasks = subtasks.length > 0;
-            const isCollapsed = hasSubtasks && collapsedSet.has(task.id);
-
-            const card = document.createElement("div");
-            const taskColor = task.color || (isSubtask ? '#60a5fa' : '#3b82f6');
-            card.className = `flex items-center justify-between p-3.5 rounded-xl border transition-all cursor-pointer select-none ${
-                isParentCollapsed ? "hidden " : ""
-            }${
-                isSubtask ? "ml-6 pl-4 " : ""
-            }${
-                isCompleted 
-                ? "bg-slate-900/90 border-emerald-500/30 text-white shadow-sm" 
-                : "bg-slate-900/40 border-slate-800 text-slate-300 hover:border-slate-700"
-            }`;
-            card.style.borderLeft = `3.5px solid ${taskColor}`;
-
-            card.innerHTML = `
-                <div class="flex items-center gap-2">
-                    ${isSubtask ? '<i data-lucide="corner-down-right" class="w-3.5 h-3.5 text-blue-400 flex-shrink-0"></i>' : ''}
-                    <div>
-                        <div class="font-semibold text-sm flex items-center gap-1.5 ${isCompleted ? 'line-through text-slate-400' : 'text-white'}">
-                            <span>${task.title}</span>
-                            ${hasSubtasks ? `
-                            <button type="button" onclick="event.stopPropagation(); window.toggleParentSubtasks(${task.id}, event);" class="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white transition-colors flex items-center justify-center flex-shrink-0" title="${isCollapsed ? `Expand ${subtasks.length} subtasks` : `Collapse ${subtasks.length} subtasks`}">
-                                <i data-lucide="${isCollapsed ? 'chevron-right' : 'chevron-down'}" class="w-3.5 h-3.5"></i>
-                            </button>
-                            ` : ''}
-                            ${hasSubtasks && isCollapsed ? `
-                            <span onclick="event.stopPropagation(); window.toggleParentSubtasks(${task.id}, event);" class="cursor-pointer text-[10px] px-1.5 py-0.2 rounded-full bg-blue-500/10 text-blue-400 font-medium select-none">
-                                ${subtasks.length} sub
-                            </span>
-                            ` : ''}
-                        </div>
-                        ${!isSubtask ? `<div class="text-[11px] text-slate-400">${task.category || 'General'}</div>` : ''}
-                    </div>
-                </div>
-                <input type="checkbox" ${isCompleted ? 'checked' : ''} class="matrix-checkbox pointer-events-none" style="${isCompleted ? `background-color: ${task.color || '#3b82f6'}; border-color: ${task.color || '#3b82f6'};` : ''}">
-            `;
-
-            card.onclick = () => toggleTodayItem(task.id, isCompleted);
-            container.appendChild(card);
-        });
-
-        lucide.createIcons();
-
-    } catch (err) {
-        console.error(err);
-        container.innerHTML = '<div class="text-center py-6 text-red-400">Failed to load day tasks</div>';
-    }
-}
-
-async function toggleTodayItem(taskId, currentState) {
-    try {
-        const res = await fetch("/api/toggle", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                task_id: taskId,
-                date: state.selectedDateStr,
-                state: !currentState
-            })
-        });
-        const data = await res.json();
-        if (data.success) {
-            loadTodayChecklist();
-            if (window.loadHeatmap) window.loadHeatmap(false);
-        } else {
-            showToast(data.error || "Failed to update task status", "error");
-        }
-    } catch (err) {
-        showToast("Error updating task status", "error");
-    }
-}
-
-function updateProgressRing(completed, total, percentage) {
-    document.getElementById("today-progress-stats").textContent = `${completed} / ${total} Tasks`;
-    document.getElementById("today-percentage-text").textContent = `${Math.round(percentage)}%`;
-
-    const ring = document.getElementById("today-progress-ring");
-    const circumference = 163.36;
-    const offset = circumference - (percentage / 100) * circumference;
-    ring.style.strokeDashoffset = offset;
-}
-
-async function saveCurrentDayNote() {
-    const note = document.getElementById("today-note-input").value.trim();
-    try {
-        const res = await fetch("/api/daily-note", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                date: state.selectedDateStr,
-                note: note
-            })
-        });
-        const data = await res.json();
-        if (data.success) {
-            showToast("Daily note saved!", "success");
-        }
-    } catch (err) {
-        showToast("Failed to save note", "error");
-    }
-}
 
 // ----------------- Yearly Stats Overview ----------------- //
 
@@ -1933,6 +1793,12 @@ const CUSTOM_SELECT_IDS = [
     "heatmap-task-filter",
     "heatmap-year-select",
     "yearly-view-year-select",
+    "checklist-month-select",
+    "checklist-year-select",
+    "checklist-add-month",
+    "checklist-add-year",
+    "checklist-move-month",
+    "checklist-move-year",
     "settings-start-year-select",
     ...RANGE_SELECT_IDS
 ];
@@ -1973,7 +1839,7 @@ function initCustomSelects() {
         select.classList.add("hidden");
 
         const isCompact = selectId === "goal-threshold-select";
-        const isRangeSelect = RANGE_SELECT_IDS.includes(selectId) || selectId === "settings-start-year-select";
+        const isRangeSelect = RANGE_SELECT_IDS.includes(selectId) || selectId === "settings-start-year-select" || ["checklist-add-month", "checklist-add-year", "checklist-move-month", "checklist-move-year"].includes(selectId);
         const isFixedMenu = isCompact || isRangeSelect;
         const oldMenu = document.getElementById(`${selectId}-menu`);
         if (oldMenu) oldMenu.remove();
@@ -1993,10 +1859,12 @@ function initCustomSelects() {
             trigger.className = "custom-select-trigger gp-compact-trigger bg-amber-500/10 text-amber-300 text-[11px] font-bold rounded-md px-1.5 py-0.5 border border-amber-500/30 flex items-center gap-1 hover:bg-amber-500/20 transition-colors cursor-pointer";
         } else if (isRangeSelect) {
             trigger.className = "custom-select-trigger custom-range-trigger w-full h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-white text-xs leading-normal font-medium flex items-center justify-between gap-1.5 transition-colors cursor-pointer";
-        } else if (selectId === "matrix-month-select") {
-            trigger.className = "custom-select-trigger w-[68px] sm:w-[128px] h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
+        } else if (selectId === "matrix-month-select" || selectId === "checklist-month-select") {
+            trigger.className = "custom-select-trigger w-[68px] md:w-[128px] h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
         } else if (selectId === "heatmap-task-filter") {
             trigger.className = "custom-select-trigger w-[140px] sm:w-[205px] h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
+        } else if (selectId === "heatmap-year-select") {
+            trigger.className = "custom-select-trigger w-[82px] sm:w-[104px] h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
         } else {
             trigger.className = "custom-select-trigger w-auto h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
         }
@@ -2229,7 +2097,7 @@ function syncCustomSelectUI(selectId) {
     if (labelSpan && selectedOpt) {
         const fullText = selectedOpt.textContent;
         if (selectId === "matrix-month-select") {
-            labelSpan.innerHTML = `<span class="sm:hidden">${escapeHtmlSafe(fullText.slice(0, 3))}</span><span class="hidden sm:inline">${escapeHtmlSafe(fullText)}</span>`;
+            labelSpan.innerHTML = `<span class="md:hidden">${escapeHtmlSafe(fullText.slice(0, 3))}</span><span class="hidden md:inline">${escapeHtmlSafe(fullText)}</span>`;
         } else {
             labelSpan.textContent = fullText;
         }

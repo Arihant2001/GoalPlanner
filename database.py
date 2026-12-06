@@ -203,6 +203,29 @@ def init_db():
         cursor.execute("INSERT OR IGNORE INTO daily_summaries_v2 (user_id, date, daily_goal_achieved, focus_note, updated_at) SELECT user_id, date, daily_goal_achieved, focus_note, updated_at FROM daily_summaries")
         cursor.execute("DROP TABLE daily_summaries")
         cursor.execute("ALTER TABLE daily_summaries_v2 RENAME TO daily_summaries")
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS checklist_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        year INTEGER NOT NULL,
+        month INTEGER NOT NULL,
+        parent_id INTEGER DEFAULT NULL,
+        title TEXT NOT NULL,
+        is_completed INTEGER NOT NULL DEFAULT 0,
+        completed_date TEXT DEFAULT NULL,
+        deadline TEXT DEFAULT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+        FOREIGN KEY (parent_id) REFERENCES checklist_items (id) ON DELETE CASCADE
+    )
+    """)
+
+    cursor.execute("PRAGMA table_info(checklist_items)")
+    checklist_cols = [col["name"] for col in cursor.fetchall()]
+    if "deadline" not in checklist_cols:
+        cursor.execute("ALTER TABLE checklist_items ADD COLUMN deadline TEXT DEFAULT NULL")
         
     # Create indexes for fast sub-millisecond lookups
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_tasks_parent_id ON tasks(parent_id)")
@@ -2034,14 +2057,21 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
 
     all_time_active_days = 0
     all_time_completed_actions = 0
-    for rows_for_day in all_time_day_rows.values():
+    all_time_max_day_count = 0
+    all_time_max_day_date = None
+    for d_str, rows_for_day in all_time_day_rows.items():
         subtask_parents = {pid for _, pid in rows_for_day if pid}
         cnt = sum(1 for tid, pid in rows_for_day if pid or tid not in subtask_parents)
         if cnt > 0:
             all_time_active_days += 1
             all_time_completed_actions += cnt
+            if cnt > all_time_max_day_count or (cnt == all_time_max_day_count and (all_time_max_day_date is None or d_str > all_time_max_day_date)):
+                all_time_max_day_count = cnt
+                all_time_max_day_date = d_str
 
     all_time_longest_streak = 0
+    all_time_longest_streak_start = None
+    all_time_longest_streak_end = None
     all_goal_dates = set()
     if goal_id:
         cursor.execute("""
@@ -2051,6 +2081,7 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
         """, (user_id, today_str, goal_id))
         prev_dt = None
         run_len = 0
+        run_start = None
         for r in cursor.fetchall():
             all_goal_dates.add(r["date"])
             try:
@@ -2061,8 +2092,11 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
                 run_len += 1
             else:
                 run_len = 1
-            if run_len > all_time_longest_streak:
+                run_start = r["date"]
+            if run_len >= all_time_longest_streak:
                 all_time_longest_streak = run_len
+                all_time_longest_streak_start = run_start
+                all_time_longest_streak_end = r["date"]
             prev_dt = cur_dt
 
     conn.close()
@@ -2072,6 +2106,8 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
     heatmap_days = []
     total_active_days = 0
     total_completed_actions = 0
+    max_day_count = 0
+    max_day_date = None
     
     all_dates = []
     while cur <= end:
@@ -2082,19 +2118,26 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
         
         if cnt > 0:
             total_active_days += 1
+            if cnt >= max_day_count:
+                max_day_count = cnt
+                max_day_date = d_str
             
         pct = round((cnt / total_tasks_target) * 100, 1) if total_tasks_target > 0 else 0
         
         if cnt == 0:
             level = 0
-        elif task_id:
+        elif task_id and total_tasks_target == 1:
             level = 4 if cnt >= 1 else 0
+        elif total_tasks_target == 2:
+            level = 2 if cnt == 1 else 4
+        elif total_tasks_target == 3:
+            level = 1 if cnt == 1 else (3 if cnt == 2 else 4)
         else:
-            if pct <= 25:
+            if cnt == 1:
                 level = 1
-            elif pct <= 50:
+            elif cnt == 2:
                 level = 2
-            elif pct <= 75:
+            elif cnt == 3:
                 level = 3
             else:
                 level = 4
@@ -2118,17 +2161,25 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
         
     # Streak Calculation based on GOAL continuity
     longest_streak = 0
+    longest_streak_start = None
+    longest_streak_end = None
     cur_streak_run = 0
+    cur_run_start = None
     
     for day_obj, d_str in all_dates:
         if day_obj > today:
             break
         if d_str in goal_dates:
+            if cur_streak_run == 0:
+                cur_run_start = d_str
             cur_streak_run += 1
-            if cur_streak_run > longest_streak:
+            if cur_streak_run >= longest_streak:
                 longest_streak = cur_streak_run
+                longest_streak_start = cur_run_start
+                longest_streak_end = d_str
         else:
             cur_streak_run = 0
+            cur_run_start = None
             
     current_streak = 0
     streak_start = None
@@ -2158,9 +2209,17 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
         "current_streak_start": streak_start,
         "current_streak_end": streak_end,
         "longest_streak": longest_streak,
+        "longest_streak_start": longest_streak_start,
+        "longest_streak_end": longest_streak_end,
         "all_time_longest_streak": all_time_longest_streak,
+        "all_time_longest_streak_start": all_time_longest_streak_start,
+        "all_time_longest_streak_end": all_time_longest_streak_end,
         "all_time_active_days": all_time_active_days,
         "all_time_completed_actions": all_time_completed_actions,
+        "max_day_count": max_day_count,
+        "max_day_date": max_day_date,
+        "all_time_max_day_count": all_time_max_day_count,
+        "all_time_max_day_date": all_time_max_day_date,
         "today_goal_met": (today_str in all_goal_dates)
     }
 
@@ -2366,4 +2425,371 @@ def import_backup(user_id: int, data_dict: dict):
     conn.close()
     
     recalculate_all_goals(user_id)
+    return True
+
+
+# ----------------- Monthly Checklist (Custom Loop-Style Lists) ----------------- #
+
+def get_checklist_items(user_id: int, year: int, month: int = None):
+    conn = get_connection()
+    cursor = conn.cursor()
+    if month is not None:
+        cursor.execute("""
+        SELECT id, user_id, year, month, parent_id, title, is_completed, completed_date, deadline, sort_order, created_at
+        FROM checklist_items
+        WHERE user_id = ? AND year = ? AND month = ?
+        ORDER BY sort_order ASC, id ASC
+        """, (user_id, year, month))
+    else:
+        cursor.execute("""
+        SELECT id, user_id, year, month, parent_id, title, is_completed, completed_date, deadline, sort_order, created_at
+        FROM checklist_items
+        WHERE user_id = ? AND year = ?
+        ORDER BY month DESC, sort_order ASC, id ASC
+        """, (user_id, year))
+    rows = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+    return rows
+
+
+def create_checklist_item(user_id: int, year: int, month: int, title: str, parent_id: int = None, after_id: int = None, deadline: str = None):
+    clean_title = (title or "").strip()
+    if not clean_title:
+        return None, "Task title cannot be empty"
+    if len(clean_title) > 200:
+        return None, "Task title must be 200 characters or fewer"
+
+    clean_deadline = None
+    if deadline is not None and str(deadline).strip() != "":
+        d_str = str(deadline).strip()
+        try:
+            date.fromisoformat(d_str)
+            clean_deadline = d_str
+        except ValueError:
+            return None, "Invalid deadline format (expected YYYY-MM-DD)"
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    if parent_id is not None:
+        cursor.execute("SELECT id, year, month, parent_id FROM checklist_items WHERE id = ? AND user_id = ?", (parent_id, user_id))
+        parent = cursor.fetchone()
+        if not parent:
+            conn.close()
+            return None, "Parent task not found"
+        if parent["parent_id"] is not None:
+            conn.close()
+            return None, "Only 1 level of subtasks is supported"
+        year = parent["year"]
+        month = parent["month"]
+
+    next_order = None
+    if after_id is not None:
+        cursor.execute("SELECT sort_order, year, month FROM checklist_items WHERE id = ? AND user_id = ?", (after_id, user_id))
+        after_row = cursor.fetchone()
+        if after_row and after_row["year"] == year and after_row["month"] == month:
+            next_order = after_row["sort_order"] + 1
+            cursor.execute("""
+            UPDATE checklist_items
+            SET sort_order = sort_order + 1
+            WHERE user_id = ? AND year = ? AND month = ? AND sort_order >= ?
+            """, (user_id, year, month, next_order))
+
+    if next_order is None:
+        cursor.execute("""
+        SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order
+        FROM checklist_items
+        WHERE user_id = ? AND year = ? AND month = ?
+        """, (user_id, year, month))
+        next_order = cursor.fetchone()["next_order"]
+
+    cursor.execute("""
+    INSERT INTO checklist_items (user_id, year, month, parent_id, title, is_completed, completed_date, deadline, sort_order)
+    VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?)
+    """, (user_id, year, month, parent_id, clean_title, clean_deadline, next_order))
+    new_id = cursor.lastrowid
+    conn.commit()
+    cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (new_id, user_id))
+    item = dict(cursor.fetchone())
+    conn.close()
+    return item, None
+
+
+def update_checklist_item(user_id: int, item_id: int, fields: dict):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (item_id, user_id))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        return None, "Checklist item not found"
+
+    updates = []
+    params = []
+
+    if "title" in fields:
+        clean_title = (fields["title"] or "").strip()
+        if not clean_title:
+            conn.close()
+            return None, "Task title cannot be empty"
+        if len(clean_title) > 200:
+            conn.close()
+            return None, "Task title must be 200 characters or fewer"
+        updates.append("title = ?")
+        params.append(clean_title)
+
+    if "is_completed" in fields:
+        is_comp = 1 if fields["is_completed"] else 0
+        updates.append("is_completed = ?")
+        params.append(is_comp)
+
+    if "completed_date" in fields:
+        cdate = fields["completed_date"]
+        if cdate is None or str(cdate).strip() == "":
+            updates.append("completed_date = NULL")
+        else:
+            cdate_str = str(cdate).strip()
+            try:
+                date.fromisoformat(cdate_str)
+            except ValueError:
+                conn.close()
+                return None, "Invalid completion date format (expected YYYY-MM-DD)"
+            updates.append("completed_date = ?")
+            params.append(cdate_str)
+
+    if "deadline" in fields:
+        dline = fields["deadline"]
+        if dline is None or str(dline).strip() == "":
+            updates.append("deadline = NULL")
+        else:
+            dline_str = str(dline).strip()
+            try:
+                date.fromisoformat(dline_str)
+            except ValueError:
+                conn.close()
+                return None, "Invalid deadline format (expected YYYY-MM-DD)"
+            updates.append("deadline = ?")
+            params.append(dline_str)
+
+    if "parent_id" in fields:
+        new_pid = fields["parent_id"]
+        if new_pid is None or new_pid == "":
+            updates.append("parent_id = NULL")
+        else:
+            try:
+                new_pid_int = int(new_pid)
+            except (TypeError, ValueError):
+                conn.close()
+                return None, "Invalid parent_id"
+            if new_pid_int == item_id:
+                conn.close()
+                return None, "Task cannot be its own parent"
+            cursor.execute("SELECT id, year, month, parent_id FROM checklist_items WHERE id = ? AND user_id = ?", (new_pid_int, user_id))
+            parent = cursor.fetchone()
+            if not parent:
+                conn.close()
+                return None, "Parent task not found"
+            if parent["parent_id"] is not None:
+                conn.close()
+                return None, "Only 1 level of subtasks is supported"
+            if parent["year"] != row["year"] or parent["month"] != row["month"]:
+                conn.close()
+                return None, "Parent task must be in the same month"
+            cursor.execute("SELECT COUNT(*) AS cnt FROM checklist_items WHERE parent_id = ? AND user_id = ?", (item_id, user_id))
+            if cursor.fetchone()["cnt"] > 0:
+                conn.close()
+                return None, "Cannot nest a task that already has subtasks"
+            updates.append("parent_id = ?")
+            params.append(new_pid_int)
+
+    if updates:
+        params.extend([item_id, user_id])
+        cursor.execute(f"UPDATE checklist_items SET {', '.join(updates)} WHERE id = ? AND user_id = ?", params)
+        conn.commit()
+
+    cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (item_id, user_id))
+    updated = dict(cursor.fetchone())
+    conn.close()
+    return updated, None
+
+
+def _get_next_checklist_sort_order(cursor, user_id: int, year: int, month: int):
+    cursor.execute("""
+    SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order
+    FROM checklist_items
+    WHERE user_id = ? AND year = ? AND month = ?
+    """, (user_id, year, month))
+    return cursor.fetchone()["next_order"]
+
+
+def _get_or_create_target_checklist_parent(cursor, user_id: int, target_year: int, target_month: int, title: str, deadline: str = None):
+    cursor.execute("""
+    SELECT * FROM checklist_items
+    WHERE user_id = ? AND year = ? AND month = ? AND parent_id IS NULL
+      AND LOWER(TRIM(title)) = LOWER(TRIM(?))
+    ORDER BY id ASC LIMIT 1
+    """, (user_id, target_year, target_month, title))
+    existing = cursor.fetchone()
+    if existing:
+        return dict(existing)
+
+    next_order = _get_next_checklist_sort_order(cursor, user_id, target_year, target_month)
+    cursor.execute("""
+    INSERT INTO checklist_items (user_id, year, month, parent_id, title, is_completed, completed_date, deadline, sort_order)
+    VALUES (?, ?, ?, NULL, ?, 0, NULL, ?, ?)
+    """, (user_id, target_year, target_month, title.strip(), deadline, next_order))
+    new_id = cursor.lastrowid
+    cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (new_id, user_id))
+    return dict(cursor.fetchone())
+
+
+def move_checklist_item(user_id: int, item_id: int, target_year: int, target_month: int):
+    if target_month < 1 or target_month > 12:
+        return None, "Invalid target month"
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (item_id, user_id))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        return None, "Checklist item not found"
+
+    if row["year"] == target_year and row["month"] == target_month:
+        conn.close()
+        return dict(row), None
+
+    # Case 1: Moving a subtask -> ensure parent exists in target month (no duplicate parent) and move only this subtask
+    if row["parent_id"] is not None:
+        cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (row["parent_id"], user_id))
+        parent_row = cursor.fetchone()
+        if not parent_row:
+            conn.close()
+            return None, "Parent task not found"
+
+        target_parent = _get_or_create_target_checklist_parent(
+            cursor, user_id, target_year, target_month, parent_row["title"], parent_row["deadline"]
+        )
+        next_order = _get_next_checklist_sort_order(cursor, user_id, target_year, target_month)
+        cursor.execute("""
+        UPDATE checklist_items
+        SET year = ?, month = ?, parent_id = ?, sort_order = ?
+        WHERE id = ? AND user_id = ?
+        """, (target_year, target_month, target_parent["id"], next_order, item_id, user_id))
+        conn.commit()
+        cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (item_id, user_id))
+        moved = dict(cursor.fetchone())
+        conn.close()
+        return moved, None
+
+    # Case 2: Moving a parent task -> completed subtasks stay with old parent; uncompleted subtasks move
+    cursor.execute("SELECT id, is_completed FROM checklist_items WHERE parent_id = ? AND user_id = ? ORDER BY sort_order ASC, id ASC", (item_id, user_id))
+    children = cursor.fetchall()
+    completed_child_ids = [c["id"] for c in children if c["is_completed"]]
+    uncompleted_child_ids = [c["id"] for c in children if not c["is_completed"]]
+
+    if completed_child_ids:
+        # Keep old parent + completed subtasks in old month; move/merge uncompleted subtasks under target parent
+        target_parent = _get_or_create_target_checklist_parent(
+            cursor, user_id, target_year, target_month, row["title"], row["deadline"]
+        )
+        for cid in uncompleted_child_ids:
+            next_order = _get_next_checklist_sort_order(cursor, user_id, target_year, target_month)
+            cursor.execute("""
+            UPDATE checklist_items
+            SET year = ?, month = ?, parent_id = ?, sort_order = ?
+            WHERE id = ? AND user_id = ?
+            """, (target_year, target_month, target_parent["id"], next_order, cid, user_id))
+        conn.commit()
+        conn.close()
+        return target_parent, None
+
+    # No completed subtasks: check if target month already has a parent with the same title
+    cursor.execute("""
+    SELECT * FROM checklist_items
+    WHERE user_id = ? AND year = ? AND month = ? AND parent_id IS NULL
+      AND LOWER(TRIM(title)) = LOWER(TRIM(?))
+    ORDER BY id ASC LIMIT 1
+    """, (user_id, target_year, target_month, row["title"]))
+    existing_target_parent = cursor.fetchone()
+
+    if existing_target_parent:
+        target_pid = existing_target_parent["id"]
+        for cid in uncompleted_child_ids:
+            next_order = _get_next_checklist_sort_order(cursor, user_id, target_year, target_month)
+            cursor.execute("""
+            UPDATE checklist_items
+            SET year = ?, month = ?, parent_id = ?, sort_order = ?
+            WHERE id = ? AND user_id = ?
+            """, (target_year, target_month, target_pid, next_order, cid, user_id))
+        cursor.execute("DELETE FROM checklist_items WHERE id = ? AND user_id = ?", (item_id, user_id))
+        conn.commit()
+        cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (target_pid, user_id))
+        moved = dict(cursor.fetchone())
+        conn.close()
+        return moved, None
+
+    cursor.execute("""
+    UPDATE checklist_items
+    SET year = ?, month = ?
+    WHERE (id = ? OR parent_id = ?) AND user_id = ?
+    """, (target_year, target_month, item_id, item_id, user_id))
+    conn.commit()
+    cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (item_id, user_id))
+    moved = dict(cursor.fetchone())
+    conn.close()
+    return moved, None
+
+
+def move_all_uncompleted_checklist_items(user_id: int, source_year: int, source_month: int, target_year: int, target_month: int):
+    if source_month < 1 or source_month > 12 or target_month < 1 or target_month > 12:
+        return 0, "Invalid month"
+    if source_year == target_year and source_month == target_month:
+        return 0, "Source and target month must differ"
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    SELECT id, is_completed FROM checklist_items
+    WHERE user_id = ? AND year = ? AND month = ? AND parent_id IS NULL
+    ORDER BY sort_order ASC, id ASC
+    """, (user_id, source_year, source_month))
+    parents = cursor.fetchall()
+    conn.close()
+
+    moved_count = 0
+    for p in parents:
+        if not p["is_completed"]:
+            _, err = move_checklist_item(user_id, p["id"], target_year, target_month)
+            if not err:
+                moved_count += 1
+        else:
+            # Even if parent is completed, move any uncompleted subtasks under it
+            c2 = get_connection()
+            cur2 = c2.cursor()
+            cur2.execute("""
+            SELECT id FROM checklist_items
+            WHERE user_id = ? AND parent_id = ? AND is_completed = 0
+            ORDER BY sort_order ASC, id ASC
+            """, (user_id, p["id"]))
+            uncomp_subs = [r["id"] for r in cur2.fetchall()]
+            c2.close()
+            for sid in uncomp_subs:
+                _, err = move_checklist_item(user_id, sid, target_year, target_month)
+                if not err:
+                    moved_count += 1
+
+    return moved_count, None
+
+
+def delete_checklist_item(user_id: int, item_id: int):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id FROM checklist_items WHERE id = ? AND user_id = ?", (item_id, user_id))
+    if not cursor.fetchone():
+        conn.close()
+        return False
+    cursor.execute("DELETE FROM checklist_items WHERE (id = ? OR parent_id = ?) AND user_id = ?", (item_id, item_id, user_id))
+    conn.commit()
+    conn.close()
     return True

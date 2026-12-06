@@ -35,6 +35,7 @@
 
 .gp-middle-bar {
     display: flex;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
@@ -70,13 +71,13 @@
 }
 
 html:not(.dark) .gp-controls-wrap {
-    background-color: rgba(248, 250, 252, 0.95) !important;
+    background-color: rgba(238, 242, 246, 0.95) !important;
 }
 
 html:not(.dark) .gp-middle-bar {
     background-color: #ffffff !important;
-    border-color: #e2e8f0 !important;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03) !important;
+    border-color: #d8e0ea !important;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04) !important;
 }
 
 html:not(.dark) .gp-middle-bar h2 {

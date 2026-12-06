@@ -466,7 +466,7 @@ html:not(.dark) {
 }
 
 html:not(.dark) body {
-    background-color: #f8fafc !important;
+    background-color: #eef2f6 !important;
     color: #0f172a !important;
 }
 
@@ -636,26 +636,30 @@ html:not(.dark) #streak-hover-icon-wrap.bg-slate-800 {
 }
 
 html:not(.dark) #grid-mode-toggle,
-html:not(.dark) #heatmap-filter-mode-toggle {
+html:not(.dark) #heatmap-filter-mode-toggle,
+html:not(.dark) #checklist-mode-toggle {
     background-color: #f1f5f9 !important;
     border-color: #cbd5e1 !important;
 }
 
 html:not(.dark) .grid-mode-btn:not(.active),
-html:not(.dark) .heatmap-mode-btn:not(.active) {
+html:not(.dark) .heatmap-mode-btn:not(.active),
+html:not(.dark) .checklist-mode-btn:not(.active) {
     background-color: transparent !important;
     color: #64748b !important;
     box-shadow: none !important;
 }
 
 html:not(.dark) .grid-mode-btn:not(.active):hover,
-html:not(.dark) .heatmap-mode-btn:not(.active):hover {
+html:not(.dark) .heatmap-mode-btn:not(.active):hover,
+html:not(.dark) .checklist-mode-btn:not(.active):hover {
     color: #0f172a !important;
     background-color: #e2e8f0 !important;
 }
 
 html:not(.dark) .grid-mode-btn.active,
-html:not(.dark) .heatmap-mode-btn.active {
+html:not(.dark) .heatmap-mode-btn.active,
+html:not(.dark) .checklist-mode-btn.active {
     background-color: #2563eb !important;
     color: #ffffff !important;
     box-shadow: 0 1px 3px rgba(37, 99, 235, 0.3) !important;
@@ -708,7 +712,7 @@ html:not(.dark) .custom-select-option.selected {
 }
 
 html:not(.dark) #appearance-modal .theme-mode-btn:not(.active) {
-    color: #64748b !important;
+    color: #475569 !important;
 }
 
 html:not(.dark) #appearance-modal .theme-mode-btn:not(.active):hover {
@@ -986,6 +990,8 @@ html:not(.dark) #profile-modal > div,
 html:not(.dark) #account-modal > div,
 html:not(.dark) #settings-modal > div,
 html:not(.dark) #appearance-modal > div,
+html:not(.dark) #checklist-add-modal > div,
+html:not(.dark) #checklist-move-modal > div,
 html:not(.dark) #confirm-delete-modal > div {
     background-color: #ffffff !important;
     border-color: #e2e8f0 !important;
@@ -1001,6 +1007,8 @@ html:not(.dark) #password-modal h3,
 html:not(.dark) #profile-modal h3,
 html:not(.dark) #account-modal h3,
 html:not(.dark) #appearance-modal h3,
+html:not(.dark) #checklist-add-modal h3,
+html:not(.dark) #checklist-move-modal h3,
 html:not(.dark) #confirm-delete-modal h3 {
     color: #0f172a !important;
 }
@@ -1014,15 +1022,17 @@ html:not(.dark) #categories-modal label,
 html:not(.dark) #auth-modal label,
 html:not(.dark) #password-modal label,
 html:not(.dark) #profile-modal label,
+html:not(.dark) #checklist-add-modal label,
+html:not(.dark) #checklist-move-modal label,
 html:not(.dark) #appearance-modal label {
     color: #334155 !important;
 }
 
 html:not(.dark) #account-modal button.bg-slate-950\/60,
-html:not(.dark) #appearance-modal label.bg-slate-950\/60,
+html:not(.dark) #appearance-modal .bg-slate-950\/60,
 html:not(.dark) #deleted-tasks-list > div {
-    background-color: #f8fafc !important;
-    border-color: #e2e8f0 !important;
+    background-color: #f1f5f9 !important;
+    border-color: #cbd5e1 !important;
 }
 
 html:not(.dark) #account-modal .text-white,
@@ -1094,12 +1104,15 @@ html:not(.dark) #today-checklist-container .bg-slate-950\/60 {
     border-left-color: #3b82f6 !important;
 }
 
-/* Heatmap & Yearly Stats in Light Mode */
-html:not(.dark) #view-heatmap > div,
+/* Heatmap, Grid, Today & Yearly Cards in Light Mode */
+html:not(.dark) #view-matrix > div,
+html:not(.dark) #view-heatmap .bg-slate-900,
+html:not(.dark) #view-today .bg-slate-900,
 html:not(.dark) #view-yearly > div,
 html:not(.dark) #view-yearly .bg-slate-900 {
     background-color: #ffffff !important;
-    border-color: #e2e8f0 !important;
+    border-color: #d8e0ea !important;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04) !important;
 }
 
 html:not(.dark) .day-cell-empty {
@@ -1107,8 +1120,54 @@ html:not(.dark) .day-cell-empty {
 }
 
 html:not(.dark) #view-yearly .text-white,
+html:not(.dark) #view-today .text-white,
 html:not(.dark) #view-heatmap .text-white {
     color: #0f172a !important;
+}
+
+html:not(.dark) #view-today .text-slate-100 {
+    color: #0f172a !important;
+}
+
+html:not(.dark) #view-today .checklist-row:hover {
+    background-color: #f8fafc !important;
+}
+
+html:not(.dark) #view-today .checklist-date-pill,
+html:not(.dark) #view-today .checklist-count-pill {
+    background-color: #f1f5f9 !important;
+    border-color: #cbd5e1 !important;
+    color: #334155 !important;
+}
+
+html:not(.dark) #view-today .checklist-deadline-overdue {
+    background-color: #fef2f2 !important;
+    border-color: #fca5a5 !important;
+    color: #dc2626 !important;
+}
+
+.checklist-notepad-input.line-through {
+    text-decoration-thickness: 2px;
+}
+
+.checklist-bottom-row:focus-within .checklist-bottom-circle {
+    opacity: 1 !important;
+}
+
+html:not(.dark) #view-today .checklist-inline-input,
+html:not(.dark) #view-today .checklist-date-input {
+    color: #0f172a !important;
+}
+
+html:not(.dark) #view-heatmap .text-slate-400,
+html:not(.dark) #view-heatmap .text-slate-500,
+html:not(.dark) #heatmap-controls-bar .text-slate-400,
+html:not(.dark) #view-yearly .text-slate-400,
+html:not(.dark) #view-today .text-slate-400,
+html:not(.dark) #appearance-modal .text-slate-400,
+html:not(.dark) #settings-modal .text-slate-400,
+html:not(.dark) #account-modal .text-slate-400 {
+    color: #475569 !important;
 }
 
 html:not(.dark) #stat-current-streak,
@@ -1120,8 +1179,13 @@ html:not(.dark) #stat-active-days {
     color: #2563eb !important;
 }
 
-html:not(.dark) #stat-total-actions {
+html:not(.dark) #stat-total-actions,
+html:not(.dark) #stat-alltime-total-actions {
     color: #059669 !important;
+}
+html:not(.dark) #stat-max-day-count,
+html:not(.dark) #stat-alltime-max-day-count {
+    color: #7c3aed !important;
 }
 
 /* =========================================================================
@@ -1134,8 +1198,7 @@ html:not(.dark) #stat-total-actions {
     border: 1px solid rgba(51, 65, 85, 0.45) !important;
 }
 .heatmap-cell-1 {
-    background-color: #0e4429 !important;
-    border: 1px solid rgba(34, 197, 94, 0.2) !important;
+    background-color: #0b3b24 !important;
 }
 .heatmap-cell-2 {
     background-color: #15803d !important;
@@ -1144,7 +1207,7 @@ html:not(.dark) #stat-total-actions {
     background-color: #22c55e !important;
 }
 .heatmap-cell-4 {
-    background-color: #4ade80 !important;
+    background-color: #bbf7d0 !important;
 }
 
 /* Light Mode Heatmap Activity Levels (4 clearly differentiable green shades) */
@@ -1153,17 +1216,16 @@ html:not(.dark) .heatmap-cell-0 {
     border: 1px solid rgba(27, 31, 35, 0.08) !important;
 }
 html:not(.dark) .heatmap-cell-1 {
-    background-color: #bbf7d0 !important;
+    background-color: #aceebb !important;
 }
 html:not(.dark) .heatmap-cell-2 {
-    background-color: #4ade80 !important;
+    background-color: #4ac26b !important;
 }
 html:not(.dark) .heatmap-cell-3 {
-    background-color: #16a34a !important;
+    background-color: #118a3b !important;
 }
 html:not(.dark) .heatmap-cell-4 {
-    background-color: #14532d !important;
-    box-shadow: 0 0 4px rgba(20, 83, 45, 0.25) !important;
+    background-color: #005a22 !important;
 }
 
 html:not(.dark) .heatmap-tooltip {
