@@ -17,9 +17,15 @@ window.state = state;
 
 document.addEventListener("DOMContentLoaded", () => {
     initTheme();
-    initRangeSelectors();
     initCustomSelects();
     applyAppearancePrefs();
+    if (document.getElementById("profile-page-root")) {
+        if (typeof window.initProfilePage === "function") {
+            window.initProfilePage();
+        }
+        return;
+    }
+    initRangeSelectors();
     initStateFromUI();
     // Ensure Add button and modal labels stay in sync even if an older HTML shell was cached
     const addBtnSpan = document.querySelector("button[onclick='openAddTaskModal()'] span");
@@ -34,15 +40,18 @@ document.addEventListener("DOMContentLoaded", () => {
 // ----------------- Authentication Management ----------------- //
 
 async function checkAuth() {
+    let json = null;
     try {
-        const res = await fetch("/api/auth/me");
-        const json = await res.json();
-        if (json.success && json.user) {
-            onAuthSuccess(json.user);
-        } else {
-            showAuthModal();
-        }
+        const res = await fetch("/api/auth/me", { cache: "no-store", credentials: "same-origin" });
+        json = await res.json();
     } catch (err) {
+        console.error("checkAuth fetch failed:", err);
+        showAuthModal();
+        return;
+    }
+    if (json && json.success && json.user) {
+        onAuthSuccess(json.user);
+    } else {
         showAuthModal();
     }
 }
@@ -58,14 +67,33 @@ function onAuthSuccess(user) {
         userSection.classList.remove("hidden");
         userSection.classList.add("flex");
     }
-    if (nameDisplay) nameDisplay.textContent = user.username;
+    if (nameDisplay) nameDisplay.textContent = user.display_name || user.username;
     
     hideAuthModal();
+    const urlParams = new URLSearchParams(window.location.search);
+    const reqView = urlParams.get("view");
+    const reqGridMode = urlParams.get("grid_mode");
+    const reqYear = parseInt(urlParams.get("year"), 10);
+    const reqMonth = parseInt(urlParams.get("month"), 10);
+    if (reqGridMode === "monthly" || reqGridMode === "yearly") {
+        state.gridMode = reqGridMode;
+        try { localStorage.setItem("goalplanner_grid_mode", reqGridMode); } catch (e) {}
+        syncGridModeToggleUI();
+    }
+    if (!Number.isNaN(reqYear) && reqYear > 0) state.currentYear = reqYear;
+    if (!Number.isNaN(reqMonth) && reqMonth >= 1 && reqMonth <= 12) state.currentMonth = reqMonth;
+    if (reqGridMode || !Number.isNaN(reqYear) || !Number.isNaN(reqMonth)) {
+        updateDateSelects();
+    }
+    if (window.location.search && window.history && window.history.replaceState) {
+        window.history.replaceState({}, "", "/");
+    }
+    const initialView = reqView === "today" ? "today" : "matrix";
     loadCategories().then(() => {
         loadTasks();
     });
     loadThreshold();
-    switchView("matrix");
+    switchView(initialView);
 }
 
 function showAuthModal() {
@@ -161,10 +189,21 @@ async function handleAuthRegister(event) {
     event.preventDefault();
     clearAuthErrors();
     const btn = document.getElementById("reg-submit-btn");
+    const displayName = (document.getElementById("reg-display-name")?.value || "").trim();
     const username = document.getElementById("reg-username").value.trim();
     const password = document.getElementById("reg-password").value.trim();
     const passwordConfirm = document.getElementById("reg-password-confirm").value.trim();
     const remember = document.getElementById("reg-remember").checked;
+
+    if (!displayName) {
+        setAuthError("Please enter your name.");
+        return;
+    }
+
+    if (!/^[A-Za-z0-9._]{3,50}$/.test(username)) {
+        setAuthError("Username must be 3-50 characters and contain only letters, numbers, periods (.), and underscores (_).");
+        return;
+    }
 
     if (password !== passwordConfirm) {
         setAuthError("Passwords do not match.");
@@ -182,11 +221,11 @@ async function handleAuthRegister(event) {
         const res = await fetch("/api/auth/register", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username, password, remember })
+            body: JSON.stringify({ display_name: displayName, username, password, remember })
         });
         const json = await res.json();
         if (json.success && json.user) {
-            showToast(`Account created! Welcome, ${json.user.username}!`, "success");
+            showToast(`Account created! Welcome, ${json.user.display_name || json.user.username}!`, "success");
             onAuthSuccess(json.user);
         } else {
             setAuthError(json.error || "Failed to create account.");
@@ -340,7 +379,6 @@ function initStateFromUI() {
 
     const monthSelect = document.getElementById("matrix-month-select");
     const yearSelect = document.getElementById("matrix-year-select");
-    const yearlySelect = document.getElementById("yearly-view-year-select");
 
     if (monthSelect) {
         monthSelect.value = state.currentMonth;
@@ -350,7 +388,6 @@ function initStateFromUI() {
         yearSelect.value = state.currentYear;
         syncCustomSelectUI("matrix-year-select");
     }
-    if (yearlySelect) yearlySelect.value = state.currentYear;
     updateMatrixNavButtons();
 }
 
@@ -604,7 +641,8 @@ function switchView(viewName) {
         activeTab.classList.add("text-white", "bg-blue-600", "shadow-sm", "active");
     }
 
-    document.getElementById("view-matrix").classList.toggle("hidden", viewName !== "matrix");
+    const viewMatrix = document.getElementById("view-matrix");
+    if (viewMatrix) viewMatrix.classList.toggle("hidden", viewName !== "matrix");
     const matrixCtrlWrap = document.getElementById("matrix-controls-sticky-wrap");
     if (matrixCtrlWrap) matrixCtrlWrap.classList.toggle("hidden", viewName !== "matrix");
     const matrixCornerMask = document.getElementById("matrix-scroll-corner-mask-wrap");
@@ -613,11 +651,10 @@ function switchView(viewName) {
     if (heatmapCtrlWrap) heatmapCtrlWrap.classList.toggle("hidden", viewName !== "heatmap");
     const todayCtrlWrap = document.getElementById("today-controls-sticky-wrap");
     if (todayCtrlWrap) todayCtrlWrap.classList.toggle("hidden", viewName !== "today");
-    const yearlyCtrlWrap = document.getElementById("yearly-controls-sticky-wrap");
-    if (yearlyCtrlWrap) yearlyCtrlWrap.classList.toggle("hidden", viewName !== "yearly");
-    document.getElementById("view-heatmap").classList.toggle("hidden", viewName !== "heatmap");
-    document.getElementById("view-today").classList.toggle("hidden", viewName !== "today");
-    document.getElementById("view-yearly").classList.toggle("hidden", viewName !== "yearly");
+    const viewHeatmap = document.getElementById("view-heatmap");
+    if (viewHeatmap) viewHeatmap.classList.toggle("hidden", viewName !== "heatmap");
+    const viewToday = document.getElementById("view-today");
+    if (viewToday) viewToday.classList.toggle("hidden", viewName !== "today");
 
     if (viewName === "matrix") {
         if (window.loadMatrix) window.loadMatrix();
@@ -625,8 +662,6 @@ function switchView(viewName) {
         if (window.loadHeatmap) window.loadHeatmap();
     } else if (viewName === "today") {
         if (window.loadMonthlyChecklist) loadMonthlyChecklist();
-    } else if (viewName === "yearly") {
-        loadYearlyOverview();
     }
 }
 
@@ -639,14 +674,14 @@ function syncGridModeToggleUI() {
     if (mBtn) {
         mBtn.classList.toggle("active", !isYearly);
         mBtn.className = !isYearly
-            ? "grid-mode-btn active h-full px-1.5 sm:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all bg-blue-600 text-white shadow-sm"
-            : "grid-mode-btn h-full px-1.5 sm:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all text-slate-400 hover:text-white";
+            ? "grid-mode-btn active h-full px-1.5 md:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all bg-blue-600 text-white shadow-sm"
+            : "grid-mode-btn h-full px-1.5 md:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all text-slate-400 hover:text-white";
     }
     if (yBtn) {
         yBtn.classList.toggle("active", isYearly);
         yBtn.className = isYearly
-            ? "grid-mode-btn active h-full px-1.5 sm:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all bg-blue-600 text-white shadow-sm"
-            : "grid-mode-btn h-full px-1.5 sm:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all text-slate-400 hover:text-white";
+            ? "grid-mode-btn active h-full px-1.5 md:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all bg-blue-600 text-white shadow-sm"
+            : "grid-mode-btn h-full px-1.5 md:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all text-slate-400 hover:text-white";
     }
 }
 
@@ -718,6 +753,10 @@ function onDateSelectChange() {
 }
 
 function navigateToDailyGrid(year, month) {
+    if (!document.getElementById("view-matrix")) {
+        window.location.href = `/?view=matrix&grid_mode=monthly&year=${encodeURIComponent(year)}&month=${encodeURIComponent(month)}`;
+        return;
+    }
     state.gridMode = "monthly";
     try {
         localStorage.setItem("goalplanner_grid_mode", "monthly");
@@ -739,6 +778,31 @@ function navigateToDailyGrid(year, month) {
     switchView("matrix");
 }
 window.navigateToDailyGrid = navigateToDailyGrid;
+
+function navigateToMonthlyGrid(year) {
+    if (!document.getElementById("view-matrix")) {
+        window.location.href = `/?view=matrix&grid_mode=yearly&year=${encodeURIComponent(year)}`;
+        return;
+    }
+    state.gridMode = "yearly";
+    try {
+        localStorage.setItem("goalplanner_grid_mode", "yearly");
+    } catch (e) {}
+    syncGridModeToggleUI();
+    renderCategoryFilterMenu();
+    const monthWrapper = document.querySelector('.custom-select-wrapper[data-for="matrix-month-select"]');
+    if (monthWrapper) monthWrapper.classList.add("hidden");
+    const monthNative = document.getElementById("matrix-month-select");
+    if (monthNative && monthNative.dataset.customized !== "1") {
+        monthNative.classList.add("hidden");
+    }
+    const minY = state.startYear || state.createdYear || new Date().getFullYear();
+    const maxY = state.maxYear || (new Date().getFullYear() + 1);
+    state.currentYear = Math.min(maxY, Math.max(minY, Number(year) || state.currentYear));
+    updateDateSelects();
+    switchView("matrix");
+}
+window.navigateToMonthlyGrid = navigateToMonthlyGrid;
 
 function updateMatrixNavButtons() {
     const prevBtn = document.getElementById("matrix-prev-btn");
@@ -791,85 +855,12 @@ async function loadTasks() {
         const data = await res.json();
         if (data.success) {
             state.tasks = data.tasks;
-            if (scope === "monthly") {
-                populateHeatmapTaskFilter();
+            if (scope === "monthly" && typeof window.populateHeatmapTaskFilter === "function") {
+                window.populateHeatmapTaskFilter();
             }
         }
     } catch (err) {
         console.error("Failed to load tasks", err);
-    }
-}
-
-function onHeatmapFilterModeChange(mode) {
-    state.heatmapFilterMode = mode === "category" ? "category" : "goal";
-    const goalBtn = document.getElementById("heatmap-mode-btn-goal");
-    const catBtn = document.getElementById("heatmap-mode-btn-category");
-    if (goalBtn && catBtn) {
-        const isCat = state.heatmapFilterMode === "category";
-        goalBtn.classList.toggle("active", !isCat);
-        goalBtn.classList.toggle("bg-blue-600", !isCat);
-        goalBtn.classList.toggle("text-white", !isCat);
-        goalBtn.classList.toggle("shadow-sm", !isCat);
-        goalBtn.classList.toggle("text-slate-400", isCat);
-
-        catBtn.classList.toggle("active", isCat);
-        catBtn.classList.toggle("bg-blue-600", isCat);
-        catBtn.classList.toggle("text-white", isCat);
-        catBtn.classList.toggle("shadow-sm", isCat);
-        catBtn.classList.toggle("text-slate-400", !isCat);
-    }
-
-    const select = document.getElementById("heatmap-task-filter");
-    if (select) select.value = "all";
-    populateHeatmapTaskFilter();
-    if (typeof loadHeatmap === "function") {
-        loadHeatmap(state.activeView === "heatmap");
-    }
-}
-window.onHeatmapFilterModeChange = onHeatmapFilterModeChange;
-
-function populateHeatmapTaskFilter() {
-    const select = document.getElementById("heatmap-task-filter");
-    if (!select) return;
-
-    const currentVal = select.value;
-    select.innerHTML = '<option value="all">All</option>';
-
-    if (state.heatmapFilterMode === "category") {
-        const seen = new Set();
-        (state.categories || []).forEach(c => {
-            if (c && c.name && !seen.has(c.name)) {
-                seen.add(c.name);
-            }
-        });
-        (state.tasks || []).forEach(task => {
-            const tTitle = task.title.trim().toLowerCase();
-            if (tTitle === "goal" || tTitle === "full day" || task.parent_id) return;
-            if (task.category && !seen.has(task.category)) {
-                seen.add(task.category);
-            }
-        });
-        seen.forEach(catName => {
-            const opt = document.createElement("option");
-            opt.value = catName;
-            opt.textContent = catName;
-            select.appendChild(opt);
-        });
-    } else {
-        state.tasks.forEach(task => {
-            const tTitle = task.title.trim().toLowerCase();
-            if (tTitle === "goal" || tTitle === "full day" || task.parent_id) return;
-            const opt = document.createElement("option");
-            opt.value = task.id;
-            opt.textContent = `${task.title} (${task.category})`;
-            select.appendChild(opt);
-        });
-    }
-
-    const validValues = new Set(Array.from(select.options).map(o => o.value));
-    select.value = validValues.has(currentVal) ? currentVal : "all";
-    if (typeof rebuildCustomSelectMenu === "function") {
-        rebuildCustomSelectMenu("heatmap-task-filter");
     }
 }
 
@@ -1166,7 +1157,7 @@ function syncAllYearDropdowns(bounds) {
     if (state.currentYear < minYear) state.currentYear = minYear;
     if (state.currentYear > maxYear) state.currentYear = maxYear;
 
-    ["matrix-year-select", "yearly-view-year-select", "checklist-year-select", "checklist-add-year", "checklist-move-year"].forEach(id => {
+    ["matrix-year-select", "checklist-year-select", "checklist-add-year", "checklist-move-year"].forEach(id => {
         const sel = document.getElementById(id);
         populateYearSelectOptions(sel, minYear, maxYear, state.currentYear);
         if (typeof rebuildCustomSelectMenu === "function") {
@@ -1633,55 +1624,234 @@ function formatDateWithDay(dateInput) {
 }
 window.formatDateWithDay = formatDateWithDay;
 
-// ----------------- Yearly Stats Overview ----------------- //
+// ----------------- Custom Themed Date Picker Popover ----------------- //
 
-async function loadYearlyOverview() {
-    const yearSelect = document.getElementById("yearly-view-year-select");
-    const year = parseInt(yearSelect.value);
-    const container = document.getElementById("yearly-months-grid");
+let gpDatePickerState = null;
 
-    container.innerHTML = '<div class="col-span-full text-center py-10 text-slate-500">Loading yearly breakdown...</div>';
+function closeCustomDatePicker() {
+    const existing = document.getElementById("gp-date-picker-popover");
+    if (existing) existing.remove();
+    gpDatePickerState = null;
+}
 
-    try {
-        const res = await fetch(`/api/yearly-stats?year=${year}`);
-        const json = await res.json();
-        if (!json.success) return;
+function positionCustomDatePicker(popover, anchorEl) {
+    if (!popover || !anchorEl) return;
+    const rect = anchorEl.getBoundingClientRect();
+    const popRect = popover.getBoundingClientRect();
+    const popW = popRect.width || 276;
+    const popH = popRect.height || 300;
+    const vw = Math.min(
+        window.innerWidth || Infinity,
+        document.documentElement.clientWidth || Infinity,
+        window.visualViewport ? window.visualViewport.width : Infinity
+    );
+    const vh = Math.min(
+        window.innerHeight || Infinity,
+        document.documentElement.clientHeight || Infinity,
+        window.visualViewport ? window.visualViewport.height : Infinity
+    );
+    const margin = 8;
 
-        const data = json.data;
-        container.innerHTML = "";
+    let left = rect.left;
+    if (left + popW > vw - margin) {
+        left = vw - popW - margin;
+    }
+    if (left < margin) left = margin;
 
-        data.months.forEach(m => {
-            const isBest = m.month_name === data.best_month && data.best_month_rate > 0;
-            const card = document.createElement("div");
-            card.className = `p-4 rounded-2xl border transition-all cursor-pointer ${
-                isBest ? 'bg-gradient-to-br from-amber-900/20 to-slate-900 border-amber-500/40 shadow-lg' : 'bg-slate-900 border-slate-800 hover:border-slate-700'
-            }`;
+    let top = rect.bottom + 6;
+    if (top + popH > vh - margin) {
+        const aboveTop = rect.top - popH - 6;
+        top = aboveTop >= margin ? aboveTop : Math.max(margin, vh - popH - margin);
+    }
+    if (top < margin) top = margin;
 
-            card.onclick = () => {
-                state.currentYear = year;
-                state.currentMonth = m.month;
-                updateDateSelects();
-                switchView("matrix");
-            };
+    popover.style.left = `${Math.round(left)}px`;
+    popover.style.top = `${Math.round(top)}px`;
+}
 
-            card.innerHTML = `
-                <div class="flex items-center justify-between mb-2">
-                    <span class="font-bold text-sm text-white">${m.month_name}</span>
-                    ${isBest ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30">🏆 Best Month</span>' : ''}
-                </div>
-                <div class="text-2xl font-black text-white mt-1">${m.completion_rate}%</div>
-                <div class="text-xs text-slate-400 mt-0.5">${m.completions} of ${m.max_possible} tasks</div>
-                <div class="w-full bg-slate-800 h-2 rounded-full mt-3 overflow-hidden">
-                    <div class="bg-amber-400 h-full rounded-full transition-all duration-500" style="width: ${m.completion_rate}%"></div>
-                </div>
-            `;
-            container.appendChild(card);
+function renderCustomDatePickerBody() {
+    const popover = document.getElementById("gp-date-picker-popover");
+    if (!popover || !gpDatePickerState) return;
+
+    const { viewYear, viewMonth, selectedVal, todayStr } = gpDatePickerState;
+    const monthNames = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    ];
+
+    const firstDay = new Date(viewYear, viewMonth, 1).getDay();
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+    const prevMonthDays = new Date(viewYear, viewMonth, 0).getDate();
+
+    const toIso = (y, m, d) => `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+
+    const cells = [];
+    for (let i = firstDay - 1; i >= 0; i--) {
+        const d = prevMonthDays - i;
+        const pm = viewMonth === 0 ? 11 : viewMonth - 1;
+        const py = viewMonth === 0 ? viewYear - 1 : viewYear;
+        cells.push({ day: d, iso: toIso(py, pm, d), muted: true });
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+        cells.push({ day: d, iso: toIso(viewYear, viewMonth, d), muted: false });
+    }
+    const rem = cells.length % 7;
+    if (rem !== 0) {
+        const needed = 7 - rem;
+        for (let d = 1; d <= needed; d++) {
+            const nm = viewMonth === 11 ? 0 : viewMonth + 1;
+            const ny = viewMonth === 11 ? viewYear + 1 : viewYear;
+            cells.push({ day: d, iso: toIso(ny, nm, d), muted: true });
+        }
+    }
+
+    const daysHtml = cells.map(c => {
+        const isSelected = c.iso === selectedVal;
+        const isToday = c.iso === todayStr;
+        const cls = [
+            "gp-date-picker-day w-8 h-8 rounded-lg text-xs flex items-center justify-center transition-colors cursor-pointer",
+            c.muted ? "gp-date-day-muted" : "",
+            isToday ? "gp-date-day-today" : "",
+            isSelected ? "gp-date-day-selected" : ""
+        ].filter(Boolean).join(" ");
+        return `<button type="button" data-gp-date="${c.iso}" class="${cls}">${c.day}</button>`;
+    }).join("");
+
+    popover.innerHTML = `
+        <div class="flex items-center justify-between px-1 pb-2.5">
+            <span class="gp-date-picker-title text-xs font-bold text-white">${monthNames[viewMonth]} ${viewYear}</span>
+            <div class="flex items-center gap-1">
+                <button type="button" data-gp-nav="-1" class="gp-date-picker-nav w-7 h-7 rounded-lg flex items-center justify-center transition-colors" title="Previous month">
+                    <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                </button>
+                <button type="button" data-gp-nav="1" class="gp-date-picker-nav w-7 h-7 rounded-lg flex items-center justify-center transition-colors" title="Next month">
+                    <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+        <div class="grid grid-cols-7 gap-1 text-center mb-1">
+            ${["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map(w => `<span class="gp-date-picker-weekday text-[10px] font-semibold text-slate-400 py-1">${w}</span>`).join("")}
+        </div>
+        <div class="grid grid-cols-7 gap-1">
+            ${daysHtml}
+        </div>
+        <div class="gp-date-picker-footer flex items-center justify-between pt-2.5 mt-2.5">
+            <button type="button" data-gp-action="clear" class="gp-date-picker-action px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors">Clear</button>
+            <button type="button" data-gp-action="today" class="gp-date-picker-action-today px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors">Today</button>
+        </div>
+    `;
+
+    if (window.lucide) lucide.createIcons();
+
+    popover.querySelectorAll("[data-gp-nav]").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (!gpDatePickerState) return;
+            const delta = parseInt(btn.dataset.gpNav, 10);
+            gpDatePickerState.viewMonth += delta;
+            if (gpDatePickerState.viewMonth < 0) {
+                gpDatePickerState.viewMonth = 11;
+                gpDatePickerState.viewYear -= 1;
+            } else if (gpDatePickerState.viewMonth > 11) {
+                gpDatePickerState.viewMonth = 0;
+                gpDatePickerState.viewYear += 1;
+            }
+            renderCustomDatePickerBody();
         });
+    });
 
-    } catch (err) {
-        container.innerHTML = '<div class="col-span-full text-center py-10 text-red-400">Failed to load yearly stats</div>';
+    popover.querySelectorAll("[data-gp-date]").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (!gpDatePickerState) return;
+            const chosen = btn.dataset.gpDate;
+            const cb = gpDatePickerState.onSelect;
+            closeCustomDatePicker();
+            if (typeof cb === "function") cb(chosen);
+        });
+    });
+
+    const clearBtn = popover.querySelector('[data-gp-action="clear"]');
+    if (clearBtn) {
+        clearBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (!gpDatePickerState) return;
+            const onClear = gpDatePickerState.onClear;
+            const onSelect = gpDatePickerState.onSelect;
+            closeCustomDatePicker();
+            if (typeof onClear === "function") onClear();
+            else if (typeof onSelect === "function") onSelect("");
+        });
+    }
+
+    const todayBtn = popover.querySelector('[data-gp-action="today"]');
+    if (todayBtn) {
+        todayBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (!gpDatePickerState) return;
+            const chosen = gpDatePickerState.todayStr;
+            const cb = gpDatePickerState.onSelect;
+            closeCustomDatePicker();
+            if (typeof cb === "function") cb(chosen);
+        });
     }
 }
+
+function openCustomDatePicker({ anchorEl, value, onSelect, onClear }) {
+    if (!anchorEl) return;
+    if (gpDatePickerState && gpDatePickerState.anchorEl === anchorEl) {
+        closeCustomDatePicker();
+        return;
+    }
+    closeCustomDatePicker();
+
+    const now = new Date();
+    const todayStr = getClientLocalTodayStr ? getClientLocalTodayStr() : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    let viewYear = now.getFullYear();
+    let viewMonth = now.getMonth();
+    if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        const [y, m] = value.split("-").map(Number);
+        viewYear = y;
+        viewMonth = m - 1;
+    }
+
+    gpDatePickerState = {
+        anchorEl,
+        selectedVal: value || "",
+        todayStr,
+        viewYear,
+        viewMonth,
+        onSelect,
+        onClear
+    };
+
+    const popover = document.createElement("div");
+    popover.id = "gp-date-picker-popover";
+    popover.className = "gp-date-picker rounded-2xl p-3 select-none";
+    popover.addEventListener("click", (e) => e.stopPropagation());
+    document.body.appendChild(popover);
+
+    renderCustomDatePickerBody();
+    positionCustomDatePicker(popover, anchorEl);
+    requestAnimationFrame(() => positionCustomDatePicker(popover, anchorEl));
+}
+
+if (!window._gpDatePickerListenersAdded) {
+    document.addEventListener("click", () => closeCustomDatePicker());
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeCustomDatePicker();
+    });
+    window.addEventListener("resize", () => {
+        if (gpDatePickerState) {
+            const pop = document.getElementById("gp-date-picker-popover");
+            positionCustomDatePicker(pop, gpDatePickerState.anchorEl);
+        }
+    });
+    window._gpDatePickerListenersAdded = true;
+}
+
+window.openCustomDatePicker = openCustomDatePicker;
+window.closeCustomDatePicker = closeCustomDatePicker;
 
 // ----------------- Backup & Restore ----------------- //
 
@@ -1792,7 +1962,6 @@ const CUSTOM_SELECT_IDS = [
     "goal-threshold-select",
     "heatmap-task-filter",
     "heatmap-year-select",
-    "yearly-view-year-select",
     "checklist-month-select",
     "checklist-year-select",
     "checklist-add-month",
@@ -1862,9 +2031,9 @@ function initCustomSelects() {
         } else if (selectId === "matrix-month-select" || selectId === "checklist-month-select") {
             trigger.className = "custom-select-trigger w-[68px] md:w-[128px] h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
         } else if (selectId === "heatmap-task-filter") {
-            trigger.className = "custom-select-trigger w-[140px] sm:w-[205px] h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
+            trigger.className = "custom-select-trigger w-full sm:w-[205px] h-7 sm:h-9 px-2 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-1 sm:gap-2 transition-colors cursor-pointer";
         } else if (selectId === "heatmap-year-select") {
-            trigger.className = "custom-select-trigger w-[82px] sm:w-[104px] h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
+            trigger.className = "custom-select-trigger w-[78px] sm:w-[104px] h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
         } else {
             trigger.className = "custom-select-trigger w-auto h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
         }
@@ -2096,7 +2265,7 @@ function syncCustomSelectUI(selectId) {
     const labelSpan = wrapper.querySelector(".custom-select-label");
     if (labelSpan && selectedOpt) {
         const fullText = selectedOpt.textContent;
-        if (selectId === "matrix-month-select") {
+        if (selectId === "matrix-month-select" || selectId === "checklist-month-select") {
             labelSpan.innerHTML = `<span class="md:hidden">${escapeHtmlSafe(fullText.slice(0, 3))}</span><span class="hidden md:inline">${escapeHtmlSafe(fullText)}</span>`;
         } else {
             labelSpan.textContent = fullText;
@@ -2186,12 +2355,32 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeUserMenu();
 });
 
-// 1. Profile Modal (Change Username)
+// 1. Profile Page Navigation & Modal (Name & Username)
+function openUserProfilePage() {
+    if (state.user && state.user.username) {
+        window.location.href = `/${encodeURIComponent(state.user.username)}`;
+    } else {
+        openProfileModal();
+    }
+}
+
+function updateProfileUrlPreview() {
+    const unameInp = document.getElementById("profile-username-input");
+    const linkEl = document.getElementById("profile-public-url-link");
+    if (!linkEl) return;
+    const val = (unameInp?.value || "").trim() || (state.user ? state.user.username : "username");
+    linkEl.textContent = `/${val}`;
+    linkEl.href = `/${encodeURIComponent(val)}`;
+}
+
 function openProfileModal() {
     const modal = document.getElementById("profile-modal");
     if (!modal) return;
+    const nameInput = document.getElementById("profile-name-input");
     const input = document.getElementById("profile-username-input");
+    if (nameInput) nameInput.value = state.user ? (state.user.display_name || state.user.username) : "";
     if (input) input.value = state.user ? state.user.username : "";
+    updateProfileUrlPreview();
 
     const errBox = document.getElementById("profile-error-box");
     const succBox = document.getElementById("profile-success-box");
@@ -2201,7 +2390,8 @@ function openProfileModal() {
     modal.classList.remove("hidden");
     if (window.lucide) lucide.createIcons();
     setTimeout(() => {
-        if (input) input.focus();
+        if (nameInput) nameInput.focus();
+        else if (input) input.focus();
     }, 50);
 }
 
@@ -2212,7 +2402,9 @@ function closeProfileModal() {
 
 async function handleAuthChangeUsername(event) {
     event.preventDefault();
+    const nameInput = document.getElementById("profile-name-input");
     const input = document.getElementById("profile-username-input");
+    const newDisplayName = (nameInput?.value || "").trim();
     const newUsername = (input?.value || "").trim();
     const errBox = document.getElementById("profile-error-box");
     const errText = document.getElementById("profile-error-text");
@@ -2223,9 +2415,16 @@ async function handleAuthChangeUsername(event) {
     if (errBox) errBox.classList.add("hidden");
     if (succBox) succBox.classList.add("hidden");
 
-    if (!newUsername || newUsername.length < 3) {
+    if (!newDisplayName) {
         if (errBox && errText) {
-            errText.textContent = "Username must be at least 3 characters.";
+            errText.textContent = "Name cannot be empty.";
+            errBox.classList.remove("hidden");
+        }
+        return;
+    }
+    if (!newUsername || !/^[A-Za-z0-9._]{3,50}$/.test(newUsername)) {
+        if (errBox && errText) {
+            errText.textContent = "Username must be 3-50 characters and contain only letters, numbers, periods (.), and underscores (_).";
             errBox.classList.remove("hidden");
         }
         return;
@@ -2233,25 +2432,26 @@ async function handleAuthChangeUsername(event) {
 
     if (btn) btn.disabled = true;
     try {
-        const res = await fetch("/api/auth/change-username", {
+        const res = await fetch("/api/auth/profile", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username: newUsername })
+            body: JSON.stringify({ display_name: newDisplayName, username: newUsername })
         });
         const json = await res.json();
         if (json.success && json.user) {
             state.user = json.user;
             const nameDisplay = document.getElementById("current-username-display");
-            if (nameDisplay) nameDisplay.textContent = json.user.username;
+            if (nameDisplay) nameDisplay.textContent = json.user.display_name || json.user.username;
+            updateProfileUrlPreview();
             if (succBox && succText) {
-                succText.textContent = json.message || "Username updated!";
+                succText.textContent = json.message || "Profile updated!";
                 succBox.classList.remove("hidden");
             }
-            showToast("Username updated successfully!", "success");
+            showToast("Profile updated successfully!", "success");
             setTimeout(() => closeProfileModal(), 1000);
         } else {
             if (errBox && errText) {
-                errText.textContent = json.error || "Failed to update username.";
+                errText.textContent = json.error || "Failed to update profile.";
                 errBox.classList.remove("hidden");
             }
         }
@@ -2485,24 +2685,22 @@ function getAppearancePrefs() {
             };
         }
     } catch (e) {}
-    return { showToday: true, showYearly: true, showStreak: true };
+    return { showToday: true, showStreak: true };
 }
 
 function applyAppearancePrefs() {
     const prefs = getAppearancePrefs();
     const todayTab = document.getElementById("view-tab-today");
-    const yearlyTab = document.getElementById("view-tab-yearly");
     const streakBadge = document.getElementById("streak-header-badge");
 
     if (todayTab) todayTab.classList.toggle("hidden", !prefs.showToday);
-    if (yearlyTab) yearlyTab.classList.toggle("hidden", !prefs.showYearly);
     if (streakBadge) {
         streakBadge.classList.toggle("hidden", !prefs.showStreak);
         streakBadge.classList.toggle("flex", prefs.showStreak);
     }
 
     // If active view's tab was hidden, fall back to Monthly Grid
-    if ((!prefs.showToday && state.activeView === "today") || (!prefs.showYearly && state.activeView === "yearly")) {
+    if (!prefs.showToday && state.activeView === "today") {
         switchView("matrix");
     }
 }
@@ -2564,7 +2762,6 @@ async function saveSettingsModal() {
             showToast(`Planner start year set to ${json.start_year}`, "success");
             if (window.loadMatrix && state.activeView === "matrix") window.loadMatrix();
             if (window.loadHeatmap && state.activeView === "heatmap") window.loadHeatmap();
-            if (state.activeView === "yearly") loadYearlyOverview();
         } else {
             showToast(json.error || "Failed to update settings", "error");
         }
@@ -2588,10 +2785,8 @@ function openAppearanceModal() {
     updateThemeOptionsUI();
     const prefs = getAppearancePrefs();
     const tToday = document.getElementById("toggle-header-today");
-    const tYearly = document.getElementById("toggle-header-yearly");
     const tStreak = document.getElementById("toggle-header-streak");
     if (tToday) tToday.checked = prefs.showToday;
-    if (tYearly) tYearly.checked = prefs.showYearly;
     if (tStreak) tStreak.checked = prefs.showStreak;
 
     modal.classList.remove("hidden");
@@ -2606,7 +2801,6 @@ function closeAppearanceModal() {
 function onAppearanceToggleChange() {
     const prefs = {
         showToday: Boolean(document.getElementById("toggle-header-today")?.checked),
-        showYearly: Boolean(document.getElementById("toggle-header-yearly")?.checked),
         showStreak: Boolean(document.getElementById("toggle-header-streak")?.checked)
     };
     localStorage.setItem("goalplanner_header_prefs", JSON.stringify(prefs));
@@ -2631,6 +2825,8 @@ window.handleAuthChangePassword = handleAuthChangePassword;
 window.toggleUserMenu = toggleUserMenu;
 window.closeUserMenu = closeUserMenu;
 window.openProfileModal = openProfileModal;
+window.openUserProfilePage = openUserProfilePage;
+window.updateProfileUrlPreview = updateProfileUrlPreview;
 window.closeProfileModal = closeProfileModal;
 window.handleAuthChangeUsername = handleAuthChangeUsername;
 window.openAccountModal = openAccountModal;

@@ -1,9 +1,11 @@
-const CACHE_NAME = "goalplanner-v2";
+const CACHE_NAME = "goalplanner-v3";
 const ASSETS_TO_CACHE = [
+  "/static/css/components.css",
   "/static/css/style.css",
-  "/static/js/app.js",
-  "/static/js/matrix.js",
-  "/static/js/heatmap.js",
+  "/static/js/core/app.js",
+  "/static/js/grid/matrix.js",
+  "/static/js/checklist/checklist.js",
+  "/static/js/profile/heatmap.js",
   "/manifest.json"
 ];
 
@@ -32,8 +34,12 @@ self.addEventListener("activate", event => {
 });
 
 self.addEventListener("fetch", event => {
-  // Network first, fallback to cache
+  // Never cache API calls; network first with cache fallback for static assets
   if (event.request.method === "GET") {
+    const url = new URL(event.request.url);
+    if (url.pathname.startsWith("/api/")) {
+      return;
+    }
     event.respondWith(
       fetch(event.request)
         .then(response => {

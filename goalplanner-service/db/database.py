@@ -1,9 +1,26 @@
 import sqlite3
 import os
+import re
 import calendar
 from datetime import datetime, date, timedelta
 
-DB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+USERNAME_REGEX = re.compile(r"^[A-Za-z0-9._]{3,50}$")
+RESERVED_USERNAMES = {"api", "static", "favicon.ico", "manifest.json", "robots.txt", "sitemap.xml"}
+
+def validate_username(username: str) -> str:
+    clean = (username or "").strip()
+    if len(clean) < 3:
+        raise ValueError("Username must be at least 3 characters long.")
+    if len(clean) > 50:
+        raise ValueError("Username must be 50 characters or fewer.")
+    if not USERNAME_REGEX.match(clean):
+        raise ValueError("Username can only contain letters, numbers, periods (.), and underscores (_).")
+    if clean.lower() in RESERVED_USERNAMES:
+        raise ValueError("This username is reserved. Please choose another.")
+    return clean
+
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DB_DIR = os.path.join(ROOT_DIR, "data")
 DB_PATH = os.path.join(DB_DIR, "goalplanner.db")
 
 # Default preset categories
@@ -32,10 +49,39 @@ def init_db():
     CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT UNIQUE NOT NULL COLLATE NOCASE,
+        display_name TEXT DEFAULT NULL,
         password_hash TEXT NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
     """)
+
+    cursor.execute("PRAGMA table_info(users)")
+    user_cols = [col["name"] for col in cursor.fetchall()]
+    if "display_name" not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN display_name TEXT DEFAULT NULL")
+
+    # Migrate legacy users: preserve original name in display_name and ensure valid URL-safe username
+    cursor.execute("SELECT id, username, display_name FROM users")
+    for urow in cursor.fetchall():
+        uid = urow["id"]
+        cur_uname = urow["username"] or ""
+        cur_dname = urow["display_name"]
+        if cur_dname is None or str(cur_dname).strip() == "":
+            cursor.execute("UPDATE users SET display_name = ? WHERE id = ?", (cur_uname, uid))
+        if not USERNAME_REGEX.match(cur_uname) or cur_uname.lower() in RESERVED_USERNAMES:
+            base = re.sub(r"[^A-Za-z0-9._]", "", cur_uname.strip().replace(" ", ".")).lower()
+            base = re.sub(r"\.{2,}", ".", base).strip(".")
+            if len(base) < 3 or base in RESERVED_USERNAMES:
+                base = f"user_{uid}"
+            candidate = base[:50]
+            suffix = 2
+            while True:
+                cursor.execute("SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND id != ?", (candidate, uid))
+                if not cursor.fetchone():
+                    break
+                candidate = f"{base[:45]}_{suffix}"
+                suffix += 1
+            cursor.execute("UPDATE users SET username = ? WHERE id = ?", (candidate, uid))
     
     # 2. Categories table
     cursor.execute("""
@@ -244,10 +290,11 @@ def init_db():
 
 # ----------------- User Management & Authentication ----------------- #
 
-def create_user(username, password_hash):
-    username = username.strip()
-    if len(username) < 3:
-        raise ValueError("Username must be at least 3 characters long.")
+def create_user(username, password_hash, display_name=None):
+    username = validate_username(username)
+    clean_display_name = (display_name or "").strip() or username
+    if len(clean_display_name) > 60:
+        raise ValueError("Name must be 60 characters or fewer.")
         
     conn = get_connection()
     cursor = conn.cursor()
@@ -257,7 +304,10 @@ def create_user(username, password_hash):
         conn.close()
         raise ValueError(f"Username '{username}' is already taken. Please choose another.")
         
-    cursor.execute("INSERT INTO users (username, password_hash) VALUES (?, ?)", (username, password_hash))
+    cursor.execute(
+        "INSERT INTO users (username, display_name, password_hash) VALUES (?, ?, ?)",
+        (username, clean_display_name, password_hash)
+    )
     user_id = cursor.lastrowid
     conn.commit()
     
@@ -274,7 +324,7 @@ def create_user(username, password_hash):
     # Ensure this user has their initial Goal & Full Day tasks, categories, and settings
     seed_user_defaults(user_id, conn=conn)
     
-    cursor.execute("SELECT id, username, created_at FROM users WHERE id = ?", (user_id,))
+    cursor.execute("SELECT id, username, display_name, created_at FROM users WHERE id = ?", (user_id,))
     user = dict(cursor.fetchone())
     conn.close()
     return user
@@ -290,7 +340,7 @@ def get_user_by_username(username):
 def get_user_by_id(user_id):
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT id, username, created_at FROM users WHERE id = ?", (user_id,))
+    cursor.execute("SELECT id, username, display_name, created_at FROM users WHERE id = ?", (user_id,))
     row = cursor.fetchone()
     conn.close()
     return dict(row) if row else None
@@ -312,11 +362,7 @@ def update_user_password(user_id, password_hash):
     return True
 
 def update_username(user_id, new_username):
-    clean_name = new_username.strip()
-    if not clean_name or len(clean_name) < 3:
-        raise ValueError("Username must be at least 3 characters long.")
-    if len(clean_name) > 50:
-        raise ValueError("Username must be 50 characters or fewer.")
+    clean_name = validate_username(new_username)
         
     conn = get_connection()
     cursor = conn.cursor()
@@ -327,7 +373,32 @@ def update_username(user_id, new_username):
         
     cursor.execute("UPDATE users SET username = ? WHERE id = ?", (clean_name, user_id))
     conn.commit()
-    cursor.execute("SELECT id, username, created_at FROM users WHERE id = ?", (user_id,))
+    cursor.execute("SELECT id, username, display_name, created_at FROM users WHERE id = ?", (user_id,))
+    user = dict(cursor.fetchone())
+    conn.close()
+    return user
+
+def update_profile(user_id, display_name, new_username):
+    clean_display = (display_name or "").strip()
+    if not clean_display:
+        raise ValueError("Name cannot be empty.")
+    if len(clean_display) > 60:
+        raise ValueError("Name must be 60 characters or fewer.")
+    clean_username = validate_username(new_username)
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND id != ?", (clean_username, user_id))
+    if cursor.fetchone():
+        conn.close()
+        raise ValueError("Username is already taken.")
+
+    cursor.execute(
+        "UPDATE users SET display_name = ?, username = ? WHERE id = ?",
+        (clean_display, clean_username, user_id)
+    )
+    conn.commit()
+    cursor.execute("SELECT id, username, display_name, created_at FROM users WHERE id = ?", (user_id,))
     user = dict(cursor.fetchone())
     conn.close()
     return user
@@ -2059,15 +2130,25 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
     all_time_completed_actions = 0
     all_time_max_day_count = 0
     all_time_max_day_date = None
+    all_time_month_totals = {}
     for d_str, rows_for_day in all_time_day_rows.items():
         subtask_parents = {pid for _, pid in rows_for_day if pid}
         cnt = sum(1 for tid, pid in rows_for_day if pid or tid not in subtask_parents)
         if cnt > 0:
             all_time_active_days += 1
             all_time_completed_actions += cnt
+            ym_key = d_str[:7]
+            all_time_month_totals[ym_key] = all_time_month_totals.get(ym_key, 0) + cnt
             if cnt > all_time_max_day_count or (cnt == all_time_max_day_count and (all_time_max_day_date is None or d_str > all_time_max_day_date)):
                 all_time_max_day_count = cnt
                 all_time_max_day_date = d_str
+
+    all_time_max_month_count = 0
+    all_time_max_month_ym = None
+    for ym_key, m_cnt in all_time_month_totals.items():
+        if m_cnt > all_time_max_month_count or (m_cnt == all_time_max_month_count and (all_time_max_month_ym is None or ym_key > all_time_max_month_ym)):
+            all_time_max_month_count = m_cnt
+            all_time_max_month_ym = ym_key
 
     all_time_longest_streak = 0
     all_time_longest_streak_start = None
@@ -2108,6 +2189,7 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
     total_completed_actions = 0
     max_day_count = 0
     max_day_date = None
+    month_totals = {}
     
     all_dates = []
     while cur <= end:
@@ -2118,6 +2200,8 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
         
         if cnt > 0:
             total_active_days += 1
+            ym_key = d_str[:7]
+            month_totals[ym_key] = month_totals.get(ym_key, 0) + cnt
             if cnt >= max_day_count:
                 max_day_count = cnt
                 max_day_date = d_str
@@ -2195,6 +2279,13 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
         current_streak += 1
         check_date -= timedelta(days=1)
             
+    max_month_count = 0
+    max_month_ym = None
+    for ym_key, m_cnt in month_totals.items():
+        if m_cnt > max_month_count or (m_cnt == max_month_count and (max_month_ym is None or ym_key > max_month_ym)):
+            max_month_count = m_cnt
+            max_month_ym = ym_key
+
     return {
         "mode": mode,
         "year": year if year is not None else today.year,
@@ -2220,65 +2311,11 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
         "max_day_date": max_day_date,
         "all_time_max_day_count": all_time_max_day_count,
         "all_time_max_day_date": all_time_max_day_date,
+        "max_month_count": max_month_count,
+        "max_month_ym": max_month_ym,
+        "all_time_max_month_count": all_time_max_month_count,
+        "all_time_max_month_ym": all_time_max_month_ym,
         "today_goal_met": (today_str in all_goal_dates)
-    }
-
-# ----------------- Year Overview & Statistics ----------------- #
-
-def get_yearly_stats(user_id: int, year: int):
-    conn = get_connection()
-    cursor = conn.cursor()
-    
-    cursor.execute("""
-    SELECT COUNT(*) AS cnt FROM tasks 
-    WHERE user_id = ? AND scope = 'monthly' AND is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day') AND parent_id IS NULL
-    """, (user_id,))
-    total_active_tasks = cursor.fetchone()["cnt"] or 1
-    
-    monthly_data = []
-    total_year_completions = 0
-    best_month = None
-    best_month_rate = -1
-    
-    for m in range(1, 13):
-        num_days = calendar.monthrange(year, m)[1]
-        start_date = f"{year:04d}-{m:02d}-01"
-        end_date = f"{year:04d}-{m:02d}-{num_days:02d}"
-        
-        cursor.execute("""
-        SELECT COUNT(*) AS cnt 
-        FROM completions c
-        JOIN tasks t ON c.task_id = t.id
-        WHERE c.user_id = ? AND c.date >= ? AND c.date <= ? AND c.completed = 1 AND t.is_archived = 0 
-          AND t.scope = 'monthly' AND LOWER(TRIM(t.title)) NOT IN ('goal', 'full day') AND t.parent_id IS NULL
-        """, (user_id, start_date, end_date))
-        cnt = cursor.fetchone()["cnt"]
-        total_year_completions += cnt
-        
-        max_possible = num_days * total_active_tasks
-        rate = round((cnt / max_possible) * 100, 1) if max_possible > 0 else 0
-        
-        if rate > best_month_rate:
-            best_month_rate = rate
-            best_month = calendar.month_name[m]
-            
-        monthly_data.append({
-            "month": m,
-            "month_name": calendar.month_name[m],
-            "days": num_days,
-            "completions": cnt,
-            "max_possible": max_possible,
-            "completion_rate": rate
-        })
-        
-    conn.close()
-    
-    return {
-        "year": year,
-        "total_completions": total_year_completions,
-        "best_month": best_month,
-        "best_month_rate": best_month_rate if best_month_rate >= 0 else 0,
-        "months": monthly_data
     }
 
 # ----------------- Export & Backup ----------------- #
@@ -2644,7 +2681,7 @@ def _get_or_create_target_checklist_parent(cursor, user_id: int, target_year: in
 
 
 def move_checklist_item(user_id: int, item_id: int, target_year: int, target_month: int):
-    if target_month < 1 or target_month > 12:
+    if target_month < 0 or target_month > 12:
         return None, "Invalid target month"
 
     conn = get_connection()

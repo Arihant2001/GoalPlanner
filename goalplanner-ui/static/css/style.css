@@ -547,7 +547,8 @@ html:not(.dark) header button:not(.view-tab):not(.bg-blue-600):not(.user-menu-it
 }
 
 html:not(.dark) #user-dropdown-menu,
-html:not(.dark) #category-filter-menu {
+html:not(.dark) #category-filter-menu,
+html:not(.dark) .checklist-row-menu {
     background-color: #ffffff !important;
     border-color: #e2e8f0 !important;
     box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05) !important;
@@ -574,22 +575,26 @@ html:not(.dark) #category-filter-list .category-filter-option:hover {
     color: #0f172a !important;
 }
 
-html:not(.dark) #user-dropdown-menu button:not(.text-red-400) {
+html:not(.dark) #user-dropdown-menu button:not(.text-red-400),
+html:not(.dark) .checklist-row-menu button:not(.text-red-400) {
     color: #334155 !important;
     background-color: transparent !important;
 }
 
-html:not(.dark) #user-dropdown-menu button:not(.text-red-400):hover {
+html:not(.dark) #user-dropdown-menu button:not(.text-red-400):hover,
+html:not(.dark) .checklist-row-menu button:not(.text-red-400):hover {
     background-color: #f1f5f9 !important;
     color: #0f172a !important;
 }
 
-html:not(.dark) #user-dropdown-menu button.text-red-400 {
+html:not(.dark) #user-dropdown-menu button.text-red-400,
+html:not(.dark) .checklist-row-menu button.text-red-400 {
     color: #dc2626 !important;
     background-color: transparent !important;
 }
 
-html:not(.dark) #user-dropdown-menu button.text-red-400:hover {
+html:not(.dark) #user-dropdown-menu button.text-red-400:hover,
+html:not(.dark) .checklist-row-menu button.text-red-400:hover {
     background-color: #fef2f2 !important;
     color: #b91c1c !important;
 }
@@ -1107,9 +1112,7 @@ html:not(.dark) #today-checklist-container .bg-slate-950\/60 {
 /* Heatmap, Grid, Today & Yearly Cards in Light Mode */
 html:not(.dark) #view-matrix > div,
 html:not(.dark) #view-heatmap .bg-slate-900,
-html:not(.dark) #view-today .bg-slate-900,
-html:not(.dark) #view-yearly > div,
-html:not(.dark) #view-yearly .bg-slate-900 {
+html:not(.dark) #view-today .bg-slate-900 {
     background-color: #ffffff !important;
     border-color: #d8e0ea !important;
     box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04) !important;
@@ -1119,7 +1122,6 @@ html:not(.dark) .day-cell-empty {
     background-color: #e2e8f0 !important;
 }
 
-html:not(.dark) #view-yearly .text-white,
 html:not(.dark) #view-today .text-white,
 html:not(.dark) #view-heatmap .text-white {
     color: #0f172a !important;
@@ -1162,7 +1164,6 @@ html:not(.dark) #view-today .checklist-date-input {
 html:not(.dark) #view-heatmap .text-slate-400,
 html:not(.dark) #view-heatmap .text-slate-500,
 html:not(.dark) #heatmap-controls-bar .text-slate-400,
-html:not(.dark) #view-yearly .text-slate-400,
 html:not(.dark) #view-today .text-slate-400,
 html:not(.dark) #appearance-modal .text-slate-400,
 html:not(.dark) #settings-modal .text-slate-400,
@@ -1186,6 +1187,24 @@ html:not(.dark) #stat-alltime-total-actions {
 html:not(.dark) #stat-max-day-count,
 html:not(.dark) #stat-alltime-max-day-count {
     color: #7c3aed !important;
+}
+html:not(.dark) #stat-max-month-count,
+html:not(.dark) #stat-alltime-max-month-count {
+    color: #0891b2 !important;
+}
+
+.heatmap-stat-card {
+    user-select: none;
+    -webkit-user-select: none;
+}
+.heatmap-stat-card.dragging {
+    opacity: 0.35;
+    transform: scale(0.97);
+    border: 2px dashed #3b82f6 !important;
+}
+.heatmap-stat-card.drag-over {
+    border-color: #3b82f6 !important;
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35) !important;
 }
 
 /* =========================================================================

@@ -115,6 +115,19 @@ function updateChecklistNavButtons() {
             ? (checklistState.year === nowYear)
             : (checklistState.year === nowYear && checklistState.month === nowMonth);
     }
+    updateMoveUncompletedButton();
+}
+
+function updateMoveUncompletedButton() {
+    const moveUncompBtn = document.getElementById("checklist-move-uncompleted-btn");
+    if (!moveUncompBtn) return;
+    const { maxY } = getChecklistYearBounds();
+    const isYearly = checklistState.mode === "yearly";
+    const hasUncompleted = checklistState.items.some(
+        it => it.year === checklistState.year && it.month === checklistState.month && !it.is_completed
+    );
+    const nextYear = checklistState.month >= 12 ? checklistState.year + 1 : checklistState.year;
+    moveUncompBtn.disabled = isYearly || !hasUncompleted || nextYear > maxY;
 }
 
 function onChecklistModeChange(mode) {
@@ -205,6 +218,20 @@ async function loadMonthlyChecklist() {
     }
 }
 
+function formatChecklistDateNoYear(dateInput) {
+    if (!dateInput) return "";
+    const parts = String(dateInput).split("-");
+    if (parts.length === 3) {
+        const m = parseInt(parts[1], 10);
+        const d = parseInt(parts[2], 10);
+        const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        if (m >= 1 && m <= 12 && !isNaN(d)) {
+            return `${d} ${months[m - 1]}`;
+        }
+    }
+    return window.formatDateShort ? window.formatDateShort(dateInput) : String(dateInput);
+}
+
 function getChecklistLocalTodayStr() {
     if (window.getClientLocalTodayStr) return window.getClientLocalTodayStr();
     const d = new Date();
@@ -213,31 +240,13 @@ function getChecklistLocalTodayStr() {
 
 function renderChecklistDateSlot(item) {
     const isCompleted = Boolean(item.is_completed);
-    const fieldName = isCompleted ? "completed_date" : "deadline";
     const curVal = isCompleted ? (item.completed_date || "") : (item.deadline || "");
-    const isEditing = checklistState.editingDateItemId === item.id;
-
-    if (isEditing) {
-        return `
-            <div class="flex items-center gap-1 flex-shrink-0" onclick="event.stopPropagation()">
-                <input type="date" id="checklist-date-input-${item.id}" value="${escapeChecklistHtml(curVal)}"
-                    onchange="saveChecklistDateField(${item.id}, '${fieldName}', this.value)"
-                    onblur="onChecklistDateInputBlur(${item.id}, '${fieldName}', '${escapeChecklistHtml(curVal)}', this.value)"
-                    class="checklist-date-input bg-slate-950 border border-blue-500/60 text-slate-200 text-[11px] rounded-lg px-2 py-0.5 focus:outline-none">
-                ${curVal ? `
-                    <button type="button" onmousedown="event.preventDefault(); clearChecklistDateField(${item.id}, '${fieldName}')" class="p-1 rounded text-slate-400 hover:text-red-400" title="Clear date">
-                        <i data-lucide="x" class="w-3 h-3"></i>
-                    </button>
-                ` : ""}
-            </div>
-        `;
-    }
 
     if (curVal) {
-        const formatted = window.formatDateShort ? window.formatDateShort(curVal) : curVal;
+        const formatted = formatChecklistDateNoYear(curVal);
         if (isCompleted) {
             return `
-                <button type="button" onclick="openChecklistDateEditor(${item.id})" class="checklist-date-pill inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/70 text-[11px] font-medium text-slate-300 transition-colors flex-shrink-0" title="Completed on (click to edit)">
+                <button type="button" onclick="openChecklistDateEditor(${item.id}, this, event)" class="checklist-date-pill inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/70 text-[11px] font-medium text-slate-300 transition-colors flex-shrink-0" title="Completed on (click to edit)">
                     <i data-lucide="check-circle-2" class="w-3 h-3 text-emerald-400"></i>
                     <span>${escapeChecklistHtml(formatted)}</span>
                 </button>
@@ -250,7 +259,7 @@ function renderChecklistDateSlot(item) {
             : "checklist-date-pill bg-slate-800/80 hover:bg-slate-700/80 border-slate-700/70 text-slate-300";
         const iconCls = isOverdue ? "text-red-400" : "text-amber-400";
         return `
-            <button type="button" onclick="openChecklistDateEditor(${item.id})" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-medium transition-colors flex-shrink-0 ${badgeCls}" title="${isOverdue ? "Deadline passed (click to edit)" : "Deadline (click to edit)"}">
+            <button type="button" onclick="openChecklistDateEditor(${item.id}, this, event)" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-medium transition-colors flex-shrink-0 ${badgeCls}" title="${isOverdue ? "Deadline passed (click to edit)" : "Deadline (click to edit)"}">
                 <i data-lucide="clock" class="w-3 h-3 ${iconCls}"></i>
                 <span>${escapeChecklistHtml(formatted)}</span>
             </button>
@@ -258,7 +267,7 @@ function renderChecklistDateSlot(item) {
     }
 
     return `
-        <button type="button" onclick="openChecklistDateEditor(${item.id})" class="checklist-date-empty-btn inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-dashed border-slate-700/80 hover:border-slate-500 text-[11px] text-slate-500 hover:text-slate-300 transition-colors flex-shrink-0" title="${isCompleted ? "Add completion date" : "Add optional deadline"}">
+        <button type="button" onclick="openChecklistDateEditor(${item.id}, this, event)" class="checklist-date-empty-btn inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-dashed border-slate-700/80 hover:border-slate-500 text-[11px] text-slate-500 hover:text-slate-300 transition-colors flex-shrink-0" title="${isCompleted ? "Add completion date" : "Add optional deadline"}">
             <i data-lucide="calendar-plus" class="w-3 h-3"></i>
             <span>${isCompleted ? "Completed on" : "Deadline"}</span>
         </button>
@@ -289,42 +298,58 @@ function renderChecklistItemRow(item, isSubtask = false) {
         >
     `;
 
-    const actionsHtml = !isSubtask
-        ? `
-            <div class="flex items-center gap-0.5 flex-shrink-0">
-                <button type="button" onclick="insertDraftBelowItem(${item.id})" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-slate-800/80 transition-colors" title="Add subtask (or press Tab on a new line)">
-                    <i data-lucide="corner-down-right" class="w-3.5 h-3.5"></i>
+    const isYearlyItem = item.month === 0;
+    const prevLabel = isYearlyItem
+        ? (isSubtask ? "Move subtask to previous year" : "Move to previous year")
+        : (isSubtask ? "Move subtask to previous month" : "Move to previous month");
+    const nextLabel = isYearlyItem
+        ? (isSubtask ? "Move subtask to next year" : "Move to next year")
+        : (isSubtask ? "Move subtask to next month" : "Move to next month");
+    const moveToLabel = isYearlyItem
+        ? (isSubtask ? "Move subtask to year" : "Move to year")
+        : (isSubtask ? "Move subtask to month/year" : "Move to month/year");
+    const deleteLabel = isSubtask ? "Delete subtask" : "Delete";
+
+    const actionsHtml = `
+        <div class="hidden sm:flex items-center gap-0.5 flex-shrink-0">
+            <button type="button" onclick="moveChecklistItemRelative(${item.id}, ${item.year}, ${item.month}, -1)" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors" title="${prevLabel}">
+                <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
+            </button>
+            <button type="button" onclick="moveChecklistItemRelative(${item.id}, ${item.year}, ${item.month}, 1)" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors" title="${nextLabel}">
+                <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+            </button>
+            <button type="button" onclick="openChecklistMoveModal(${item.id}, ${item.year}, ${item.month})" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-indigo-400 hover:bg-slate-800/80 transition-colors" title="${moveToLabel}">
+                <i data-lucide="calendar-arrow-up" class="w-3.5 h-3.5"></i>
+            </button>
+            <button type="button" onclick="deleteChecklistItem(${item.id})" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-800/80 transition-colors" title="${deleteLabel}">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+        </div>
+        <div class="relative sm:hidden flex-shrink-0" onclick="event.stopPropagation()">
+            <button type="button" onclick="toggleChecklistRowMenu(event, ${item.id})" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors" aria-label="Task actions" title="Actions">
+                <i data-lucide="more-vertical" class="w-4 h-4"></i>
+            </button>
+            <div id="checklist-row-menu-${item.id}" class="checklist-row-menu hidden absolute right-0 top-full mt-1 w-48 rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl py-1 z-40">
+                <button type="button" onclick="closeChecklistRowMenus(); moveChecklistItemRelative(${item.id}, ${item.year}, ${item.month}, -1)" class="w-full px-3 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2 transition-colors">
+                    <i data-lucide="chevron-left" class="w-3.5 h-3.5 text-slate-400"></i>
+                    <span>${prevLabel}</span>
                 </button>
-                <button type="button" onclick="moveChecklistItemRelative(${item.id}, ${item.year}, ${item.month}, -1)" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors" title="Move to previous month">
-                    <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
+                <button type="button" onclick="closeChecklistRowMenus(); moveChecklistItemRelative(${item.id}, ${item.year}, ${item.month}, 1)" class="w-full px-3 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2 transition-colors">
+                    <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>
+                    <span>${nextLabel}</span>
                 </button>
-                <button type="button" onclick="moveChecklistItemRelative(${item.id}, ${item.year}, ${item.month}, 1)" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors" title="Move to next month">
-                    <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                <button type="button" onclick="closeChecklistRowMenus(); openChecklistMoveModal(${item.id}, ${item.year}, ${item.month})" class="w-full px-3 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2 transition-colors">
+                    <i data-lucide="calendar-arrow-up" class="w-3.5 h-3.5 text-indigo-400"></i>
+                    <span>${moveToLabel}</span>
                 </button>
-                <button type="button" onclick="openChecklistMoveModal(${item.id}, ${item.year}, ${item.month})" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-indigo-400 hover:bg-slate-800/80 transition-colors" title="Move to month/year">
-                    <i data-lucide="calendar-arrow-up" class="w-3.5 h-3.5"></i>
-                </button>
-                <button type="button" onclick="deleteChecklistItem(${item.id})" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-800/80 transition-colors" title="Delete">
-                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                <div class="my-1 border-t border-slate-800"></div>
+                <button type="button" onclick="closeChecklistRowMenus(); deleteChecklistItem(${item.id})" class="w-full px-3 py-2 text-left text-xs font-semibold text-red-400 hover:bg-red-500/10 flex items-center gap-2 transition-colors">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5 text-red-400"></i>
+                    <span>${deleteLabel}</span>
                 </button>
             </div>
-          `
-        : `
-            <div class="flex items-center gap-0.5 flex-shrink-0">
-                <button type="button" onclick="moveChecklistItemRelative(${item.id}, ${item.year}, ${item.month}, -1)" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors" title="Move subtask to previous month">
-                    <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
-                </button>
-                <button type="button" onclick="moveChecklistItemRelative(${item.id}, ${item.year}, ${item.month}, 1)" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors" title="Move subtask to next month">
-                    <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
-                </button>
-                <button type="button" onclick="openChecklistMoveModal(${item.id}, ${item.year}, ${item.month})" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-indigo-400 hover:bg-slate-800/80 transition-colors" title="Move subtask to month/year">
-                    <i data-lucide="calendar-arrow-up" class="w-3.5 h-3.5"></i>
-                </button>
-                <button type="button" onclick="deleteChecklistItem(${item.id})" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-800/80 transition-colors" title="Delete subtask">
-                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                </button>
-            </div>
-          `;
+        </div>
+    `;
 
     return `
         <div class="checklist-row group flex items-center gap-2.5 sm:gap-3 px-2.5 py-1.5 rounded-xl hover:bg-slate-800/40 transition-colors ${isSubtask ? "ml-7 sm:ml-8" : ""}">
@@ -392,9 +417,8 @@ function renderMonthChecklistSection(year, month, itemsForMonth) {
         childrenByParent[pid] = sortChecklistItemsForDisplay(childrenByParent[pid]);
     });
 
-    const completedCount = itemsForMonth.filter(it => it.is_completed).length;
-    const totalCount = itemsForMonth.length;
-    const monthTitle = CHECKLIST_MONTH_NAMES[month - 1];
+    const isYearly = month === 0;
+    const periodLabel = isYearly ? `${year}` : `${CHECKLIST_MONTH_NAMES[month - 1]} ${year}`;
 
     const draft = checklistState.draft && checklistState.draft.year === year && checklistState.draft.month === month
         ? checklistState.draft
@@ -424,9 +448,15 @@ function renderMonthChecklistSection(year, month, itemsForMonth) {
         rowsHtml += renderDraftRow(draft);
     }
 
-    const headerHtml = checklistState.mode === "yearly"
-        ? `<h3 class="text-xl sm:text-2xl font-extrabold text-white tracking-tight px-2.5 pb-1">${monthTitle}</h3>`
-        : "";
+    if (parents.length === 0 && !draft) {
+        rowsHtml = `
+            <div onclick="document.getElementById('checklist-bottom-input-${year}-${month}')?.focus()" class="px-3 py-4 text-center text-xs text-slate-400 cursor-text select-none">
+                No tasks added for ${periodLabel} yet. Start typing below or click <span class="font-semibold text-blue-400">+ Add</span>.
+            </div>
+        `;
+    }
+
+    const headerHtml = "";
 
     return `
         <div class="checklist-month-card bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-2">
@@ -464,29 +494,14 @@ function renderMonthlyChecklist() {
         );
         container.innerHTML = renderMonthChecklistSection(checklistState.year, checklistState.month, itemsForMonth);
     } else {
-        const byMonth = {};
-        checklistState.items.forEach(it => {
-            byMonth[it.month] = byMonth[it.month] || [];
-            byMonth[it.month].push(it);
-        });
-
-        const now = new Date();
-        const monthsToShow = [];
-        for (let m = 12; m >= 1; m--) {
-            const hasDraft = checklistState.draft && checklistState.draft.year === checklistState.year && checklistState.draft.month === m;
-            if ((byMonth[m] && byMonth[m].length > 0) || hasDraft || (checklistState.year === now.getFullYear() && m === now.getMonth() + 1)) {
-                monthsToShow.push(m);
-            }
-        }
-
-        if (monthsToShow.length === 0) {
-            container.innerHTML = renderMonthChecklistSection(checklistState.year, 12, []);
-        } else {
-            container.innerHTML = monthsToShow.map(m => renderMonthChecklistSection(checklistState.year, m, byMonth[m] || [])).join("");
-        }
+        const itemsForYear = checklistState.items.filter(
+            it => it.year === checklistState.year && it.month === 0
+        );
+        container.innerHTML = renderMonthChecklistSection(checklistState.year, 0, itemsForYear);
     }
 
     if (window.lucide) lucide.createIcons();
+    updateMoveUncompletedButton();
 
     if (checklistState.pendingFocus) {
         const pf = checklistState.pendingFocus;
@@ -957,9 +972,25 @@ async function toggleChecklistItem(itemId, newState) {
     }
 }
 
-function openChecklistDateEditor(itemId) {
-    checklistState.editingDateItemId = itemId;
-    renderMonthlyChecklist();
+function openChecklistDateEditor(itemId, anchorEl, event) {
+    if (event) event.stopPropagation();
+    const item = checklistState.items.find(it => it.id === itemId);
+    if (!item || !anchorEl || typeof window.openCustomDatePicker !== "function") return;
+    const isCompleted = Boolean(item.is_completed);
+    const fieldName = isCompleted ? "completed_date" : "deadline";
+    const curVal = isCompleted ? (item.completed_date || "") : (item.deadline || "");
+    window.openCustomDatePicker({
+        anchorEl,
+        value: curVal,
+        onSelect: (newVal) => {
+            if (newVal !== curVal) {
+                saveChecklistDateField(itemId, fieldName, newVal);
+            }
+        },
+        onClear: () => {
+            if (curVal) clearChecklistDateField(itemId, fieldName);
+        }
+    });
 }
 
 function closeChecklistDateEditor(itemId) {
@@ -1049,13 +1080,19 @@ async function clearChecklistDateField(itemId, fieldName) {
 
 async function moveChecklistItemRelative(itemId, curYear, curMonth, delta) {
     let targetYear = curYear;
-    let targetMonth = curMonth + delta;
-    if (targetMonth > 12) {
-        targetMonth = 1;
-        targetYear += 1;
-    } else if (targetMonth < 1) {
-        targetMonth = 12;
-        targetYear -= 1;
+    let targetMonth = curMonth;
+    if (curMonth === 0) {
+        targetYear += delta;
+        targetMonth = 0;
+    } else {
+        targetMonth = curMonth + delta;
+        if (targetMonth > 12) {
+            targetMonth = 1;
+            targetYear += 1;
+        } else if (targetMonth < 1) {
+            targetMonth = 12;
+            targetYear -= 1;
+        }
     }
     const { minY, maxY } = getChecklistYearBounds();
     if (targetYear < minY || targetYear > maxY) {
@@ -1074,7 +1111,8 @@ async function moveChecklistItemTo(itemId, targetYear, targetMonth) {
         });
         const json = await res.json();
         if (json.success) {
-            if (window.showToast) showToast(`Moved to ${CHECKLIST_MONTH_NAMES[targetMonth - 1]} ${targetYear}`, "success");
+            const destLabel = targetMonth === 0 ? `${targetYear}` : `${CHECKLIST_MONTH_NAMES[targetMonth - 1]} ${targetYear}`;
+            if (window.showToast) showToast(`Moved to ${destLabel}`, "success");
             await loadMonthlyChecklist();
         } else if (window.showToast) {
             showToast(json.error || "Failed to move task", "error");
@@ -1082,6 +1120,28 @@ async function moveChecklistItemTo(itemId, targetYear, targetMonth) {
     } catch (err) {
         if (window.showToast) showToast("Network error moving task", "error");
     }
+}
+
+function closeChecklistRowMenus() {
+    document.querySelectorAll(".checklist-row-menu:not(.hidden)").forEach(menu => {
+        menu.classList.add("hidden");
+    });
+}
+
+function toggleChecklistRowMenu(event, itemId) {
+    if (event) event.stopPropagation();
+    const target = document.getElementById(`checklist-row-menu-${itemId}`);
+    if (!target) return;
+    const isHidden = target.classList.contains("hidden");
+    closeChecklistRowMenus();
+    if (isHidden) {
+        target.classList.remove("hidden");
+    }
+}
+
+if (!window._checklistRowMenuDocListenerAdded) {
+    document.addEventListener("click", () => closeChecklistRowMenus());
+    window._checklistRowMenuDocListenerAdded = true;
 }
 
 async function deleteChecklistItem(itemId) {
@@ -1102,13 +1162,20 @@ async function deleteChecklistItem(itemId) {
 function openChecklistAddModal() {
     const modal = document.getElementById("checklist-add-modal");
     const titleInp = document.getElementById("checklist-add-title");
+    const monthGroup = document.getElementById("checklist-add-month-group");
+    const yearGroup = document.getElementById("checklist-add-year-group");
     const monthSel = document.getElementById("checklist-add-month");
     const yearSel = document.getElementById("checklist-add-year");
     const deadlineInp = document.getElementById("checklist-add-deadline");
     if (!modal) return;
 
+    const isYearly = checklistState.mode === "yearly";
+    if (monthGroup) monthGroup.classList.toggle("hidden", isYearly);
+    if (yearGroup) yearGroup.classList.toggle("col-span-2", isYearly);
+
     if (titleInp) titleInp.value = "";
     if (deadlineInp) deadlineInp.value = "";
+    updateChecklistAddDeadlineBtn();
     if (monthSel) {
         monthSel.value = String(checklistState.month);
         if (typeof syncCustomSelectUI === "function") syncCustomSelectUI("checklist-add-month");
@@ -1121,7 +1188,51 @@ function openChecklistAddModal() {
     if (titleInp) setTimeout(() => titleInp.focus(), 50);
 }
 
+function updateChecklistAddDeadlineBtn() {
+    const deadlineInp = document.getElementById("checklist-add-deadline");
+    const labelEl = document.getElementById("checklist-add-deadline-label");
+    const clearBtn = document.getElementById("checklist-add-deadline-clear");
+    const val = deadlineInp ? deadlineInp.value : "";
+    if (labelEl) {
+        if (val) {
+            labelEl.textContent = window.formatDateShort ? window.formatDateShort(val) : val;
+            labelEl.classList.remove("text-slate-400");
+            labelEl.classList.add("text-white");
+        } else {
+            labelEl.textContent = "Select date (optional)";
+            labelEl.classList.add("text-slate-400");
+            labelEl.classList.remove("text-white");
+        }
+    }
+    if (clearBtn) clearBtn.classList.toggle("hidden", !val);
+}
+
+function openChecklistAddDeadlinePicker(anchorEl, event) {
+    if (event) event.stopPropagation();
+    const deadlineInp = document.getElementById("checklist-add-deadline");
+    if (!deadlineInp || typeof window.openCustomDatePicker !== "function") return;
+    window.openCustomDatePicker({
+        anchorEl,
+        value: deadlineInp.value || "",
+        onSelect: (newVal) => {
+            deadlineInp.value = newVal || "";
+            updateChecklistAddDeadlineBtn();
+        },
+        onClear: () => {
+            deadlineInp.value = "";
+            updateChecklistAddDeadlineBtn();
+        }
+    });
+}
+
+function clearChecklistAddDeadline() {
+    const deadlineInp = document.getElementById("checklist-add-deadline");
+    if (deadlineInp) deadlineInp.value = "";
+    updateChecklistAddDeadlineBtn();
+}
+
 function closeChecklistAddModal() {
+    if (typeof window.closeCustomDatePicker === "function") window.closeCustomDatePicker();
     const modal = document.getElementById("checklist-add-modal");
     if (modal) modal.classList.add("hidden");
 }
@@ -1133,7 +1244,8 @@ async function submitChecklistAddModal(e) {
     const yearSel = document.getElementById("checklist-add-year");
     const deadlineInp = document.getElementById("checklist-add-deadline");
     const title = titleInp ? titleInp.value.trim() : "";
-    const month = monthSel ? parseInt(monthSel.value, 10) : checklistState.month;
+    const isYearly = checklistState.mode === "yearly";
+    const month = isYearly ? 0 : (monthSel ? parseInt(monthSel.value, 10) : checklistState.month);
     const year = yearSel ? parseInt(yearSel.value, 10) : checklistState.year;
     const deadline = deadlineInp ? deadlineInp.value : "";
     if (!title) return;
@@ -1148,7 +1260,9 @@ async function submitChecklistAddModal(e) {
         if (json.success) {
             closeChecklistAddModal();
             checklistState.year = year;
-            checklistState.month = month;
+            if (!isYearly) {
+                checklistState.month = month;
+            }
             await loadMonthlyChecklist();
         } else if (window.showToast) {
             showToast(json.error || "Failed to add task", "error");
@@ -1162,12 +1276,19 @@ async function submitChecklistAddModal(e) {
 function openChecklistMoveModal(itemId, curYear, curMonth) {
     const modal = document.getElementById("checklist-move-modal");
     const idInp = document.getElementById("checklist-move-item-id");
+    const monthGroup = document.getElementById("checklist-move-month-group");
+    const yearGroup = document.getElementById("checklist-move-year-group");
     const monthSel = document.getElementById("checklist-move-month");
     const yearSel = document.getElementById("checklist-move-year");
     if (!modal) return;
 
+    const isYearly = curMonth === 0;
+    modal.dataset.isYearly = isYearly ? "1" : "0";
+    if (monthGroup) monthGroup.classList.toggle("hidden", isYearly);
+    if (yearGroup) yearGroup.classList.toggle("col-span-2", isYearly);
+
     if (idInp) idInp.value = String(itemId);
-    if (monthSel) {
+    if (monthSel && !isYearly) {
         monthSel.value = String(curMonth);
         if (typeof syncCustomSelectUI === "function") syncCustomSelectUI("checklist-move-month");
     }
@@ -1185,13 +1306,15 @@ function closeChecklistMoveModal() {
 
 async function submitChecklistMoveModal(e) {
     if (e) e.preventDefault();
+    const modal = document.getElementById("checklist-move-modal");
     const idInp = document.getElementById("checklist-move-item-id");
     const monthSel = document.getElementById("checklist-move-month");
     const yearSel = document.getElementById("checklist-move-year");
     const itemId = idInp ? parseInt(idInp.value, 10) : null;
-    const month = monthSel ? parseInt(monthSel.value, 10) : null;
+    const isYearly = modal && modal.dataset.isYearly === "1";
+    const month = isYearly ? 0 : (monthSel ? parseInt(monthSel.value, 10) : null);
     const year = yearSel ? parseInt(yearSel.value, 10) : null;
-    if (!itemId || !month || !year) return;
+    if (!itemId || month === null || isNaN(month) || !year) return;
 
     closeChecklistMoveModal();
     await moveChecklistItemTo(itemId, year, month);
@@ -1220,7 +1343,11 @@ window.moveAllUncompletedToNextMonth = moveAllUncompletedToNextMonth;
 window.saveChecklistDateField = saveChecklistDateField;
 window.clearChecklistDateField = clearChecklistDateField;
 window.moveChecklistItemRelative = moveChecklistItemRelative;
+window.toggleChecklistRowMenu = toggleChecklistRowMenu;
+window.closeChecklistRowMenus = closeChecklistRowMenus;
 window.openChecklistAddModal = openChecklistAddModal;
+window.openChecklistAddDeadlinePicker = openChecklistAddDeadlinePicker;
+window.clearChecklistAddDeadline = clearChecklistAddDeadline;
 window.closeChecklistAddModal = closeChecklistAddModal;
 window.submitChecklistAddModal = submitChecklistAddModal;
 window.openChecklistMoveModal = openChecklistMoveModal;

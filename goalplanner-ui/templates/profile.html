@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% if not_found %}Profile Not Found{% else %}{{ profile_user.display_name }} (@{{ profile_user.username }}){% endif %} - GoalPlanner</title>
+    <link rel="icon" type="image/svg+xml" href="/static/icons/favicon.svg">
+    <link rel="alternate icon" type="image/png" href="/static/icons/favicon.png">
+    <link rel="shortcut icon" href="/static/icons/favicon.ico">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { darkMode: 'class' };
+        try {
+            if (localStorage.getItem("goalplanner_theme") === "light") {
+                document.documentElement.classList.remove("dark");
+            }
+        } catch (e) {}
+    </script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" href="/static/css/components.css?v=12.05">
+    <link rel="stylesheet" href="/static/css/style.css?v=12.05">
+</head>
+<body class="bg-slate-950 text-slate-200 min-h-screen flex flex-col font-sans antialiased">
+    <!-- Top Sticky Chrome (Matches Main App Header) -->
+    <div id="top-sticky-chrome" class="gp-top-chrome">
+        <header class="relative z-20 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-3 py-2.5 sm:px-6 sm:py-3">
+            <div class="max-w-[1550px] mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+                <!-- Logo & Brand -->
+                <a href="/" class="order-1 flex items-center gap-2.5 sm:gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-amber-500/20 text-white font-bold flex-shrink-0">
+                        <i data-lucide="target" class="w-5 h-5 text-amber-300"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
+                            GoalPlanner
+                        </h1>
+                    </div>
+                </a>
+
+                <!-- View Mode Switcher -->
+                <nav class="order-3 lg:order-2 w-full lg:w-auto flex items-stretch sm:items-center gap-1 sm:gap-1.5 bg-slate-800/80 p-1 rounded-xl border border-slate-700/60 text-[11px] sm:text-sm font-medium">
+                    <a href="/?view=matrix" class="view-tab flex-1 lg:flex-initial justify-center whitespace-normal sm:whitespace-nowrap text-center leading-tight px-2 sm:px-3 py-1.5 rounded-lg flex items-center gap-1 sm:gap-1.5 transition-all text-slate-400 hover:text-white">
+                        <i data-lucide="table" class="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0"></i>
+                        <span>Grid</span>
+                    </a>
+                    <a href="/?view=today" class="view-tab flex-1 lg:flex-initial justify-center whitespace-normal sm:whitespace-nowrap text-center leading-tight px-2 sm:px-3 py-1.5 rounded-lg flex items-center gap-1 sm:gap-1.5 transition-all text-slate-400 hover:text-white">
+                        <i data-lucide="check-square" class="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0"></i>
+                        <span>Checklist</span>
+                    </a>
+                </nav>
+
+                <!-- Actions: Streak & User Menu -->
+                <div class="order-2 lg:order-3 flex items-center gap-2 ml-auto lg:ml-0">
+                    {% if viewer_user %}
+                    <div id="streak-header-badge" class="flex relative group items-center">
+                        <div class="h-9 px-2.5 sm:px-3 rounded-xl bg-slate-800/70 border border-slate-700/60 {{ 'text-amber-400' if viewer_user.streak > 0 else 'text-slate-400' }} flex items-center gap-1.5 text-sm font-bold shadow-sm cursor-default transition-all">
+                            <i data-lucide="flame" class="w-4 h-4 {{ 'text-amber-400' if viewer_user.streak > 0 else 'text-slate-400' }}"></i>
+                            <span>{{ viewer_user.streak }}</span>
+                        </div>
+                    </div>
+                    <div id="user-header-section" class="flex relative items-center pl-2 border-l border-slate-800">
+                        <button id="user-menu-btn" onclick="toggleProfileHeaderMenu(event)" class="h-9 w-9 sm:w-auto sm:px-3 rounded-xl bg-slate-800/90 hover:bg-slate-700/80 text-sm text-slate-300 font-semibold border border-slate-700/60 shadow-sm transition-all flex items-center justify-center sm:justify-start gap-2" title="Open Account Menu">
+                            <i data-lucide="user" class="w-4 h-4 text-emerald-400 flex-shrink-0"></i>
+                            <span id="current-username-display" class="hidden sm:inline font-bold text-white max-w-[120px] truncate">{{ viewer_user.display_name }}</span>
+                        </button>
+                        <div id="user-dropdown-menu" class="hidden absolute right-0 top-full mt-2 w-52 rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl py-1.5 z-50">
+                            <a href="/{{ viewer_user.username }}" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
+                                <i data-lucide="user" class="w-4 h-4 text-blue-400"></i>
+                                <span>Profile</span>
+                            </a>
+                            <a href="/" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
+                                <i data-lucide="layout-grid" class="w-4 h-4 text-emerald-400"></i>
+                                <span>Open Planner</span>
+                            </a>
+                            <div class="my-1 border-t border-slate-800"></div>
+                            <button type="button" onclick="logoutFromProfilePage()" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-semibold text-red-400 hover:bg-red-500/10 flex items-center gap-2.5 transition-colors">
+                                <i data-lucide="log-out" class="w-4 h-4 text-red-400"></i>
+                                <span>Log out</span>
+                            </button>
+                        </div>
+                    </div>
+                    {% else %}
+                    <a href="/" class="h-9 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-blue-600/20 transition-all active:scale-95">
+                        <i data-lucide="log-in" class="w-3.5 h-3.5"></i>
+                        <span>Sign In</span>
+                    </a>
+                    {% endif %}
+                </div>
+            </div>
+        </header>
+    </div>
+
+    <main id="profile-page-root" class="flex-1 max-w-[1550px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-3">
+        {% if not_found %}
+        <div class="bg-slate-900 border border-slate-800 rounded-3xl p-8 sm:p-10 text-center shadow-xl max-w-md mx-auto mt-8 space-y-4">
+            <div class="w-12 h-12 rounded-2xl bg-slate-800 border border-slate-700 flex items-center justify-center mx-auto text-slate-400">
+                <i data-lucide="user-x" class="w-6 h-6"></i>
+            </div>
+            <div class="space-y-1">
+                <h1 class="text-lg font-bold text-white">Profile Not Found</h1>
+                <p class="text-xs text-slate-400">No GoalPlanner user was found for <span class="font-semibold text-slate-200">@{{ requested_username }}</span>.</p>
+            </div>
+            <a href="/" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white transition-all">
+                <i data-lucide="home" class="w-3.5 h-3.5"></i>
+                <span>Go to GoalPlanner</span>
+            </a>
+        </div>
+        {% else %}
+        <script>
+            window.PROFILE_PAGE_CONFIG = {
+                username: {{ profile_user.username | tojson }},
+                isOwner: {{ is_owner | tojson }},
+                startYear: {{ profile_user.start_year | tojson }},
+                maxYear: {{ profile_user.max_year | tojson }}
+            };
+        </script>
+
+        <!-- Profile Header Card -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-4 min-w-0">
+                <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white text-xl font-black shadow-lg flex-shrink-0">
+                    {{ (profile_user.display_name or profile_user.username)[0] | upper }}
+                </div>
+                <div class="min-w-0">
+                    <h1 class="text-xl sm:text-2xl font-extrabold text-white truncate">{{ profile_user.display_name }}</h1>
+                    <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400 mt-0.5">
+                        <span class="font-semibold text-blue-400">@{{ profile_user.username }}</span>
+                        <span>•</span>
+                        <span>Member since {{ profile_user.member_since }}</span>
+                    </div>
+                </div>
+            </div>
+            {% if is_owner %}
+            <div class="flex items-center gap-2">
+                <span class="px-3 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">Your Profile</span>
+                <button type="button" onclick="openPublicEditProfileModal()" class="h-8 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 flex items-center gap-1.5 transition-all active:scale-95">
+                    <i data-lucide="pencil" class="w-3.5 h-3.5 text-blue-400"></i>
+                    <span>Edit Profile</span>
+                </button>
+            </div>
+            {% endif %}
+        </div>
+
+        {% if is_owner %}
+        <!-- Profile Heatmap Middle Bar (Owner Only) -->
+        <div id="heatmap-controls-bar" class="gp-middle-bar flex-wrap gap-y-2">
+            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full lg:w-auto min-w-0">
+                <div class="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto min-w-0">
+                    <!-- Goal / Category Segmented Pill Toggle -->
+                    <div id="heatmap-filter-mode-toggle" class="flex-shrink-0 h-7 sm:h-9 p-0.5 sm:p-1 gap-0.5 sm:gap-1 rounded-lg sm:rounded-xl bg-slate-800/80 border border-slate-700/60 flex items-center text-[11px] sm:text-xs font-semibold leading-none">
+                        <button type="button" id="heatmap-mode-btn-goal" onclick="onHeatmapFilterModeChange('goal')" class="heatmap-mode-btn active h-full px-2 sm:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all bg-blue-600 text-white shadow-sm" title="Filter by Goal">
+                            Goal
+                        </button>
+                        <button type="button" id="heatmap-mode-btn-category" onclick="onHeatmapFilterModeChange('category')" class="heatmap-mode-btn h-full px-2 sm:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all text-slate-400 hover:text-white" title="Filter by Category">
+                            Category
+                        </button>
+                    </div>
+                    <div class="flex-1 sm:flex-initial min-w-0">
+                        <select id="heatmap-task-filter" onchange="loadHeatmap()" class="bg-slate-800 text-white text-xs font-semibold rounded-xl px-3 py-1.5 border border-slate-700 cursor-pointer w-full sm:w-auto">
+                            <option value="all">All</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1 sm:gap-1.5 w-full sm:w-auto">
+                    <button id="heatmap-prev-year-btn" type="button" onclick="changeHeatmapYear(-1)" class="flex-shrink-0 h-7 w-6 sm:h-9 sm:w-9 flex items-center justify-center rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none" title="Previous Year">
+                        <i data-lucide="chevron-left" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
+                    </button>
+                    <select id="heatmap-year-select" onchange="loadHeatmap()" class="bg-slate-800 text-white text-xs font-semibold rounded-xl px-3 py-1.5 border border-slate-700 cursor-pointer">
+                        <option value="current">Current</option>
+                    </select>
+                    <button id="heatmap-next-year-btn" type="button" onclick="changeHeatmapYear(1)" class="flex-shrink-0 h-7 w-6 sm:h-9 sm:w-9 flex items-center justify-center rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none" title="Next Year">
+                        <i data-lucide="chevron-right" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
+                    </button>
+                    <button id="heatmap-today-btn" type="button" onclick="jumpToHeatmapCurrent()" class="flex-shrink-0 h-7 sm:h-9 text-[11px] sm:text-xs leading-none px-2 sm:px-3 rounded-lg sm:rounded-xl bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 font-medium border border-blue-500/20 flex items-center justify-center transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none">
+                        Today
+                    </button>
+                    <button type="button" onclick="goToHeatmapYearMonthlyGrid()" class="sm:hidden ml-auto flex-shrink-0 h-7 text-[11px] leading-none px-2.5 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 font-semibold border border-blue-500/20 flex items-center gap-1.5 transition-all" title="Go to Monthly Grid for selected year">
+                        <i data-lucide="grid-3x3" class="w-3.5 h-3.5"></i>
+                        <span>Go to Grid</span>
+                    </button>
+                </div>
+            </div>
+            <button id="heatmap-bar-go-to-grid-btn" type="button" onclick="goToHeatmapYearMonthlyGrid()" class="hidden sm:flex flex-shrink-0 h-9 text-xs leading-none px-3 rounded-xl bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 font-semibold border border-blue-500/20 items-center gap-1.5 transition-all" title="Go to Monthly Grid for selected year">
+                <i data-lucide="grid-3x3" class="w-3.5 h-3.5"></i>
+                <span>Go to Grid</span>
+            </button>
+        </div>
+        {% endif %}
+
+        <!-- Heatmap Canvas / SVG Box -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
+            <div class="flex flex-wrap items-start justify-between gap-3 mb-3">
+                <div class="space-y-0.5">
+                    <div class="text-xs sm:text-sm text-slate-300 font-medium leading-snug">
+                        <span id="stat-total-actions" class="text-lg sm:text-xl font-extrabold text-white mr-1">{{ stats.total_checkoffs }}</span>
+                        <span>Checks in <span id="heatmap-period-phrase">the past one year</span></span>
+                    </div>
+                    <div class="text-xs text-slate-400">
+                        Total active days: <span id="stat-active-days" class="font-bold text-white">{{ stats.total_active_days }}</span>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-400 flex-shrink-0 pt-0.5">
+                    <span>Less</span>
+                    <span class="w-3 h-3 rounded-sm heatmap-cell-0 inline-block"></span>
+                    <span class="w-3 h-3 rounded-sm heatmap-cell-1 inline-block"></span>
+                    <span class="w-3 h-3 rounded-sm heatmap-cell-2 inline-block"></span>
+                    <span class="w-3 h-3 rounded-sm heatmap-cell-3 inline-block"></span>
+                    <span class="w-3 h-3 rounded-sm heatmap-cell-4 inline-block"></span>
+                    <span>More</span>
+                </div>
+            </div>
+            <div id="heatmap-layout-row" class="flex items-start gap-2">
+                <div id="heatmap-day-labels" class="flex flex-col gap-1 flex-shrink-0 py-1">
+                    <!-- Rendered by heatmap.js -->
+                </div>
+                <div id="heatmap-scroll-wrap" class="flex-1 min-w-0 overflow-x-auto pb-1 custom-scrollbar">
+                    <div id="github-heatmap-container" class="w-full flex flex-col gap-2 p-1">
+                        <!-- Rendered by heatmap.js -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Streak & Consistency Metrics Cards (Draggable / Reorderable for Owner) -->
+        <div id="heatmap-stats-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div data-card-id="longest-streak" {% if is_owner %}draggable="true" ondragstart="onHeatmapCardDragStart(event)" ondragover="onHeatmapCardDragOver(event)" ondragleave="onHeatmapCardDragLeave(event)" ondrop="onHeatmapCardDrop(event)" ondragend="onHeatmapCardDragEnd(event)"{% endif %} class="heatmap-stat-card {{ 'cursor-grab active:cursor-grabbing' if is_owner else '' }} bg-slate-900 border border-slate-800 p-4 rounded-2xl transition-all">
+                <div class="flex items-center justify-between text-slate-400 text-xs font-medium mb-2">
+                    <span>Longest Streak</span>
+                    <i data-lucide="trophy" class="w-4 h-4 text-yellow-500"></i>
+                </div>
+                <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0">
+                        <div id="stat-longest-streak" class="text-2xl font-black text-yellow-500 leading-tight">0</div>
+                        <div class="stat-period-label text-[11px] text-slate-500 mt-0.5">This Year</div>
+                        <div id="stat-longest-streak-range" class="text-[10px] text-slate-400 mt-0.5 leading-snug">—</div>
+                    </div>
+                    <div class="text-right min-w-0">
+                        <div id="stat-alltime-longest-streak" class="text-2xl font-black text-yellow-500/80 leading-tight">0</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">All Time</div>
+                        <div id="stat-alltime-longest-streak-range" class="text-[10px] text-slate-400 mt-0.5 leading-snug">—</div>
+                    </div>
+                </div>
+            </div>
+
+            <div data-card-id="max-day" {% if is_owner %}draggable="true" ondragstart="onHeatmapCardDragStart(event)" ondragover="onHeatmapCardDragOver(event)" ondragleave="onHeatmapCardDragLeave(event)" ondrop="onHeatmapCardDrop(event)" ondragend="onHeatmapCardDragEnd(event)"{% endif %} class="heatmap-stat-card {{ 'cursor-grab active:cursor-grabbing' if is_owner else '' }} bg-slate-900 border border-slate-800 p-4 rounded-2xl transition-all">
+                <div class="flex items-center justify-between text-slate-400 text-xs font-medium mb-2">
+                    <span>Maximum Tasks in a Day</span>
+                    <i data-lucide="award" class="w-4 h-4 text-purple-400"></i>
+                </div>
+                <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0">
+                        <div id="stat-max-day-count" class="text-2xl font-black text-purple-400 leading-tight">0</div>
+                        <div class="stat-period-label text-[11px] text-slate-500 mt-0.5">This Year</div>
+                        <div id="stat-max-day-date" class="text-[10px] text-slate-400 mt-0.5 truncate">—</div>
+                    </div>
+                    <div class="text-right min-w-0">
+                        <div id="stat-alltime-max-day-count" class="text-2xl font-black text-purple-400/80 leading-tight">0</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">All Time</div>
+                        <div id="stat-alltime-max-day-date" class="text-[10px] text-slate-400 mt-0.5 truncate">—</div>
+                    </div>
+                </div>
+            </div>
+
+            <div data-card-id="max-month" {% if is_owner %}draggable="true" ondragstart="onHeatmapCardDragStart(event)" ondragover="onHeatmapCardDragOver(event)" ondragleave="onHeatmapCardDragLeave(event)" ondrop="onHeatmapCardDrop(event)" ondragend="onHeatmapCardDragEnd(event)"{% endif %} class="heatmap-stat-card {{ 'cursor-grab active:cursor-grabbing' if is_owner else '' }} bg-slate-900 border border-slate-800 p-4 rounded-2xl transition-all">
+                <div class="flex items-center justify-between text-slate-400 text-xs font-medium mb-2">
+                    <span>Maximum Tasks in a Month</span>
+                    <i data-lucide="bar-chart-3" class="w-4 h-4 text-cyan-400"></i>
+                </div>
+                <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0">
+                        <div id="stat-max-month-count" class="text-2xl font-black text-cyan-400 leading-tight">0</div>
+                        <div class="stat-period-label text-[11px] text-slate-500 mt-0.5">This Year</div>
+                        <div id="stat-max-month-label" class="text-[10px] text-slate-400 mt-0.5 truncate">—</div>
+                    </div>
+                    <div class="text-right min-w-0">
+                        <div id="stat-alltime-max-month-count" class="text-2xl font-black text-cyan-400/80 leading-tight">0</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">All Time</div>
+                        <div id="stat-alltime-max-month-label" class="text-[10px] text-slate-400 mt-0.5 truncate">—</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {% if is_owner %}
+        <!-- Selected Day Completed Tasks & Subtasks Grid -->
+        <div id="heatmap-day-details-card" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-3">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-2 min-w-0">
+                    <i data-lucide="check-square" class="w-4 h-4 text-emerald-400 flex-shrink-0"></i>
+                    <h3 id="heatmap-details-title" class="text-xs sm:text-sm font-bold text-white truncate">Completed Tasks</h3>
+                    <span id="heatmap-details-count" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">0 Tasks</span>
+                </div>
+                <div class="flex items-center gap-2 flex-shrink-0">
+                    <button id="heatmap-details-today-btn" type="button" onclick="selectHeatmapToday()" class="hidden text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors">
+                        Back to Today
+                    </button>
+                    <button id="heatmap-go-to-grid-btn" type="button" onclick="goToHeatmapSelectedGrid()" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 border border-blue-500/20 flex items-center gap-1.5 transition-colors">
+                        <i data-lucide="grid-3x3" class="w-3.5 h-3.5"></i>
+                        <span>Go to Grid</span>
+                    </button>
+                </div>
+            </div>
+            <div id="heatmap-details-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                <!-- Populated by heatmap.js -->
+            </div>
+        </div>
+
+        <!-- Edit Profile Modal (Owner Only) -->
+        <div id="public-edit-profile-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-base font-bold text-white flex items-center gap-2">
+                        <div class="p-2 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                            <i data-lucide="user" class="w-4 h-4"></i>
+                        </div>
+                        Edit Profile
+                    </h3>
+                    <button type="button" onclick="closePublicEditProfileModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+                <div id="public-profile-error-box" class="hidden p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs"></div>
+                <form onsubmit="submitPublicEditProfile(event)" class="space-y-3.5">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">Name *</label>
+                        <input type="text" id="public-edit-name" required maxlength="60" value="{{ profile_user.display_name }}" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">Username *</label>
+                        <input type="text" id="public-edit-username" required minlength="3" maxlength="50" pattern="[A-Za-z0-9._]+" value="{{ profile_user.username }}" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <p class="mt-1 text-[11px] text-slate-400">Letters, numbers, <code class="text-slate-300">.</code> and <code class="text-slate-300">_</code> only</p>
+                    </div>
+                    <div class="flex items-center justify-end gap-2 pt-2">
+                        <button type="button" onclick="closePublicEditProfileModal()" class="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">Cancel</button>
+                        <button type="submit" id="public-edit-save-btn" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-bold text-xs text-white shadow-md shadow-blue-600/20 transition-all active:scale-95">Save Profile</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <script>
+            function openPublicEditProfileModal() {
+                const err = document.getElementById("public-profile-error-box");
+                if (err) err.classList.add("hidden");
+                document.getElementById("public-edit-profile-modal")?.classList.remove("hidden");
+                if (window.lucide) lucide.createIcons();
+            }
+            function closePublicEditProfileModal() {
+                document.getElementById("public-edit-profile-modal")?.classList.add("hidden");
+            }
+            async function submitPublicEditProfile(e) {
+                e.preventDefault();
+                const displayName = (document.getElementById("public-edit-name")?.value || "").trim();
+                const username = (document.getElementById("public-edit-username")?.value || "").trim();
+                const errBox = document.getElementById("public-profile-error-box");
+                const btn = document.getElementById("public-edit-save-btn");
+                if (errBox) errBox.classList.add("hidden");
+                if (!displayName || !/^[A-Za-z0-9._]{3,50}$/.test(username)) {
+                    if (errBox) {
+                        errBox.textContent = !displayName
+                            ? "Name cannot be empty."
+                            : "Username must be 3-50 characters (letters, numbers, . or _ only).";
+                        errBox.classList.remove("hidden");
+                    }
+                    return;
+                }
+                if (btn) btn.disabled = true;
+                try {
+                    const res = await fetch("/api/auth/profile", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ display_name: displayName, username })
+                    });
+                    const json = await res.json();
+                    if (json.success && json.user) {
+                        window.location.href = `/${encodeURIComponent(json.user.username)}`;
+                    } else if (errBox) {
+                        errBox.textContent = json.error || "Failed to update profile.";
+                        errBox.classList.remove("hidden");
+                    }
+                } catch (err) {
+                    if (errBox) {
+                        errBox.textContent = "Network error. Please try again.";
+                        errBox.classList.remove("hidden");
+                    }
+                } finally {
+                    if (btn) btn.disabled = false;
+                }
+            }
+        </script>
+        {% endif %}
+        {% endif %}
+    </main>
+
+    <script>
+        function toggleProfileHeaderMenu(e) {
+            if (e) e.stopPropagation();
+            const menu = document.getElementById("user-dropdown-menu");
+            if (menu) menu.classList.toggle("hidden");
+        }
+        document.addEventListener("click", () => {
+            document.getElementById("user-dropdown-menu")?.classList.add("hidden");
+        });
+        async function logoutFromProfilePage() {
+            try {
+                await fetch("/api/auth/logout", { method: "POST" });
+            } catch (e) {}
+            window.location.href = "/";
+        }
+        if (window.lucide) lucide.createIcons();
+    </script>
+    <script src="/static/js/core/app.js?v=12.05"></script>
+    <script src="/static/js/profile/heatmap.js?v=12.05"></script>
+</body>
+</html>

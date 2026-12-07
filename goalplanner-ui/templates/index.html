@@ -32,8 +32,8 @@
     </script>
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
-    <link rel="stylesheet" href="/static/css/components.css?v=11.85">
-    <link rel="stylesheet" href="/static/css/style.css?v=11.85">
+    <link rel="stylesheet" href="/static/css/components.css?v=12.05">
+    <link rel="stylesheet" href="/static/css/style.css?v=12.05">
     <script>
         try {
             if (localStorage.getItem("goalplanner_grid_mode") === "yearly") {
@@ -68,17 +68,9 @@
                     <i data-lucide="table" class="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0"></i>
                     <span>Grid</span>
                 </button>
-                <button id="view-tab-heatmap" onclick="switchView('heatmap')" class="view-tab flex-1 lg:flex-initial justify-center whitespace-normal sm:whitespace-nowrap text-center leading-tight px-2 sm:px-3 py-1.5 rounded-lg flex items-center gap-1 sm:gap-1.5 transition-all text-slate-400 hover:text-white">
-                    <i data-lucide="grid" class="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0"></i>
-                    <span>Heatmap</span>
-                </button>
                 <button id="view-tab-today" onclick="switchView('today')" class="view-tab flex-1 lg:flex-initial justify-center whitespace-normal sm:whitespace-nowrap text-center leading-tight px-2 sm:px-3 py-1.5 rounded-lg flex items-center gap-1 sm:gap-1.5 transition-all text-slate-400 hover:text-white">
                     <i data-lucide="check-square" class="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0"></i>
                     <span>Checklist</span>
-                </button>
-                <button id="view-tab-yearly" onclick="switchView('yearly')" class="view-tab flex-1 lg:flex-initial justify-center whitespace-normal sm:whitespace-nowrap text-center leading-tight px-2 sm:px-3 py-1.5 rounded-lg flex items-center gap-1 sm:gap-1.5 transition-all text-slate-400 hover:text-white">
-                    <i data-lucide="bar-chart-2" class="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0"></i>
-                    <span>Yearly Stats</span>
                 </button>
             </nav>
 
@@ -114,7 +106,7 @@
 
                     <!-- Dropdown Popover -->
                     <div id="user-dropdown-menu" class="hidden absolute right-0 top-full mt-2 w-52 rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl py-1.5 z-50">
-                        <button type="button" onclick="closeUserMenu(); openProfileModal()" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
+                        <button type="button" onclick="closeUserMenu(); openUserProfilePage()" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
                             <i data-lucide="user" class="w-4 h-4 text-blue-400"></i>
                             <span>Profile</span>
                         </button>
@@ -200,8 +192,8 @@
                     </button>
                 </div>
 
-                <!-- Add Task Button (Right) -->
-                <div class="flex-shrink-0 flex items-center">
+                <!-- Add Task Button (Right, hidden on mobile in favor of floating '+' button) -->
+                <div class="hidden sm:flex flex-shrink-0 items-center">
                     <button onclick="openAddTaskModal()" class="h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] sm:text-sm leading-none font-medium flex items-center gap-0.5 sm:gap-1.5 shadow-md shadow-blue-600/20 transition-all active:scale-95">
                         <i data-lucide="plus" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
                         <span>Add</span>
@@ -213,51 +205,6 @@
     <div id="matrix-scroll-corner-mask-wrap" class="max-w-[1550px] w-full mx-auto px-4 sm:px-6 pointer-events-none">
         <div class="overflow-hidden h-4 -mb-4">
             <div id="matrix-scroll-corner-mask" class="w-full h-full rounded-t-2xl border-t border-x border-slate-800"></div>
-        </div>
-    </div>
-
-    <!-- Heatmap Controls Bar (Sticky with Header) -->
-    <div id="heatmap-controls-sticky-wrap" class="hidden gp-controls-wrap">
-        <div class="gp-controls-inner">
-            <div id="heatmap-controls-bar" class="gp-middle-bar flex-wrap">
-                <div class="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
-                    <!-- Goal / Category Segmented Pill Toggle -->
-                    <div id="heatmap-filter-mode-toggle" class="flex-shrink-0 h-7 sm:h-9 p-0.5 sm:p-1 gap-0.5 sm:gap-1 rounded-lg sm:rounded-xl bg-slate-800/80 border border-slate-700/60 flex items-center text-[11px] sm:text-xs font-semibold leading-none">
-                        <button type="button" id="heatmap-mode-btn-goal" onclick="onHeatmapFilterModeChange('goal')" class="heatmap-mode-btn active h-full px-2 sm:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all bg-blue-600 text-white shadow-sm" title="Filter by Goal">
-                            Goal
-                        </button>
-                        <button type="button" id="heatmap-mode-btn-category" onclick="onHeatmapFilterModeChange('category')" class="heatmap-mode-btn h-full px-2 sm:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all text-slate-400 hover:text-white" title="Filter by Category">
-                            Category
-                        </button>
-                    </div>
-                    <select id="heatmap-task-filter" onchange="loadHeatmap()" class="bg-slate-800 text-white text-xs font-semibold rounded-xl px-3 py-1.5 border border-slate-700 cursor-pointer">
-                        <option value="all">All</option>
-                    </select>
-                    <div class="flex items-center gap-0.5 sm:gap-1.5 flex-shrink-0">
-                        <button id="heatmap-prev-year-btn" type="button" onclick="changeHeatmapYear(-1)" class="flex-shrink-0 h-7 w-6 sm:h-9 sm:w-9 flex items-center justify-center rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none" title="Previous Year">
-                            <i data-lucide="chevron-left" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
-                        </button>
-                        <select id="heatmap-year-select" onchange="loadHeatmap()" class="bg-slate-800 text-white text-xs font-semibold rounded-xl px-3 py-1.5 border border-slate-700 cursor-pointer">
-                            <option value="current">Current</option>
-                        </select>
-                        <button id="heatmap-next-year-btn" type="button" onclick="changeHeatmapYear(1)" class="flex-shrink-0 h-7 w-6 sm:h-9 sm:w-9 flex items-center justify-center rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none" title="Next Year">
-                            <i data-lucide="chevron-right" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
-                        </button>
-                        <button id="heatmap-today-btn" type="button" onclick="jumpToHeatmapCurrent()" class="flex-shrink-0 h-7 sm:h-9 text-[11px] sm:text-xs leading-none px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 font-medium border border-blue-500/20 flex items-center justify-center transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none">
-                            Today
-                        </button>
-                    </div>
-                </div>
-                <div class="flex items-center gap-1.5 text-xs text-slate-400 flex-shrink-0">
-                    <span>Less</span>
-                    <span class="w-3 h-3 rounded-sm heatmap-cell-0 inline-block"></span>
-                    <span class="w-3 h-3 rounded-sm heatmap-cell-1 inline-block"></span>
-                    <span class="w-3 h-3 rounded-sm heatmap-cell-2 inline-block"></span>
-                    <span class="w-3 h-3 rounded-sm heatmap-cell-3 inline-block"></span>
-                    <span class="w-3 h-3 rounded-sm heatmap-cell-4 inline-block"></span>
-                    <span>More</span>
-                </div>
-            </div>
         </div>
     </div>
 
@@ -312,12 +259,12 @@
                 </div>
 
                 <div class="flex items-center gap-1 sm:gap-2 flex-shrink-0">
-                    <button id="checklist-move-uncompleted-btn" type="button" onclick="moveAllUncompletedToNextMonth()" class="flex-shrink-0 h-7 sm:h-9 px-2 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/70 text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 transition-all active:scale-95" title="Move all uncompleted tasks to next month">
+                    <button id="checklist-move-uncompleted-btn" type="button" onclick="moveAllUncompletedToNextMonth()" class="flex-shrink-0 h-7 sm:h-9 px-2 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/70 text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none" title="Move all uncompleted tasks to next month">
                         <i data-lucide="arrow-right-circle" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-400"></i>
                         <span class="hidden lg:inline">Move Uncompleted</span>
                         <span class="lg:hidden">Move</span>
                     </button>
-                    <button type="button" onclick="openChecklistAddModal()" class="flex-shrink-0 h-7 sm:h-9 px-2 sm:px-3.5 rounded-lg sm:rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 shadow-lg shadow-blue-600/20 transition-all active:scale-95">
+                    <button type="button" onclick="openChecklistAddModal()" class="hidden sm:flex h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] sm:text-sm leading-none font-medium items-center gap-0.5 sm:gap-1.5 shadow-md shadow-blue-600/20 transition-all active:scale-95">
                         <i data-lucide="plus" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
                         <span>Add</span>
                     </button>
@@ -326,28 +273,10 @@
         </div>
     </div>
 
-    <!-- Yearly Stats Controls Bar (Sticky with Header) -->
-    <div id="yearly-controls-sticky-wrap" class="hidden gp-controls-wrap">
-        <div class="gp-controls-inner">
-            <div id="yearly-controls-bar" class="gp-middle-bar">
-                <div class="flex items-center gap-2 min-w-0">
-                    <i data-lucide="calendar" class="w-4 h-4 sm:w-5 sm:h-5 text-blue-400 flex-shrink-0"></i>
-                    <div class="min-w-0">
-                        <h2 class="text-xs sm:text-sm font-bold text-white truncate">Yearly Progress & Month Breakdown</h2>
-                        <p class="hidden sm:block text-[11px] text-slate-400 truncate">Track and compare your performance across every month.</p>
-                    </div>
-                </div>
-                <select id="yearly-view-year-select" onchange="loadYearlyOverview()" class="bg-slate-800 text-white text-xs font-semibold rounded-xl px-3 py-1.5 border border-slate-700 cursor-pointer flex-shrink-0">
-                    <option value="2026">2026</option>
-                    <option value="2027">2027</option>
-                </select>
-            </div>
-        </div>
-    </div>
     </div>
 
     <!-- Main Container -->
-    <main class="flex-1 max-w-[1550px] w-full mx-auto px-4 sm:px-6 pt-0 pb-6">
+    <main class="flex-1 max-w-[1550px] w-full mx-auto px-4 sm:px-6 pt-0 pb-20 sm:pb-6">
 
         <!-- ================= VIEW 1: MONTHLY GRID MATRIX ================= -->
         <section id="view-matrix" class="space-y-2.5">
@@ -369,139 +298,23 @@
                     </table>
                 </div>
             </div>
+            <!-- Mobile Floating Add Button -->
+            <button id="matrix-mobile-fab" type="button" onclick="openAddTaskModal()" aria-label="Add Task" title="Add Task"
+                class="sm:hidden fixed bottom-5 right-5 z-40 w-12 h-12 rounded-full bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center shadow-lg shadow-blue-600/35 transition-all active:scale-95">
+                <i data-lucide="plus" class="w-6 h-6"></i>
+            </button>
         </section>
 
-        <!-- ================= VIEW 2: GITHUB-STYLE HEATMAP ================= -->
-        <section id="view-heatmap" class="hidden gp-section-stack">
-
-            <!-- Heatmap Canvas / SVG Box -->
-            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
-                <div id="heatmap-layout-row" class="flex items-start gap-2">
-                    <div id="heatmap-day-labels" class="flex flex-col flex-shrink-0 py-1" style="gap: var(--hm-cell-gap, 3px);">
-                        <!-- Rendered by heatmap.js -->
-                    </div>
-                    <div id="heatmap-scroll-wrap" class="flex-1 min-w-0 overflow-x-auto pb-1 custom-scrollbar">
-                        <div id="github-heatmap-container" class="w-full flex flex-col gap-2 p-1">
-                            <!-- Rendered by heatmap.js -->
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Streak & Consistency Metrics Cards -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-                    <div class="flex items-center justify-between text-slate-400 text-xs font-medium mb-2">
-                        <span>Longest Streak</span>
-                        <i data-lucide="trophy" class="w-4 h-4 text-yellow-500"></i>
-                    </div>
-                    <div class="flex items-start justify-between gap-3">
-                        <div class="min-w-0">
-                            <div id="stat-longest-streak" class="text-2xl font-black text-yellow-500 leading-tight">0 Days</div>
-                            <div class="stat-period-label text-[11px] text-slate-500 mt-0.5">This Year</div>
-                            <div id="stat-longest-streak-range" class="text-[10px] text-slate-400 mt-0.5 leading-snug">—</div>
-                        </div>
-                        <div class="text-right min-w-0">
-                            <div id="stat-alltime-longest-streak" class="text-2xl font-black text-yellow-500/80 leading-tight">0 Days</div>
-                            <div class="text-[11px] text-slate-500 mt-0.5">All Time</div>
-                            <div id="stat-alltime-longest-streak-range" class="text-[10px] text-slate-400 mt-0.5 leading-snug">—</div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-                    <div class="flex items-center justify-between text-slate-400 text-xs font-medium mb-2">
-                        <span>Active Days</span>
-                        <i data-lucide="calendar" class="w-4 h-4 text-blue-400"></i>
-                    </div>
-                    <div class="flex items-end justify-between gap-4">
-                        <div>
-                            <div id="stat-active-days" class="text-2xl font-black text-blue-400 leading-tight">0</div>
-                            <div class="stat-period-label text-[11px] text-slate-500 mt-0.5">This Year</div>
-                        </div>
-                        <div class="text-right">
-                            <div id="stat-alltime-active-days" class="text-2xl font-black text-blue-400/80 leading-tight">0</div>
-                            <div class="text-[11px] text-slate-500 mt-0.5">All Time</div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-                    <div class="flex items-center justify-between text-slate-400 text-xs font-medium mb-2">
-                        <span>Total Check-offs</span>
-                        <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400"></i>
-                    </div>
-                    <div class="flex items-end justify-between gap-4">
-                        <div>
-                            <div id="stat-total-actions" class="text-2xl font-black text-emerald-400 leading-tight">0</div>
-                            <div class="stat-period-label text-[11px] text-slate-500 mt-0.5">This Year</div>
-                        </div>
-                        <div class="text-right">
-                            <div id="stat-alltime-total-actions" class="text-2xl font-black text-emerald-400/80 leading-tight">0</div>
-                            <div class="text-[11px] text-slate-500 mt-0.5">All Time</div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-                    <div class="flex items-center justify-between text-slate-400 text-xs font-medium mb-2">
-                        <span>Maximum Tasks in a Day</span>
-                        <i data-lucide="award" class="w-4 h-4 text-purple-400"></i>
-                    </div>
-                    <div class="flex items-start justify-between gap-3">
-                        <div class="min-w-0">
-                            <div id="stat-max-day-count" class="text-2xl font-black text-purple-400 leading-tight">0</div>
-                            <div class="stat-period-label text-[11px] text-slate-500 mt-0.5">This Year</div>
-                            <div id="stat-max-day-date" class="text-[10px] text-slate-400 mt-0.5 truncate">—</div>
-                        </div>
-                        <div class="text-right min-w-0">
-                            <div id="stat-alltime-max-day-count" class="text-2xl font-black text-purple-400/80 leading-tight">0</div>
-                            <div class="text-[11px] text-slate-500 mt-0.5">All Time</div>
-                            <div id="stat-alltime-max-day-date" class="text-[10px] text-slate-400 mt-0.5 truncate">—</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Selected Day Completed Tasks & Subtasks Grid -->
-            <div id="heatmap-day-details-card" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-3">
-                <div class="flex items-center justify-between gap-2 flex-wrap">
-                    <div class="flex items-center gap-2 min-w-0">
-                        <i data-lucide="check-square" class="w-4 h-4 text-emerald-400 flex-shrink-0"></i>
-                        <h3 id="heatmap-details-title" class="text-xs sm:text-sm font-bold text-white truncate">Completed Tasks</h3>
-                        <span id="heatmap-details-today-badge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">Today</span>
-                        <span id="heatmap-details-count" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">0/0 Tasks</span>
-                    </div>
-                    <div class="flex items-center gap-2 flex-shrink-0">
-                        <button id="heatmap-details-today-btn" type="button" onclick="selectHeatmapToday()" class="hidden text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors">
-                            Back to Today
-                        </button>
-                        <button id="heatmap-go-to-grid-btn" type="button" onclick="goToHeatmapSelectedGrid()" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 border border-blue-500/20 flex items-center gap-1.5 transition-colors">
-                            <i data-lucide="grid-3x3" class="w-3.5 h-3.5"></i>
-                            <span>Go to Grid</span>
-                        </button>
-                    </div>
-                </div>
-                <div id="heatmap-details-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
-                    <!-- Populated by heatmap.js -->
-                </div>
-            </div>
-        </section>
-
-        <!-- ================= VIEW 3: MONTHLY CHECKLIST (LOOP-STYLE CUSTOM LISTS) ================= -->
+        <!-- ================= VIEW 2: MONTHLY CHECKLIST (LOOP-STYLE CUSTOM LISTS) ================= -->
         <section id="view-today" class="hidden gp-section-stack">
             <div id="monthly-checklist-container" class="space-y-2.5">
                 <!-- Dynamically populated by checklist.js -->
             </div>
-        </section>
-
-        <!-- ================= VIEW 4: YEARLY STATS & OVERVIEW ================= -->
-        <section id="view-yearly" class="hidden gp-section-stack">
-
-            <!-- 12-Month Cards Grid -->
-            <div id="yearly-months-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                <!-- Dynamically populated -->
-            </div>
+            <!-- Mobile Floating Add Button -->
+            <button id="checklist-mobile-fab" type="button" onclick="openChecklistAddModal()" aria-label="Add Checklist Task" title="Add Task"
+                class="sm:hidden fixed bottom-5 right-5 z-40 w-12 h-12 rounded-full bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center shadow-lg shadow-blue-600/35 transition-all active:scale-95">
+                <i data-lucide="plus" class="w-6 h-6"></i>
+            </button>
         </section>
 
     </main>
@@ -839,8 +652,16 @@
 
             <form id="change-username-form" onsubmit="handleAuthChangeUsername(event)" class="space-y-3.5">
                 <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Name *</label>
+                    <input type="text" id="profile-name-input" required maxlength="60" placeholder="e.g., Arihant Jain" autocomplete="name" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div>
                     <label class="block text-xs font-semibold text-slate-300 mb-1">Username *</label>
-                    <input type="text" id="profile-username-input" required placeholder="at least 3 characters" autocomplete="username" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <input type="text" id="profile-username-input" required minlength="3" maxlength="50" pattern="[A-Za-z0-9._]+" placeholder="letters, numbers, . or _" autocomplete="username" oninput="updateProfileUrlPreview()" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <div class="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                        <span>Letters, numbers, <code class="text-slate-300">.</code> and <code class="text-slate-300">_</code> only</span>
+                        <a id="profile-public-url-link" href="/" target="_blank" class="text-blue-400 hover:text-blue-300 font-semibold truncate">/username</a>
+                    </div>
                 </div>
                 <div class="flex items-center justify-end gap-2 pt-2">
                     <button type="button" onclick="closeProfileModal()" class="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
@@ -848,7 +669,7 @@
                     </button>
                     <button type="submit" id="change-username-submit-btn" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-bold text-xs text-white shadow-md shadow-blue-600/20 transition-all active:scale-95 flex items-center gap-1.5">
                         <i data-lucide="check" class="w-3.5 h-3.5"></i>
-                        <span>Save Username</span>
+                        <span>Save Profile</span>
                     </button>
                 </div>
             </form>
@@ -994,15 +815,6 @@
                         <span class="text-xs font-semibold text-slate-200">Checklist</span>
                     </div>
                     <input type="checkbox" id="toggle-header-today" onchange="onAppearanceToggleChange()" class="appearance-toggle-input sr-only">
-                    <span class="appearance-switch"></span>
-                </label>
-
-                <label class="flex items-center justify-between p-3 rounded-2xl bg-slate-950/60 border border-slate-800 cursor-pointer hover:border-slate-700 transition-colors">
-                    <div class="flex items-center gap-2.5">
-                        <i data-lucide="bar-chart-2" class="w-4 h-4 text-purple-400"></i>
-                        <span class="text-xs font-semibold text-slate-200">Yearly Stats</span>
-                    </div>
-                    <input type="checkbox" id="toggle-header-yearly" onchange="onAppearanceToggleChange()" class="appearance-toggle-input sr-only">
                     <span class="appearance-switch"></span>
                 </label>
 
@@ -1154,8 +966,12 @@
             <!-- Register Form -->
             <form id="register-form" onsubmit="handleAuthRegister(event)" class="space-y-3.5 hidden">
                 <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Name *</label>
+                    <input type="text" id="reg-display-name" required maxlength="60" placeholder="e.g., Arihant Jain" autocomplete="name" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div>
                     <label class="block text-xs font-semibold text-slate-300 mb-1">Choose Username *</label>
-                    <input type="text" id="reg-username" required placeholder="at least 3 characters" autocomplete="username" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <input type="text" id="reg-username" required minlength="3" maxlength="50" pattern="[A-Za-z0-9._]+" placeholder="letters, numbers, . or _" autocomplete="username" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
                 <div>
                     <label class="block text-xs font-semibold text-slate-300 mb-1">Create Password *</label>
@@ -1198,7 +1014,7 @@
                     <input type="text" id="checklist-add-title" required autocomplete="off" placeholder="e.g., Pay credit card bill" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
                 <div class="grid grid-cols-2 gap-3">
-                    <div>
+                    <div id="checklist-add-month-group">
                         <label class="block text-xs font-semibold text-slate-300 mb-1">Month</label>
                         <select id="checklist-add-month" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white">
                             <option value="1">January</option>
@@ -1215,7 +1031,7 @@
                             <option value="12">December</option>
                         </select>
                     </div>
-                    <div>
+                    <div id="checklist-add-year-group">
                         <label class="block text-xs font-semibold text-slate-300 mb-1">Year</label>
                         <select id="checklist-add-year" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white">
                             <option value="2026">2026</option>
@@ -1224,7 +1040,17 @@
                 </div>
                 <div>
                     <label class="block text-xs font-semibold text-slate-300 mb-1">Deadline (Optional)</label>
-                    <input type="date" id="checklist-add-deadline" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <input type="hidden" id="checklist-add-deadline" value="">
+                    <div class="flex items-center gap-2">
+                        <button type="button" id="checklist-add-deadline-btn" onclick="openChecklistAddDeadlinePicker(this)"
+                            class="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl px-3.5 py-2 text-xs text-left flex items-center justify-between transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <span id="checklist-add-deadline-label" class="text-slate-400">Select date (optional)</span>
+                            <i data-lucide="calendar" class="w-4 h-4 text-slate-400 flex-shrink-0"></i>
+                        </button>
+                        <button type="button" id="checklist-add-deadline-clear" onclick="clearChecklistAddDeadline()" class="hidden p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-red-400 transition-colors" title="Clear date">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
                 </div>
                 <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
                     <button type="button" onclick="closeChecklistAddModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">Cancel</button>
@@ -1251,7 +1077,7 @@
             <form onsubmit="submitChecklistMoveModal(event)" class="space-y-4">
                 <input type="hidden" id="checklist-move-item-id">
                 <div class="grid grid-cols-2 gap-3">
-                    <div>
+                    <div id="checklist-move-month-group">
                         <label class="block text-xs font-semibold text-slate-300 mb-1">Target Month</label>
                         <select id="checklist-move-month" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white">
                             <option value="1">January</option>
@@ -1268,7 +1094,7 @@
                             <option value="12">December</option>
                         </select>
                     </div>
-                    <div>
+                    <div id="checklist-move-year-group">
                         <label class="block text-xs font-semibold text-slate-300 mb-1">Target Year</label>
                         <select id="checklist-move-year" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white">
                             <option value="2026">2026</option>
@@ -1297,10 +1123,9 @@
     <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
     <!-- App Scripts -->
-    <script src="/static/js/app.js?v=11.85"></script>
-    <script src="/static/js/matrix.js?v=11.85"></script>
-    <script src="/static/js/heatmap.js?v=11.85"></script>
-    <script src="/static/js/checklist.js?v=11.85"></script>
+    <script src="/static/js/core/app.js?v=12.05"></script>
+    <script src="/static/js/grid/matrix.js?v=12.05"></script>
+    <script src="/static/js/checklist/checklist.js?v=12.05"></script>
     <script>
         document.addEventListener("DOMContentLoaded", () => {
             lucide.createIcons();

@@ -106,3 +106,146 @@ html:not(.dark) .custom-select-wrapper .custom-select-trigger:not(.gp-compact-tr
     background-color: #f8fafc !important;
     border-color: #94a3b8 !important;
 }
+
+/* Native date input fallback color-scheme */
+html.dark input[type="date"] {
+    color-scheme: dark;
+}
+
+/* Canonical Custom Themed Date Picker Popover (Dark + Light Mode) */
+.gp-date-picker {
+    position: fixed;
+    z-index: 60;
+    width: 276px;
+    max-width: calc(100vw - 16px);
+    box-sizing: border-box;
+    background-color: #0f172a;
+    border: 1px solid #334155;
+    color: #e2e8f0;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 20px 35px -5px rgba(2, 6, 23, 0.7), 0 8px 14px -6px rgba(2, 6, 23, 0.5);
+}
+
+.gp-date-picker-nav {
+    color: #94a3b8;
+    background-color: transparent;
+}
+
+.gp-date-picker-nav:hover {
+    background-color: #1e293b;
+    color: #ffffff;
+}
+
+.gp-date-picker-day {
+    color: #e2e8f0;
+    background-color: transparent;
+}
+
+.gp-date-picker-day:hover:not(.gp-date-day-selected) {
+    background-color: #1e293b;
+    color: #ffffff;
+}
+
+.gp-date-picker-day.gp-date-day-muted {
+    color: #475569;
+}
+
+.gp-date-picker-day.gp-date-day-today:not(.gp-date-day-selected) {
+    border: 1px solid rgba(59, 130, 246, 0.65);
+    color: #60a5fa;
+    font-weight: 700;
+}
+
+.gp-date-picker-day.gp-date-day-selected {
+    background-color: #2563eb;
+    color: #ffffff;
+    font-weight: 700;
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.4);
+}
+
+.gp-date-picker-footer {
+    border-top: 1px solid #1e293b;
+}
+
+.gp-date-picker-action {
+    color: #94a3b8;
+}
+
+.gp-date-picker-action:hover {
+    background-color: #1e293b;
+    color: #ffffff;
+}
+
+.gp-date-picker-action-today {
+    color: #60a5fa;
+}
+
+.gp-date-picker-action-today:hover {
+    background-color: rgba(37, 99, 235, 0.15);
+    color: #93c5fd;
+}
+
+html:not(.dark) .gp-date-picker {
+    background-color: #ffffff;
+    border-color: #cbd5e1;
+    color: #0f172a;
+    box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.12), 0 8px 10px -6px rgba(15, 23, 42, 0.06);
+}
+
+html:not(.dark) .gp-date-picker-title {
+    color: #0f172a !important;
+}
+
+html:not(.dark) .gp-date-picker-weekday {
+    color: #64748b !important;
+}
+
+html:not(.dark) .gp-date-picker-nav {
+    color: #475569;
+}
+
+html:not(.dark) .gp-date-picker-nav:hover {
+    background-color: #f1f5f9;
+    color: #0f172a;
+}
+
+html:not(.dark) .gp-date-picker-day {
+    color: #1e293b;
+}
+
+html:not(.dark) .gp-date-picker-day:hover:not(.gp-date-day-selected) {
+    background-color: #f1f5f9;
+    color: #0f172a;
+}
+
+html:not(.dark) .gp-date-picker-day.gp-date-day-muted {
+    color: #94a3b8;
+}
+
+html:not(.dark) .gp-date-picker-day.gp-date-day-today:not(.gp-date-day-selected) {
+    border-color: #2563eb;
+    color: #2563eb;
+}
+
+html:not(.dark) .gp-date-picker-footer {
+    border-top-color: #e2e8f0;
+}
+
+html:not(.dark) .gp-date-picker-action {
+    color: #475569;
+}
+
+html:not(.dark) .gp-date-picker-action:hover {
+    background-color: #f1f5f9;
+    color: #0f172a;
+}
+
+html:not(.dark) .gp-date-picker-action-today {
+    color: #2563eb;
+}
+
+html:not(.dark) .gp-date-picker-action-today:hover {
+    background-color: #eff6ff;
+    color: #1d4ed8;
+}

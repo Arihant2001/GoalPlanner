@@ -22,7 +22,11 @@ async function loadHeatmap(renderDOM = true) {
                 ? `category=${encodeURIComponent(filterVal)}`
                 : `task_id=${encodeURIComponent(filterVal)}`;
         }
-        const res = await fetch(`/api/heatmap?year=${encodeURIComponent(yearVal)}&${filterQuery}&today=${encodeURIComponent(localToday)}`);
+        let apiUrl = `/api/heatmap?year=${encodeURIComponent(yearVal)}&${filterQuery}&today=${encodeURIComponent(localToday)}`;
+        if (window.PROFILE_PAGE_CONFIG && !window.PROFILE_PAGE_CONFIG.isOwner) {
+            apiUrl = `/api/public/profile/${encodeURIComponent(window.PROFILE_PAGE_CONFIG.username)}/heatmap?year=${encodeURIComponent(yearVal)}&today=${encodeURIComponent(localToday)}`;
+        }
+        const res = await fetch(apiUrl);
         const json = await res.json();
         if (!json.success) return;
 
@@ -32,51 +36,89 @@ async function loadHeatmap(renderDOM = true) {
         const curStreakEl = document.getElementById("stat-current-streak");
         if (curStreakEl) curStreakEl.textContent = `${data.current_streak} Day${data.current_streak === 1 ? '' : 's'}`;
         const longestStreakEl = document.getElementById("stat-longest-streak");
-        if (longestStreakEl) longestStreakEl.textContent = `${data.longest_streak} Day${data.longest_streak === 1 ? '' : 's'}`;
+        if (longestStreakEl) longestStreakEl.textContent = String(data.longest_streak ?? 0);
         const activeDaysEl = document.getElementById("stat-active-days");
         if (activeDaysEl) activeDaysEl.textContent = data.total_active_days;
         const totalActionsEl = document.getElementById("stat-total-actions");
         if (totalActionsEl) totalActionsEl.textContent = data.total_completed_actions;
+        const periodPhraseEl = document.getElementById("heatmap-period-phrase");
+        if (periodPhraseEl) {
+            periodPhraseEl.textContent = yearVal === "current" ? "the past one year" : yearVal;
+        }
 
         const allTimeStreak = Number(data.all_time_longest_streak ?? data.longest_streak ?? 0);
         const allTimeStreakEl = document.getElementById("stat-alltime-longest-streak");
-        if (allTimeStreakEl) allTimeStreakEl.textContent = `${allTimeStreak} Day${allTimeStreak === 1 ? '' : 's'}`;
+        if (allTimeStreakEl) allTimeStreakEl.textContent = String(allTimeStreak);
         const allTimeActiveEl = document.getElementById("stat-alltime-active-days");
         if (allTimeActiveEl) allTimeActiveEl.textContent = data.all_time_active_days ?? data.total_active_days ?? 0;
         const allTimeTotalEl = document.getElementById("stat-alltime-total-actions");
         if (allTimeTotalEl) allTimeTotalEl.textContent = data.all_time_completed_actions ?? data.total_completed_actions ?? 0;
 
-        const formatRangeText = (s, e) => {
+        const fmtDayMonth = (iso) => {
+            if (!iso) return "";
+            const [, m, d] = iso.split("-").map(Number);
+            const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+            return `${d} ${months[m - 1]}`;
+        };
+        const formatThisYearRange = (s, e) => {
             if (!s && !e) return "—";
-            const sl = formatStreakDateLabel(s);
-            const el = formatStreakDateLabel(e);
-            if (sl && el && sl !== el) return `${sl} – ${el}`;
+            const sl = fmtDayMonth(s);
+            const el = fmtDayMonth(e);
+            if (sl && el && sl !== el) return `${sl} - ${el}`;
             return sl || el || "—";
+        };
+        const formatAllTimeRange = (s, e) => {
+            if (!s && !e) return "—";
+            if (s && e && s !== e) {
+                const sy = s.split("-")[0];
+                const ey = e.split("-")[0];
+                if (sy === ey) {
+                    return `${fmtDayMonth(s)} - ${fmtDayMonth(e)} | ${ey}`;
+                }
+                return `${fmtDayMonth(s)} ${sy} - ${fmtDayMonth(e)} ${ey}`;
+            }
+            const single = s || e;
+            const yr = single.split("-")[0];
+            return `${fmtDayMonth(single)} | ${yr}`;
         };
         const longestStreakRangeEl = document.getElementById("stat-longest-streak-range");
         if (longestStreakRangeEl) {
             longestStreakRangeEl.textContent = (data.longest_streak > 0)
-                ? formatRangeText(data.longest_streak_start, data.longest_streak_end)
+                ? formatThisYearRange(data.longest_streak_start, data.longest_streak_end)
                 : "—";
         }
         const allTimeStreakRangeEl = document.getElementById("stat-alltime-longest-streak-range");
         if (allTimeStreakRangeEl) {
             allTimeStreakRangeEl.textContent = (allTimeStreak > 0)
-                ? formatRangeText(data.all_time_longest_streak_start || data.longest_streak_start, data.all_time_longest_streak_end || data.longest_streak_end)
+                ? formatAllTimeRange(data.all_time_longest_streak_start || data.longest_streak_start, data.all_time_longest_streak_end || data.longest_streak_end)
                 : "—";
         }
 
         // Compute fallback from data.days if backend hasn't been restarted yet
         let fallbackMaxCount = 0;
         let fallbackMaxDate = null;
+        const fallbackMonthTotals = {};
         if (Array.isArray(data.days)) {
             data.days.forEach(day => {
-                if ((day.count || 0) >= fallbackMaxCount && (day.count || 0) > 0) {
-                    fallbackMaxCount = day.count;
+                const c = day.count || 0;
+                if (c >= fallbackMaxCount && c > 0) {
+                    fallbackMaxCount = c;
                     fallbackMaxDate = day.date;
+                }
+                if (c > 0 && day.date) {
+                    const ym = day.date.slice(0, 7);
+                    fallbackMonthTotals[ym] = (fallbackMonthTotals[ym] || 0) + c;
                 }
             });
         }
+        let fallbackMaxMonthCount = 0;
+        let fallbackMaxMonthYm = null;
+        Object.entries(fallbackMonthTotals).forEach(([ym, cnt]) => {
+            if (cnt > fallbackMaxMonthCount || (cnt === fallbackMaxMonthCount && (!fallbackMaxMonthYm || ym > fallbackMaxMonthYm))) {
+                fallbackMaxMonthCount = cnt;
+                fallbackMaxMonthYm = ym;
+            }
+        });
 
         const maxDayCount = Number(data.max_day_count ?? fallbackMaxCount);
         const maxDayDate = data.max_day_date || fallbackMaxDate;
@@ -98,6 +140,30 @@ async function loadHeatmap(renderDOM = true) {
                 ? (window.formatDateWithDay ? window.formatDateWithDay(dtStr) : dtStr)
                 : "—";
         }
+
+        const fmtYmLabel = (ym) => {
+            if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return "—";
+            const [y, m] = ym.split("-").map(Number);
+            const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+            return `${months[m - 1]} ${y}`;
+        };
+        const maxMonthCount = Number(data.max_month_count ?? fallbackMaxMonthCount);
+        const maxMonthYm = data.max_month_ym || fallbackMaxMonthYm;
+        const maxMonthCountEl = document.getElementById("stat-max-month-count");
+        if (maxMonthCountEl) maxMonthCountEl.textContent = maxMonthCount;
+        const maxMonthLabelEl = document.getElementById("stat-max-month-label");
+        if (maxMonthLabelEl) maxMonthLabelEl.textContent = maxMonthCount > 0 ? fmtYmLabel(maxMonthYm) : "—";
+
+        const allTimeMaxMonthCount = Number(data.all_time_max_month_count ?? maxMonthCount ?? 0);
+        const allTimeMaxMonthCountEl = document.getElementById("stat-alltime-max-month-count");
+        if (allTimeMaxMonthCountEl) allTimeMaxMonthCountEl.textContent = allTimeMaxMonthCount;
+        const allTimeMaxMonthLabelEl = document.getElementById("stat-alltime-max-month-label");
+        if (allTimeMaxMonthLabelEl) {
+            const ymStr = data.all_time_max_month_ym || (maxMonthCount > 0 ? maxMonthYm : null);
+            allTimeMaxMonthLabelEl.textContent = allTimeMaxMonthCount > 0 ? fmtYmLabel(ymStr) : "—";
+        }
+
+        applySavedHeatmapCardOrder();
 
         const periodLabelText = (yearVal === "current" || data.mode === "current") ? "This Year" : String(data.year);
         document.querySelectorAll("#view-heatmap .stat-period-label").forEach(el => {
@@ -260,22 +326,25 @@ function renderHeatmapGrid(data, localToday) {
     container.dataset.totalCols = String(totalCols);
     container.dataset.numMonths = String(numMonths);
 
-    // Render pinned day-of-week labels outside scroll container so they stay visible
+    // Render pinned day-of-week labels outside scroll container with identical 3-part vertical geometry
     const dayLabelsEl = document.getElementById("heatmap-day-labels");
     if (dayLabelsEl) {
-        let labelsHtml = "";
+        let labelsHtml = `<div class="flex flex-col" style="gap: var(--hm-cell-gap, 3px);">`;
         for (let rowIdx = 0; rowIdx < 7; rowIdx++) {
-            labelsHtml += `<span class="w-6 text-[10px] text-slate-500 font-medium select-none text-right pr-1" style="height: var(--hm-cell-size, 12px); line-height: var(--hm-cell-size, 12px);">${dayNames[rowIdx]}</span>`;
+            labelsHtml += `<span class="text-[10px] text-slate-500 font-medium select-none text-right pr-1" style="height: var(--hm-cell-size, 12px); line-height: var(--hm-cell-size, 12px);">${dayNames[rowIdx]}</span>`;
         }
-        labelsHtml += `<span class="h-4 mt-1"></span>`;
+        labelsHtml += `</div>`;
+        labelsHtml += `<span class="text-[11px] leading-4 select-none opacity-0" aria-hidden="true">M</span>`;
+        labelsHtml += `<span class="text-[10px] text-slate-400 font-semibold select-none whitespace-nowrap leading-4">Completed</span>`;
         dayLabelsEl.innerHTML = labelsHtml;
     }
 
     let gridHtml = `<div id="heatmap-grid-inner" class="flex items-start" style="gap: var(--hm-month-gap, 10px);">`;
 
-    // Separate block per month with centered month label below
+    // Separate block per month with centered month label & tasks completed count below
     monthGroups.forEach(group => {
-        gridHtml += `<div class="flex flex-col items-center gap-1.5 flex-shrink-0">`;
+        const monthTotal = group.days.reduce((sum, d) => sum + (d.count || 0), 0);
+        gridHtml += `<div class="flex flex-col items-center gap-1 flex-shrink-0">`;
         gridHtml += `<div class="flex" style="gap: var(--hm-cell-gap, 3px);">`;
 
         group.weeks.forEach(week => {
@@ -305,6 +374,7 @@ function renderHeatmapGrid(data, localToday) {
 
         gridHtml += `</div>`;
         gridHtml += `<span class="text-[11px] text-slate-400 font-medium select-none leading-4">${group.name}</span>`;
+        gridHtml += `<span class="text-[11px] font-bold text-emerald-400 select-none leading-4">${monthTotal}</span>`;
         gridHtml += `</div>`;
     });
 
@@ -346,12 +416,15 @@ function updateHeatmapResponsiveSize() {
 
     let cellGap = 3;
     let monthGap = 10;
-    let rawSize = Math.floor((avail - (totalCols - numMonths) * cellGap - Math.max(0, numMonths - 1) * monthGap) / totalCols);
+    // Use at least 64 cols / 13 months as reference so Current (62 cols, 13 mo) and full years like 2025 (63 cols, 12 mo) get identical cell sizes
+    const refCols = Math.max(totalCols, 64);
+    const refMonths = Math.max(numMonths, 13);
+    let rawSize = Math.floor((avail - (refCols - refMonths) * cellGap - Math.max(0, refMonths - 1) * monthGap) / refCols);
 
     if (rawSize < 10) {
         cellGap = 2;
         monthGap = 6;
-        rawSize = Math.floor((avail - (totalCols - numMonths) * cellGap - Math.max(0, numMonths - 1) * monthGap) / totalCols);
+        rawSize = Math.floor((avail - (refCols - refMonths) * cellGap - Math.max(0, refMonths - 1) * monthGap) / refCols);
     }
 
     const cellSize = Math.max(8, Math.min(16, rawSize));
@@ -401,6 +474,7 @@ function escapeHeatmapHtml(str) {
 }
 
 function onHeatmapCellClick(cell) {
+    if (window.PROFILE_PAGE_CONFIG && !window.PROFILE_PAGE_CONFIG.isOwner) return;
     const dateStr = cell.dataset.date;
     if (!dateStr) return;
 
@@ -423,7 +497,6 @@ function selectHeatmapToday() {
 
 function renderHeatmapDayDetails(dateStr) {
     const titleEl = document.getElementById("heatmap-details-title");
-    const todayBadge = document.getElementById("heatmap-details-today-badge");
     const countEl = document.getElementById("heatmap-details-count");
     const todayBtn = document.getElementById("heatmap-details-today-btn");
     const gridEl = document.getElementById("heatmap-details-grid");
@@ -432,9 +505,9 @@ function renderHeatmapDayDetails(dateStr) {
     const day = dateStr ? heatmapDaysByDate[dateStr] : null;
     if (!day) {
         titleEl.textContent = "Completed Tasks";
-        countEl.textContent = "0/0 Tasks";
-        if (todayBadge) todayBadge.classList.add("hidden");
+        countEl.textContent = "0 Tasks";
         if (todayBtn) todayBtn.classList.add("hidden");
+        gridEl.classList.remove("hidden");
         gridEl.innerHTML = `<div class="col-span-full text-xs text-slate-400 py-2">No activity data for this period.</div>`;
         return;
     }
@@ -443,12 +516,9 @@ function renderHeatmapDayDetails(dateStr) {
         ? window.formatDateWithDay(day.date)
         : day.date;
     titleEl.textContent = dateFormatted;
-    countEl.textContent = `${day.count}/${day.total_tasks} Tasks`;
+    countEl.textContent = `${day.count} Tasks`;
 
     const isToday = Boolean(day.is_today || (heatmapTodayStr && day.date === heatmapTodayStr));
-    if (todayBadge) {
-        todayBadge.classList.toggle("hidden", !isToday);
-    }
     if (todayBtn) {
         const canJumpToday = !isToday && Boolean(heatmapTodayStr && heatmapDaysByDate[heatmapTodayStr]);
         todayBtn.classList.toggle("hidden", !canJumpToday);
@@ -459,9 +529,11 @@ function renderHeatmapDayDetails(dateStr) {
         : (day.completed_tasks || []).map(t => ({ task_id: null, parent_id: null, title: t, parent_title: null, is_subtask: false }));
 
     if (items.length === 0) {
-        gridEl.innerHTML = `<div class="col-span-full text-xs text-slate-400 py-2">No tasks or subtasks completed on this day.</div>`;
+        gridEl.innerHTML = "";
+        gridEl.classList.add("hidden");
         return;
     }
+    gridEl.classList.remove("hidden");
 
     // Group completed tasks & subtasks hierarchically under their parent task
     const groups = [];
@@ -613,6 +685,209 @@ function goToHeatmapSelectedGrid() {
 }
 window.goToHeatmapSelectedGrid = goToHeatmapSelectedGrid;
 
+// ----------------- Draggable Mini-Cards Reordering ----------------- //
+
+const HEATMAP_CARD_ORDER_KEY = "goalplanner_heatmap_card_order";
+let draggedHeatmapCardId = null;
+
+function applySavedHeatmapCardOrder() {
+    const grid = document.getElementById("heatmap-stats-grid");
+    if (!grid) return;
+    try {
+        const saved = JSON.parse(localStorage.getItem(HEATMAP_CARD_ORDER_KEY) || "[]");
+        if (!Array.isArray(saved) || saved.length === 0) return;
+        const cardsById = {};
+        Array.from(grid.children).forEach(card => {
+            const cid = card.dataset.cardId;
+            if (cid) cardsById[cid] = card;
+        });
+        saved.forEach(cid => {
+            if (cardsById[cid]) {
+                grid.appendChild(cardsById[cid]);
+                delete cardsById[cid];
+            }
+        });
+        Object.values(cardsById).forEach(card => grid.appendChild(card));
+    } catch (e) {}
+}
+
+function saveHeatmapCardOrder() {
+    const grid = document.getElementById("heatmap-stats-grid");
+    if (!grid) return;
+    const order = Array.from(grid.children)
+        .map(el => el.dataset.cardId)
+        .filter(Boolean);
+    try {
+        localStorage.setItem(HEATMAP_CARD_ORDER_KEY, JSON.stringify(order));
+    } catch (e) {}
+}
+
+function onHeatmapCardDragStart(event) {
+    const card = event.currentTarget;
+    draggedHeatmapCardId = card.dataset.cardId;
+    setTimeout(() => card.classList.add("dragging"), 0);
+    if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", draggedHeatmapCardId || "");
+        const rect = card.getBoundingClientRect();
+        event.dataTransfer.setDragImage(card, rect.width / 2, rect.height / 2);
+    }
+}
+
+function onHeatmapCardDragOver(event) {
+    event.preventDefault();
+    const targetCard = event.currentTarget;
+    const grid = document.getElementById("heatmap-stats-grid");
+    if (!grid || !draggedHeatmapCardId || targetCard.dataset.cardId === draggedHeatmapCardId) return;
+
+    const draggedCard = grid.querySelector(`[data-card-id="${draggedHeatmapCardId}"]`);
+    if (!draggedCard) return;
+
+    const children = Array.from(grid.children);
+    const draggedIdx = children.indexOf(draggedCard);
+    const targetIdx = children.indexOf(targetCard);
+    if (draggedIdx < targetIdx) {
+        grid.insertBefore(draggedCard, targetCard.nextSibling);
+    } else {
+        grid.insertBefore(draggedCard, targetCard);
+    }
+}
+
+function onHeatmapCardDragLeave(event) {
+    event.currentTarget.classList.remove("drag-over");
+}
+
+function onHeatmapCardDrop(event) {
+    event.preventDefault();
+    event.currentTarget.classList.remove("drag-over");
+    saveHeatmapCardOrder();
+}
+
+function onHeatmapCardDragEnd(event) {
+    event.currentTarget.classList.remove("dragging");
+    document.querySelectorAll("#heatmap-stats-grid .heatmap-stat-card.drag-over").forEach(el => {
+        el.classList.remove("drag-over");
+    });
+    saveHeatmapCardOrder();
+    draggedHeatmapCardId = null;
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    applySavedHeatmapCardOrder();
+});
+
+function goToHeatmapYearMonthlyGrid() {
+    const yearSelect = document.getElementById("heatmap-year-select");
+    const val = yearSelect ? yearSelect.value : "current";
+    const targetYear = (!val || val === "current") ? new Date().getFullYear() : parseInt(val, 10);
+    if (window.navigateToMonthlyGrid) {
+        window.navigateToMonthlyGrid(targetYear);
+    }
+}
+window.goToHeatmapYearMonthlyGrid = goToHeatmapYearMonthlyGrid;
+
+window.onHeatmapCardDragStart = onHeatmapCardDragStart;
+window.onHeatmapCardDragOver = onHeatmapCardDragOver;
+window.onHeatmapCardDragLeave = onHeatmapCardDragLeave;
+window.onHeatmapCardDrop = onHeatmapCardDrop;
+window.onHeatmapCardDragEnd = onHeatmapCardDragEnd;
+
+function onHeatmapFilterModeChange(mode) {
+    if (!window.state) return;
+    window.state.heatmapFilterMode = mode === "category" ? "category" : "goal";
+    const goalBtn = document.getElementById("heatmap-mode-btn-goal");
+    const catBtn = document.getElementById("heatmap-mode-btn-category");
+    if (goalBtn && catBtn) {
+        const isCat = window.state.heatmapFilterMode === "category";
+        goalBtn.classList.toggle("active", !isCat);
+        goalBtn.classList.toggle("bg-blue-600", !isCat);
+        goalBtn.classList.toggle("text-white", !isCat);
+        goalBtn.classList.toggle("shadow-sm", !isCat);
+        goalBtn.classList.toggle("text-slate-400", isCat);
+
+        catBtn.classList.toggle("active", isCat);
+        catBtn.classList.toggle("bg-blue-600", isCat);
+        catBtn.classList.toggle("text-white", isCat);
+        catBtn.classList.toggle("shadow-sm", isCat);
+        catBtn.classList.toggle("text-slate-400", !isCat);
+    }
+
+    const select = document.getElementById("heatmap-task-filter");
+    if (select) select.value = "all";
+    populateHeatmapTaskFilter();
+    loadHeatmap(true);
+}
+
+function populateHeatmapTaskFilter() {
+    const select = document.getElementById("heatmap-task-filter");
+    if (!select || !window.state) return;
+
+    const currentVal = select.value;
+    select.innerHTML = '<option value="all">All</option>';
+
+    if (window.state.heatmapFilterMode === "category") {
+        const seen = new Set();
+        (window.state.categories || []).forEach(c => {
+            if (c && c.name && !seen.has(c.name)) {
+                seen.add(c.name);
+            }
+        });
+        (window.state.tasks || []).forEach(task => {
+            const tTitle = task.title.trim().toLowerCase();
+            if (tTitle === "goal" || tTitle === "full day" || task.parent_id) return;
+            if (task.category && !seen.has(task.category)) {
+                seen.add(task.category);
+            }
+        });
+        seen.forEach(catName => {
+            const opt = document.createElement("option");
+            opt.value = catName;
+            opt.textContent = catName;
+            select.appendChild(opt);
+        });
+    } else {
+        (window.state.tasks || []).forEach(task => {
+            const tTitle = task.title.trim().toLowerCase();
+            if (tTitle === "goal" || tTitle === "full day" || task.parent_id) return;
+            const opt = document.createElement("option");
+            opt.value = task.id;
+            opt.textContent = `${task.title} (${task.category})`;
+            select.appendChild(opt);
+        });
+    }
+
+    const validValues = new Set(Array.from(select.options).map(o => o.value));
+    select.value = validValues.has(currentVal) ? currentVal : "all";
+    if (typeof rebuildCustomSelectMenu === "function") {
+        rebuildCustomSelectMenu("heatmap-task-filter");
+    }
+}
+
+async function initProfilePage() {
+    const cfg = window.PROFILE_PAGE_CONFIG;
+    if (!cfg) return;
+    if (typeof syncAllYearDropdowns === "function") {
+        syncAllYearDropdowns({ start_year: cfg.startYear, max_year: cfg.maxYear });
+    }
+    if (cfg.isOwner && window.state) {
+        try {
+            const [catRes, taskRes] = await Promise.all([
+                fetch("/api/categories"),
+                fetch("/api/tasks")
+            ]);
+            const catJson = await catRes.json();
+            const taskJson = await taskRes.json();
+            if (catJson.success) window.state.categories = catJson.categories || [];
+            if (taskJson.success) window.state.tasks = taskJson.tasks || [];
+            populateHeatmapTaskFilter();
+        } catch (e) {}
+    }
+    loadHeatmap(true);
+}
+
+window.initProfilePage = initProfilePage;
+window.onHeatmapFilterModeChange = onHeatmapFilterModeChange;
+window.populateHeatmapTaskFilter = populateHeatmapTaskFilter;
 window.loadHeatmap = loadHeatmap;
 window.changeHeatmapYear = changeHeatmapYear;
 window.jumpToHeatmapCurrent = jumpToHeatmapCurrent;

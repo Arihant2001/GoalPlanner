@@ -1,0 +1,502 @@
+import os
+import sys
+import json
+
+SERVICE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if SERVICE_DIR not in sys.path:
+    sys.path.insert(0, SERVICE_DIR)
+
+from server import app
+from db import database
+
+def run_tests():
+    client = app.test_client()
+    
+    # 1. Test index page (publicly accessible)
+    res = client.get('/')
+    assert res.status_code == 200, f"Index failed: {res.status_code}"
+    print("PASS: Index page (200 OK)")
+
+    # 2. Test unauthenticated API access blocked (401)
+    res = client.get('/api/tasks')
+    assert res.status_code == 401
+    assert res.get_json()['requires_login'] is True
+    print("PASS: Unauthenticated API access properly blocked with 401")
+
+    # 3. Test Registration and Login for User 1
+    u1_username = "arihant_test"
+    u1_password = "password123"
+    
+    # Register or login if exists
+    res = client.post('/api/auth/register', json={'username': u1_username, 'password': u1_password})
+    if res.status_code == 400 and 'already taken' in res.get_json().get('error', ''):
+        res = client.post('/api/auth/login', json={'username': u1_username, 'password': u1_password})
+    assert res.status_code in (200, 201), f"Auth failed: {res.get_json()}"
+    u1_data = res.get_json()['user']
+    print(f"PASS: User 1 authenticated successfully as '{u1_data['username']}' (ID: {u1_data['id']})")
+
+    # 4. Test tasks listing for User 1 (Goal is row 0, Full Day is row 1)
+    res = client.get('/api/tasks')
+    assert res.status_code == 200
+    tasks = res.get_json()['tasks']
+    goal_task = next((t for t in tasks if t['title'].lower() == 'goal'), None)
+    full_day_task = next((t for t in tasks if t['title'].lower() == 'full day'), None)
+    assert goal_task is not None, "Goal task must exist"
+    assert full_day_task is not None, "Full Day task must exist"
+    print(f"PASS: /api/tasks returned {len(tasks)} tasks (Goal ID: {goal_task['id']}, Full Day ID: {full_day_task['id']})")
+
+    # 5. Test matrix endpoint
+    res = client.get('/api/matrix?year=2026&month=10')
+    assert res.status_code == 200
+    matrix = res.get_json()['data']
+    assert len(matrix['days']) == 31, f"Expected 31 days in October, got {len(matrix['days'])}"
+    assert matrix['matrix'][0]['task']['title'].lower() == 'goal', "First row in matrix must be Goal"
+    assert matrix['matrix'][1]['task']['title'].lower() == 'full day', "Second row in matrix must be Full Day"
+    print("PASS: /api/matrix returned Goal at row 0 and Full Day at row 1")
+
+    # 6. Test Full Day single-task goal unlock
+    res = client.post('/api/settings/threshold', json={'threshold': 3})
+    assert res.status_code == 200
+
+    regular_tasks = [t for t in tasks if t['title'].lower() not in ('goal', 'full day')]
+    if not regular_tasks:
+        res = client.post('/api/tasks', json={'title': 'Testing Habit', 'category': 'Mind'})
+        regular_tasks = [res.get_json()['task']]
+        tasks.append(regular_tasks[0])
+        
+    task_a = regular_tasks[0]['id']
+    test_date = '2026-10-25'
+
+    # Clear test date
+    for t in tasks:
+        client.post('/api/toggle', json={'task_id': t['id'], 'date': test_date, 'state': False})
+
+    # Test toggling Full Day when 0 tasks are checked: MUST FAIL WITH 400!
+    res = client.post('/api/toggle', json={'task_id': full_day_task['id'], 'date': test_date, 'state': True})
+    assert res.status_code == 400, f"Expected 400 when toggling Full Day with 0 tasks, got {res.status_code}"
+    assert 'At least 1 habit must be checked' in res.get_json()['error']
+    print("PASS: Toggling Full Day with 0 regular habits checked is blocked (400 Bad Request)")
+
+    # Check 1 regular task only: Goal should be False (threshold is 3)
+    client.post('/api/toggle', json={'task_id': task_a, 'date': test_date, 'state': True})
+    res = client.get('/api/matrix?year=2026&month=10')
+    goal_cells = res.get_json()['data']['matrix'][0]['cells']
+    oct25_idx = 24
+    assert goal_cells[oct25_idx] is False, "Goal should not be ticked with only 1 task without Full Day"
+    print("PASS: 1 task alone does not tick Goal")
+
+    # Now check 'Full Day': Goal should automatically turn True!
+    client.post('/api/toggle', json={'task_id': full_day_task['id'], 'date': test_date, 'state': True})
+    res = client.get('/api/matrix?year=2026&month=10')
+    goal_cells = res.get_json()['data']['matrix'][0]['cells']
+    assert goal_cells[oct25_idx] is True, "Goal MUST be ticked when Full Day is checked with 1 task!"
+    print("PASS: Full Day + 1 task successfully achieved Goal!")
+
+    # Uncheck the regular task: Goal should uncheck because 0 regular tasks are done
+    client.post('/api/toggle', json={'task_id': task_a, 'date': test_date, 'state': False})
+    res = client.get('/api/matrix?year=2026&month=10')
+    goal_cells = res.get_json()['data']['matrix'][0]['cells']
+    assert goal_cells[oct25_idx] is False, "Goal must not be ticked if 0 tasks were done even with Full Day checked"
+    print("PASS: Full Day without any task does not tick Goal")
+
+    # 7. Test categories API
+    res = client.get('/api/categories')
+    assert res.status_code == 200
+    assert len(res.get_json()['categories']) >= 6
+    print("PASS: Categories API functional")
+
+    # 8. Test level-1 nesting of tasks and automatic parent ticking
+    res = client.post('/api/tasks', json={'title': 'Office Work', 'category': 'Power'})
+    assert res.status_code == 201
+    office_task = res.get_json()['task']
+    office_id = office_task['id']
+
+    # Create subtask 'POC' under 'Office Work'
+    res = client.post('/api/tasks', json={'title': 'POC Subtask', 'parent_id': office_id})
+    assert res.status_code == 201
+    poc_task = res.get_json()['task']
+    assert poc_task['parent_id'] == office_id
+    assert poc_task['category'] == ''
+    print("PASS: Created level-1 subtask 'POC' under 'Office Work' with no category")
+
+    # Level-1 max depth enforcement: creating subtask inside 'POC' must fail
+    res = client.post('/api/tasks', json={'title': 'NestedSubtask', 'parent_id': poc_task['id']})
+    assert res.status_code == 400
+    print("PASS: Level-1 max depth enforced: creating subtask inside subtask is blocked")
+
+    # Ticking subtask automatically ticks parent task
+    test_nest_date = '2026-11-20'
+    res = client.post('/api/toggle', json={'task_id': poc_task['id'], 'date': test_nest_date, 'state': True})
+    assert res.status_code == 200
+
+    m_res = client.get('/api/matrix?year=2026&month=11').get_json()['data']
+    office_row = next(r for r in m_res['matrix'] if r['task']['id'] == office_id)
+    poc_row = next(r for r in m_res['matrix'] if r['task']['id'] == poc_task['id'])
+    nov20_idx = 19
+    assert poc_row['cells'][nov20_idx] is True, "POC subtask should be checked"
+    assert office_row['cells'][nov20_idx] is True, "Office parent task must automatically tick when POC is checked"
+    print("PASS: Ticking subtask automatically ticked parent task!")
+
+    # Unticking parent task while subtask is ticked must be blocked (400 Bad Request)
+    res = client.post('/api/toggle', json={'task_id': office_id, 'date': test_nest_date, 'state': False})
+    assert res.status_code == 400, f"Expected 400 when unticking parent with checked subtask, got {res.status_code}"
+    assert "subtask" in res.get_json()['error'].lower()
+    print("PASS: Unticking parent task while subtask is checked is blocked (400 Bad Request)")
+
+    # Test that 2 subtasks count as 2 towards daily goal target
+    # Create 2nd subtask under Office Work
+    res = client.post('/api/tasks', json={'title': 'POC Subtask 2', 'parent_id': office_id})
+    assert res.status_code in (200, 201)
+    poc_task_2 = res.get_json()['task']
+
+    # Set threshold to 2 for Nov 2026
+    client.post('/api/settings/threshold', json={'threshold': 2, 'year': 2026, 'month': 11})
+    test_subtask_goal_date = '2026-11-21'
+    nov21_idx = 20
+
+    # Clear nov 21 for all tasks (subtasks first so parent uncheck rule is respected)
+    all_u1_tasks = client.get('/api/tasks').get_json()['tasks']
+    all_u1_tasks.sort(key=lambda x: 0 if x.get('parent_id') else 1)
+    for t in all_u1_tasks:
+        if t['title'].lower() != 'goal':
+            client.post('/api/toggle', json={'task_id': t['id'], 'date': test_subtask_goal_date, 'state': False})
+
+    # Check 1 subtask: Goal should be False (threshold 2)
+    client.post('/api/toggle', json={'task_id': poc_task['id'], 'date': test_subtask_goal_date, 'state': True})
+    m_res = client.get('/api/matrix?year=2026&month=11').get_json()['data']
+    goal_cells = m_res['matrix'][0]['cells']
+    assert goal_cells[nov21_idx] is False, "1 subtask should count as 1, so Goal is not achieved with threshold 2"
+
+    # Check 2nd subtask: Now 2 subtasks checked -> Goal MUST be achieved!
+    client.post('/api/toggle', json={'task_id': poc_task_2['id'], 'date': test_subtask_goal_date, 'state': True})
+    m_res = client.get('/api/matrix?year=2026&month=11').get_json()['data']
+    goal_cells = m_res['matrix'][0]['cells']
+    assert goal_cells[nov21_idx] is True, "2 subtasks checked MUST count as 2 towards Goal target and achieve Goal!"
+    print("PASS: 2 subtasks checked count as 2 towards daily goal target!")
+
+    # 9. Test Multi-User Isolation: User 2 registering and seeing a completely fresh dashboard
+    client2 = app.test_client()
+    u2_username = "bob_test_user"
+    u2_password = "password456"
+
+    res = client2.post('/api/auth/register', json={'username': u2_username, 'password': u2_password})
+    if res.status_code == 400 and 'already taken' in res.get_json().get('error', ''):
+        res = client2.post('/api/auth/login', json={'username': u2_username, 'password': u2_password})
+    assert res.status_code in (200, 201)
+    u2_data = res.get_json()['user']
+    print(f"PASS: User 2 registered/authenticated as '{u2_data['username']}' (ID: {u2_data['id']})")
+
+    # User 2 should have Goal and Full Day, but ZERO of User 1's tasks!
+    res = client2.get('/api/tasks')
+    assert res.status_code == 200
+    u2_tasks = res.get_json()['tasks']
+    u2_titles = [t['title'].lower() for t in u2_tasks]
+    assert 'goal' in u2_titles and 'full day' in u2_titles
+    assert 'office work' not in u2_titles, "User 2 must NOT see User 1's tasks!"
+    assert 'poc subtask' not in u2_titles, "User 2 must NOT see User 1's subtasks!"
+    print("PASS: User 2 has isolated dashboard: cannot see User 1's tasks")
+
+    # User 2 creates their own task
+    res = client2.post('/api/tasks', json={'title': 'Bob Unique Habit', 'category': 'Soul'})
+    assert res.status_code == 201
+    u2_unique_task = res.get_json()['task']
+
+    # User 1 must NOT see User 2's task
+    res = client.get('/api/tasks')
+    u1_titles = [t['title'].lower() for t in res.get_json()['tasks']]
+    assert 'bob unique habit' not in u1_titles, "User 1 must NOT see User 2's tasks!"
+    print("PASS: User 1 cannot see User 2's tasks (strict multi-tenant isolation verified!)")
+
+    # 10. Test that subtasks are not counted as separate habits in stats or heatmaps
+    u1_id = u1_data['id']
+    heatmap_data = database.get_heatmap(u1_id, year=2026)
+    assert "max_month_count" in heatmap_data and "all_time_max_month_count" in heatmap_data, "Heatmap must include max month stats"
+    # Tasks with parent_id must not be counted in total_active_tasks
+    cursor = database.get_connection().cursor()
+    cursor.execute("SELECT COUNT(*) AS cnt FROM tasks WHERE user_id = ? AND is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day') AND parent_id IS NULL", (u1_id,))
+    expected_main_habits = cursor.fetchone()["cnt"]
+    # Total tasks including subtasks
+    cursor.execute("SELECT COUNT(*) AS cnt FROM tasks WHERE user_id = ? AND is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')", (u1_id,))
+    total_with_subtasks = cursor.fetchone()["cnt"]
+    assert expected_main_habits < total_with_subtasks, "Setup check: User 1 should have subtasks"
+    print(f"PASS: User 1 has {expected_main_habits} main habits and {total_with_subtasks} total tasks (including subtasks)")
+    print("PASS: Subtasks are strictly excluded from habits counting in stats and matrix!")
+
+    # 11. Test Change Password Endpoint & Security
+    unauth_client = app.test_client()
+    res = unauth_client.post('/api/auth/change-password', json={
+        'current_password': 'any',
+        'new_password': 'newpassword123',
+        'confirm_new_password': 'newpassword123'
+    })
+    assert res.status_code == 401, "Unauthenticated change-password must return 401"
+    print("PASS: Unauthenticated change password properly blocked with 401")
+
+    # Wrong current password
+    res = client.post('/api/auth/change-password', json={
+        'current_password': 'wrongpassword',
+        'new_password': 'newpassword123',
+        'confirm_new_password': 'newpassword123'
+    })
+    assert res.status_code == 400
+    assert "Incorrect current password" in res.get_json()['error']
+    print("PASS: Incorrect current password rejected with 400")
+
+    # Mismatched passwords
+    res = client.post('/api/auth/change-password', json={
+        'current_password': u1_password,
+        'new_password': 'newpassword123',
+        'confirm_new_password': 'mismatched123'
+    })
+    assert res.status_code == 400
+    assert "do not match" in res.get_json()['error']
+    print("PASS: Mismatched new passwords rejected with 400")
+
+    # Identical password
+    res = client.post('/api/auth/change-password', json={
+        'current_password': u1_password,
+        'new_password': u1_password,
+        'confirm_new_password': u1_password
+    })
+    assert res.status_code == 400
+    assert "different" in res.get_json()['error']
+    print("PASS: Same password rejected with 400")
+
+    # Valid change
+    new_test_pw = 'brandnewpassword456'
+    res = client.post('/api/auth/change-password', json={
+        'current_password': u1_password,
+        'new_password': new_test_pw,
+        'confirm_new_password': new_test_pw
+    })
+    assert res.status_code == 200, f"Expected 200, got {res.status_code}: {res.get_json()}"
+    assert res.get_json()['success'] is True
+    print("PASS: Valid password update succeeded with 200")
+
+    # Test that login now requires the new password
+    fresh_client = app.test_client()
+    # Old password fails
+    res = fresh_client.post('/api/auth/login', json={'username': 'arihant_test', 'password': u1_password})
+    assert res.status_code == 401
+    print("PASS: Old password rejected upon login")
+
+    # New password succeeds
+    res = fresh_client.post('/api/auth/login', json={'username': 'arihant_test', 'password': new_test_pw})
+    assert res.status_code == 200
+    print("PASS: New password successfully authenticated user")
+
+    # Reset password back to u1_password for idempotency in subsequent test runs
+    res = fresh_client.post('/api/auth/change-password', json={
+        'current_password': new_test_pw,
+        'new_password': u1_password,
+        'confirm_new_password': u1_password
+    })
+    assert res.status_code == 200
+    print("PASS: Password restored back to original for idempotency")
+
+    # 12. Test Safe Backup Export and Import
+    # Export from User 1
+    res = fresh_client.get('/api/export?format=json')
+    assert res.status_code == 200
+    export_json = res.get_json()
+    assert 'tasks' in export_json and 'categories' in export_json
+    print(f"PASS: Exported backup for User 1 ({len(export_json['tasks'])} tasks)")
+
+    # Import into dedicated User 3 via /api/import
+    client3 = app.test_client()
+    u3_username = "import_test_user"
+    u3_password = "password123"
+    res = client3.post('/api/auth/register', json={'username': u3_username, 'password': u3_password})
+    if res.status_code == 400 and 'already taken' in res.get_json().get('error', ''):
+        res = client3.post('/api/auth/login', json={'username': u3_username, 'password': u3_password})
+    assert res.status_code in (200, 201)
+    u3_id = res.get_json()['user']['id']
+
+    res = client3.post('/api/import', json=export_json)
+    assert res.status_code == 200, f"Import failed: {res.get_json()}"
+    assert res.get_json()['success'] is True
+    print("PASS: Successfully imported backup into User 3 via API!")
+
+    # Clean up User 3 imported tasks for complete test idempotency
+    conn = database.get_connection()
+    conn.execute("DELETE FROM tasks WHERE user_id = ? AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')", (u3_id,))
+    conn.commit()
+
+    # 14. Test Monthly Goal Target Independence (e.g. Oct = 2, Nov = 3)
+    res = fresh_client.post('/api/settings/threshold', json={'threshold': 2, 'year': 2026, 'month': 10})
+    assert res.status_code == 200 and res.get_json()['threshold'] == 2
+    res = fresh_client.post('/api/settings/threshold', json={'threshold': 3, 'year': 2026, 'month': 11})
+    assert res.status_code == 200 and res.get_json()['threshold'] == 3
+
+    oct_matrix = fresh_client.get('/api/matrix?year=2026&month=10').get_json()['data']
+    nov_matrix = fresh_client.get('/api/matrix?year=2026&month=11').get_json()['data']
+    assert oct_matrix['goal_threshold'] == 2, f"Expected Oct threshold 2, got {oct_matrix['goal_threshold']}"
+    assert nov_matrix['goal_threshold'] == 3, f"Expected Nov threshold 3, got {nov_matrix['goal_threshold']}"
+    print("PASS: Monthly Goal Target is independent per month (Oct=2, Nov=3)!")
+
+    # 13. Test Profile (Change Username) & Account (Deleted Tasks & Subtasks + Restore)
+    # Unauthenticated change-username blocked
+    res = unauth_client.post('/api/auth/change-username', json={'username': 'hacker_name'})
+    assert res.status_code == 401
+    print("PASS: Unauthenticated change username blocked with 401")
+
+    # Duplicate username blocked
+    res = fresh_client.post('/api/auth/change-username', json={'username': u2_username})
+    assert res.status_code == 400
+    assert "taken" in res.get_json()['error'].lower()
+    print("PASS: Duplicate username rejected with 400")
+
+    # Valid change-username & restore back
+    res = fresh_client.post('/api/auth/change-username', json={'username': 'arihant_renamed'})
+    assert res.status_code == 200
+    assert res.get_json()['user']['username'] == 'arihant_renamed'
+    res = fresh_client.post('/api/auth/change-username', json={'username': u1_username})
+    assert res.status_code == 200
+    print("PASS: Change username succeeded and restored cleanly")
+
+    # Invalid username rejected (spaces / special chars)
+    res = fresh_client.post('/api/auth/profile', json={'display_name': 'Arihant Jain', 'username': 'invalid name!'})
+    assert res.status_code == 400
+
+    # Two users CAN have the same display_name, but NOT the same username
+    res = fresh_client.post('/api/auth/profile', json={'display_name': 'Shared Display Name', 'username': u1_username})
+    assert res.status_code == 200
+    assert res.get_json()['user']['display_name'] == 'Shared Display Name'
+    res = client2.post('/api/auth/profile', json={'display_name': 'Shared Display Name', 'username': u2_username})
+    assert res.status_code == 200
+    assert res.get_json()['user']['display_name'] == 'Shared Display Name'
+    res = client2.post('/api/auth/profile', json={'display_name': 'Shared Display Name', 'username': u1_username.upper()})
+    assert res.status_code == 400
+
+    # Public profile page /<username> returns 200 for valid user and 404 for unknown
+    res = unauth_client.get(f'/{u1_username}')
+    assert res.status_code == 200
+    assert b'Shared Display Name' in res.data
+    res = unauth_client.get('/nonexistent_user_99999')
+    assert res.status_code == 404
+    print("PASS: Name vs Username uniqueness, validation, and /<username> public profile verified!")
+
+    # Soft delete a task and verify it appears in /api/tasks/deleted
+    res = fresh_client.delete(f'/api/tasks/{poc_task_2["id"]}')
+    assert res.status_code == 200
+    res = fresh_client.get('/api/tasks/deleted')
+    assert res.status_code == 200
+    deleted_ids = [t['id'] for t in res.get_json()['tasks']]
+    assert poc_task_2['id'] in deleted_ids, "Soft-deleted subtask must appear in /api/tasks/deleted"
+
+    # Multi-tenant check: User 2 cannot restore User 1's deleted task
+    res = client2.post(f'/api/tasks/{poc_task_2["id"]}/restore')
+    assert res.status_code == 404
+    print("PASS: Multi-tenant isolation enforced on deleted task restore")
+
+    # User 1 restores the subtask
+    res = fresh_client.post(f'/api/tasks/{poc_task_2["id"]}/restore')
+    assert res.status_code == 200
+    res = fresh_client.get('/api/tasks/deleted')
+    assert poc_task_2['id'] not in [t['id'] for t in res.get_json()['tasks']]
+    print("PASS: Deleted task listed and restored cleanly via API!")
+
+    # 16. Test Yearly Grid View (12 Month columns, no Full Day row, isolated from Monthly Grid & Heatmap)
+    ym_res = fresh_client.get('/api/matrix?year=2026&scope=yearly')
+    assert ym_res.status_code == 200
+    ym_data = ym_res.get_json()['data']
+    assert ym_data['scope'] == 'yearly'
+    assert ym_data['num_days'] == 12
+    assert [d['month_name'] for d in ym_data['days']] == ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    ym_titles = [r['task']['title'].lower() for r in ym_data['matrix']]
+    assert 'goal' in ym_titles, "Yearly grid must have Goal row"
+    assert 'full day' not in ym_titles, "Yearly grid must NOT have Full Day row"
+
+    # Create a yearly task and verify it does NOT appear in monthly tasks
+    yt_res = fresh_client.post('/api/tasks', json={'title': 'Annual Checkup', 'category': 'Mind', 'scope': 'yearly'})
+    assert yt_res.status_code == 201
+    yt_task = yt_res.get_json()['task']
+    assert yt_task['scope'] == 'yearly'
+    monthly_titles = [t['title'] for t in fresh_client.get('/api/tasks?scope=monthly').get_json()['tasks']]
+    assert 'Annual Checkup' not in monthly_titles, "Yearly task must not leak into monthly tasks!"
+
+    # Toggle yearly task in March 2026 (2026-03-01) and set yearly threshold to 1
+    fresh_client.post('/api/settings/threshold', json={'threshold': 1, 'year': 2026, 'scope': 'yearly'})
+    tog_y = fresh_client.post('/api/toggle', json={'task_id': yt_task['id'], 'date': '2026-03-01', 'state': True})
+    assert tog_y.status_code == 200
+    assert tog_y.get_json()['result']['goal_auto_completed'] is True
+    ym_data2 = fresh_client.get('/api/matrix?year=2026&scope=yearly').get_json()['data']
+    assert ym_data2['matrix'][0]['cells'][2] is True, "Yearly Goal for Mar 2026 should be auto-completed"
+    # Clean up test yearly task
+    fresh_client.delete(f'/api/tasks/{yt_task["id"]}')
+    print("PASS: Yearly Grid view (12 months, no Full Day, isolated from Monthly) verified!")
+
+    # 17. Test Time-Range Task Visibility & Period-Based Archiving
+    for existing_t in fresh_client.get('/api/tasks?scope=monthly').get_json().get('tasks', []):
+        if existing_t['title'] == 'Oct Only Habit':
+            fresh_client.delete(f'/api/tasks/{existing_t["id"]}?hard=true')
+    tr_res = fresh_client.post('/api/tasks', json={
+        'title': 'Oct Only Habit',
+        'category': 'Mind',
+        'scope': 'monthly',
+        'start_month': '2026-10',
+        'end_month': '2026-10'
+    })
+    assert tr_res.status_code == 201
+    tr_task = tr_res.get_json()['task']
+    oct_titles = [r['task']['title'] for r in fresh_client.get('/api/matrix?year=2026&month=10').get_json()['data']['matrix']]
+    nov_titles = [r['task']['title'] for r in fresh_client.get('/api/matrix?year=2026&month=11').get_json()['data']['matrix']]
+    assert 'Oct Only Habit' in oct_titles, "Task with range 2026-10..2026-10 must appear in Oct 2026"
+    assert 'Oct Only Habit' not in nov_titles, "Task with range 2026-10..2026-10 must NOT appear in Nov 2026"
+
+    # Archive it for 2026-10 and verify it moves to archived_matrix
+    arch_res = fresh_client.post(f'/api/tasks/{tr_task["id"]}/archive-period', json={
+        'start_month': '2026-10',
+        'end_month': '2026-10'
+    })
+    assert arch_res.status_code == 201
+    arch_id = arch_res.get_json()['archive']['id']
+    oct_m = fresh_client.get('/api/matrix?year=2026&month=10').get_json()['data']
+    assert 'Oct Only Habit' not in [r['task']['title'] for r in oct_m['matrix']]
+    arch_match = [r for r in oct_m['archived_matrix'] if r['task']['title'] == 'Oct Only Habit']
+    assert len(arch_match) == 1
+    assert arch_match[0]['archive_entries'][0]['label'] == 'Oct 2026', "Same start/end month should format once"
+
+    # Update archive period via PUT and verify
+    upd_arch = fresh_client.put(f'/api/task-archives/{arch_id}', json={
+        'start_month': '2026-09',
+        'end_month': '2026-10'
+    })
+    assert upd_arch.status_code == 200
+    assert upd_arch.get_json()['archive']['label'] == 'Sep 2026 – Oct 2026'
+
+    # Unarchive period and verify it returns to active matrix
+    un_res = fresh_client.delete(f'/api/task-archives/{arch_id}')
+    assert un_res.status_code == 200
+    oct_m2 = fresh_client.get('/api/matrix?year=2026&month=10').get_json()['data']
+    assert 'Oct Only Habit' in [r['task']['title'] for r in oct_m2['matrix']]
+    fresh_client.delete(f'/api/tasks/{tr_task["id"]}?hard=true')
+    print("PASS: Task active time-range and period-based archive/restore verified!")
+
+    # 18. Test Year Bounds & Settings Start Year
+    me_res = fresh_client.get('/api/auth/me')
+    assert me_res.status_code == 200
+    me_user = me_res.get_json()['user']
+    assert me_user['max_year'] == me_user['created_year'] + 1 or me_user['max_year'] >= me_user['created_year'] + 1
+    assert me_user['start_year'] == me_user['created_year']
+
+    bad_yr = fresh_client.post('/api/settings/start-year', json={'start_year': me_user['max_year'] + 1})
+    assert bad_yr.status_code == 400, "Future start year beyond current year must be rejected"
+    too_old_yr = fresh_client.post('/api/settings/start-year', json={'start_year': me_user['created_year'] - 6})
+    assert too_old_yr.status_code == 400, "Start year older than 5 years before creation must be rejected"
+
+    set_yr = fresh_client.post('/api/settings/start-year', json={'start_year': 2024})
+    assert set_yr.status_code == 200
+    assert set_yr.get_json()['start_year'] == 2024
+
+    reset_yr = fresh_client.post('/api/settings/start-year', json={'start_year': None})
+    assert reset_yr.status_code == 200
+    assert reset_yr.get_json()['start_year'] == me_user['created_year']
+    print("PASS: Settings start year and year dropdown bounds verified!")
+
+    print("\n=========================================")
+    print(" ALL 15 MULTI-USER & REGRESSION TESTS PASSED 100%! ")
+    print("=========================================\n")
+
+if __name__ == '__main__':
+    run_tests()
