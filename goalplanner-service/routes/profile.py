@@ -24,6 +24,17 @@ def get_heatmap_endpoint():
     return jsonify({"success": True, "data": data})
 
 
+@profile_bp.route("/api/users/search", methods=["GET"])
+def search_users_endpoint():
+    query = request.args.get("q", "")
+    try:
+        limit = int(request.args.get("limit", 5))
+    except (TypeError, ValueError):
+        limit = 5
+    users = database.search_users(query=query, limit=min(max(limit, 1), 10))
+    return jsonify({"success": True, "users": users})
+
+
 @profile_bp.route("/api/public/profile/<username>/heatmap", methods=["GET"])
 def public_profile_heatmap_endpoint(username):
     if not database.USERNAME_REGEX.match(username) or username.lower() in database.RESERVED_USERNAMES:
@@ -57,19 +68,59 @@ def public_profile_heatmap_endpoint(username):
     return jsonify({"success": True, "data": data})
 
 
-def _get_viewer_user(owner_id=None, owner_streak=None):
+def _get_viewer_user(owner_id=None, owner_streak=None, owner_today_met=None):
     viewer_id = session.get("user_id")
     if not viewer_id:
         return None
     v_row = database.get_user_by_id(viewer_id)
     if not v_row:
         return None
-    v_streak = owner_streak if (owner_id == viewer_id and owner_streak is not None) else database.get_heatmap(viewer_id).get("current_streak", 0)
+    if owner_id == viewer_id and owner_streak is not None:
+        v_streak = owner_streak
+        v_today_met = bool(owner_today_met)
+    else:
+        hm = database.get_heatmap(viewer_id)
+        v_streak = hm.get("current_streak", 0)
+        v_today_met = bool(hm.get("today_goal_met", False))
     return {
         "username": v_row["username"],
         "display_name": v_row.get("display_name") or v_row["username"],
         "streak": v_streak,
+        "today_goal_met": v_today_met,
     }
+
+
+@profile_bp.route("/api/profile/<username>", methods=["GET"])
+def profile_overview_api(username):
+    if not database.USERNAME_REGEX.match(username) or username.lower() in database.RESERVED_USERNAMES:
+        return jsonify({"success": False, "error": "Profile not found"}), 404
+    user = database.get_user_by_username(username)
+    if not user:
+        return jsonify({"success": False, "error": "Profile not found"}), 404
+
+    heatmap = database.get_heatmap(user["id"])
+    bounds = database.get_user_year_bounds(user["id"])
+    created_raw = str(user.get("created_at") or "")
+    member_since = created_raw[:10] if len(created_raw) >= 10 else "—"
+    is_owner = session.get("user_id") == user["id"]
+
+    return jsonify({
+        "success": True,
+        "is_owner": is_owner,
+        "profile_user": {
+            "username": user["username"],
+            "display_name": user.get("display_name") or user["username"],
+            "member_since": member_since,
+            "start_year": bounds.get("start_year", datetime.now().year),
+            "max_year": bounds.get("max_year", datetime.now().year + 1),
+        },
+        "stats": {
+            "current_streak": heatmap.get("current_streak", 0),
+            "longest_streak": heatmap.get("all_time_longest_streak", 0),
+            "total_active_days": heatmap.get("total_active_days", 0),
+            "total_checkoffs": heatmap.get("total_completed_actions", 0),
+        },
+    })
 
 
 @profile_bp.route("/<username>")
@@ -114,7 +165,11 @@ def public_profile_page(username):
         if not d.get("is_future")
     ]
     is_owner = session.get("user_id") == user["id"]
-    viewer_user = _get_viewer_user(owner_id=user["id"], owner_streak=stats["current_streak"])
+    viewer_user = _get_viewer_user(
+        owner_id=user["id"],
+        owner_streak=stats["current_streak"],
+        owner_today_met=heatmap.get("today_goal_met", False),
+    )
     return render_template(
         "profile.html",
         not_found=False,

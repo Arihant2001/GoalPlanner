@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>GoalPlanner - Daily Habit & Goal Matrix</title>
+    <title>GoalPlanner - Daily Goal Matrix</title>
     <link rel="icon" type="image/svg+xml" href="/static/icons/favicon.svg">
     <link rel="alternate icon" type="image/png" href="/static/icons/favicon.png">
     <link rel="shortcut icon" href="/static/icons/favicon.ico">
@@ -32,8 +32,8 @@
     </script>
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
-    <link rel="stylesheet" href="/static/css/components.css?v=12.05">
-    <link rel="stylesheet" href="/static/css/style.css?v=12.05">
+    <link rel="stylesheet" href="/static/css/components.css?v=12.12">
+    <link rel="stylesheet" href="/static/css/style.css?v=12.12">
     <script>
         try {
             if (localStorage.getItem("goalplanner_grid_mode") === "yearly") {
@@ -48,7 +48,7 @@
     <div id="top-sticky-chrome" class="gp-top-chrome">
     <!-- Top Navigation Bar -->
     <header class="relative z-20 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-3 py-2.5 sm:px-6 sm:py-3">
-        <div class="max-w-[1550px] mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div class="relative max-w-[1550px] mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
             
             <!-- Logo & Brand (Clean, without version label) -->
             <div class="order-1 flex items-center gap-2.5 sm:gap-3">
@@ -63,19 +63,36 @@
             </div>
 
             <!-- View Mode Switcher -->
-            <nav class="order-3 lg:order-2 w-full lg:w-auto flex items-stretch sm:items-center gap-1 sm:gap-1.5 bg-slate-800/80 p-1 rounded-xl border border-slate-700/60 text-[11px] sm:text-sm font-medium">
-                <button id="view-tab-matrix" onclick="switchView('matrix')" class="view-tab active flex-1 lg:flex-initial justify-center whitespace-normal sm:whitespace-nowrap text-center leading-tight px-2 sm:px-3 py-1.5 rounded-lg flex items-center gap-1 sm:gap-1.5 transition-all text-white bg-blue-600 shadow-sm">
-                    <i data-lucide="table" class="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0"></i>
+            <nav class="order-3 lg:order-2 w-full lg:w-auto lg:absolute lg:left-1/2 lg:-translate-x-1/2 flex items-stretch sm:items-center gap-1 sm:gap-1.5 bg-slate-800/80 p-1 rounded-xl border border-slate-700/60 text-xs sm:text-sm font-medium">
+                <button id="view-tab-matrix" onclick="switchView('matrix')" class="view-tab active flex-1 lg:flex-initial justify-center whitespace-normal sm:whitespace-nowrap text-center leading-tight px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-lg flex items-center gap-1.5 transition-all text-white bg-blue-600 shadow-sm">
+                    <i data-lucide="table" class="w-4 h-4 flex-shrink-0"></i>
                     <span>Grid</span>
                 </button>
-                <button id="view-tab-today" onclick="switchView('today')" class="view-tab flex-1 lg:flex-initial justify-center whitespace-normal sm:whitespace-nowrap text-center leading-tight px-2 sm:px-3 py-1.5 rounded-lg flex items-center gap-1 sm:gap-1.5 transition-all text-slate-400 hover:text-white">
-                    <i data-lucide="check-square" class="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0"></i>
+                <button id="view-tab-today" onclick="switchView('today')" class="view-tab flex-1 lg:flex-initial justify-center whitespace-normal sm:whitespace-nowrap text-center leading-tight px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-lg flex items-center gap-1.5 transition-all text-slate-400 hover:text-white">
+                    <i data-lucide="check-square" class="w-4 h-4 flex-shrink-0"></i>
                     <span>Checklist</span>
                 </button>
             </nav>
 
-            <!-- Actions: Streak & User Menu -->
+            <!-- Actions: Search Profile, Streak & User Menu -->
             <div class="order-2 lg:order-3 flex items-center gap-2 ml-auto lg:ml-0">
+                <!-- Search Profile Bar (Desktop inline, Mobile icon + popover) -->
+                <div id="profile-search-wrap" class="relative flex items-center" onclick="event.stopPropagation()">
+                    <button id="profile-search-mobile-btn" type="button" onclick="toggleProfileSearchMenu(event)" class="sm:hidden h-9 w-9 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 border border-slate-700/60 text-slate-300 hover:text-white flex items-center justify-center shadow-sm transition-all" title="Search Profile" aria-label="Search Profile">
+                        <i data-lucide="search" class="w-4 h-4 text-blue-400"></i>
+                    </button>
+                    <div class="hidden sm:flex relative items-center">
+                        <i data-lucide="search" class="w-3.5 h-3.5 text-blue-400 absolute left-3 pointer-events-none"></i>
+                        <input type="text" id="profile-search-input" autocomplete="off" placeholder="Search profile..." onfocus="openProfileSearchSuggestions()" oninput="onProfileSearchInput(this.value)" onkeydown="onProfileSearchKeydown(event)" class="h-9 w-48 xl:w-64 2xl:w-72 bg-slate-800/70 hover:bg-slate-800 border border-slate-700/60 rounded-xl pl-8 pr-3 text-xs font-medium text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                    </div>
+                    <div id="profile-search-popover" class="hidden fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 w-[calc(100vw-24px)] sm:w-72 max-w-xs rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-2.5 sm:p-2 z-50">
+                        <div class="sm:hidden relative mb-2">
+                            <i data-lucide="search" class="w-3.5 h-3.5 text-blue-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                            <input type="text" id="profile-search-input-mobile" autocomplete="off" placeholder="Search name or username..." oninput="onProfileSearchInput(this.value)" onkeydown="onProfileSearchKeydown(event)" class="w-full h-9 bg-slate-950 border border-slate-800 rounded-xl pl-8 pr-3 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div id="profile-search-suggestions" class="space-y-1 max-h-60 overflow-y-auto custom-scrollbar"></div>
+                    </div>
+                </div>
                 <!-- Streak Badge with Hover Card -->
                 <div id="streak-header-badge" class="flex relative group items-center">
                     <div id="streak-pill" class="h-9 px-2.5 sm:px-3 rounded-xl bg-slate-800/70 border border-slate-700/60 text-slate-400 flex items-center gap-1.5 text-sm font-bold shadow-sm cursor-default transition-all">
@@ -143,7 +160,7 @@
             <div id="matrix-controls-bar" class="gp-middle-bar">
                 
                 <!-- Date Selector (Left) -->
-                <div class="flex items-center gap-0.5 sm:gap-2 min-w-0">
+                <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
                     <!-- Monthly / Yearly Segmented Pill Toggle -->
                     <div id="grid-mode-toggle" class="flex-shrink-0 h-7 sm:h-9 p-0.5 sm:p-1 gap-0.5 sm:gap-1 rounded-lg sm:rounded-xl bg-slate-800/80 border border-slate-700/60 flex items-center text-[11px] sm:text-xs font-semibold leading-none">
                         <button type="button" id="grid-mode-btn-monthly" onclick="onGridModeChange('monthly')" class="grid-mode-btn active h-full px-1.5 md:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all bg-blue-600 text-white shadow-sm" title="Daily Grid">
@@ -160,7 +177,7 @@
                         <i data-lucide="chevron-left" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
                     </button>
                     
-                    <div class="flex items-center gap-0.5 sm:gap-2">
+                    <div class="flex items-center gap-1.5 sm:gap-2">
                         <select id="matrix-month-select" onchange="onDateSelectChange()" class="bg-slate-800 text-white font-semibold text-sm rounded-xl px-3 py-1.5 border border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer">
                             <option value="1">January</option>
                             <option value="2">February</option>
@@ -212,7 +229,7 @@
     <div id="today-controls-sticky-wrap" class="hidden gp-controls-wrap">
         <div class="gp-controls-inner">
             <div id="today-controls-bar" class="gp-middle-bar">
-                <div class="flex items-center gap-0.5 sm:gap-2 min-w-0">
+                <div class="flex items-center gap-1 sm:gap-2 min-w-0">
                     <!-- Monthly / Yearly Segmented Pill Toggle -->
                     <div id="checklist-mode-toggle" class="flex-shrink-0 h-7 sm:h-9 p-0.5 sm:p-1 gap-0.5 sm:gap-1 rounded-lg sm:rounded-xl bg-slate-800/80 border border-slate-700/60 flex items-center text-[11px] sm:text-xs font-semibold leading-none">
                         <button type="button" id="checklist-mode-btn-monthly" onclick="onChecklistModeChange('monthly')" class="checklist-mode-btn active h-full px-1.5 md:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all bg-blue-600 text-white shadow-sm" title="Monthly Checklist">
@@ -229,7 +246,7 @@
                         <i data-lucide="chevron-left" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
                     </button>
 
-                    <div class="flex items-center gap-0.5 sm:gap-2">
+                    <div class="flex items-center gap-1 sm:gap-2">
                         <select id="checklist-month-select" onchange="onChecklistDateSelectChange()" class="bg-slate-800 text-white font-semibold text-sm rounded-xl px-3 py-1.5 border border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer">
                             <option value="1">January</option>
                             <option value="2">February</option>
@@ -317,49 +334,17 @@
             </button>
         </section>
 
+        <!-- ================= VIEW 3: PROFILE & HEATMAP (IN-PLACE SPA) ================= -->
+        <section id="view-profile" class="hidden gp-section-stack pt-[0.625rem]">
+            {% set profile_user = None %}
+            {% set stats = None %}
+            {% set is_owner = True %}
+            {% include "partials/profile_content.html" %}
+        </section>
+
     </main>
 
     <!-- ================= MODALS ================= -->
-
-    <!-- Categories Management Modal (z-60 to always display above task modal) -->
-    <div id="categories-modal" class="fixed inset-0 z-[60] bg-black/70 backdrop-blur-md hidden flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] flex flex-col">
-            <div class="flex items-center justify-between pb-3 border-b border-slate-800 flex-shrink-0">
-                <h3 class="text-base font-bold text-white flex items-center gap-2">
-                    <i data-lucide="palette" class="w-5 h-5 text-purple-400"></i>
-                    Manage Categories & Colors
-                </h3>
-                <button onclick="closeCategoriesModal()" class="text-slate-400 hover:text-white p-1">
-                    <i data-lucide="x" class="w-5 h-5"></i>
-                </button>
-            </div>
-
-            <p class="text-xs text-slate-400 flex-shrink-0">Create and customize categories. Any task assigned to a category automatically inherits its color badge.</p>
-
-            <!-- Add New Category Inline Form -->
-            <div class="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-2 flex-shrink-0">
-                <div class="text-xs font-semibold text-slate-300">Add New Category</div>
-                <div class="flex items-center gap-2">
-                    <input type="text" id="new-cat-name" placeholder="Category name (e.g. Health, Work)..." class="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-purple-500">
-                    <input type="color" id="new-cat-color" value="#3b82f6" class="w-8 h-8 rounded-lg cursor-pointer bg-transparent border-0 p-0" title="Pick Category Color">
-                    <button onclick="handleAddCategory()" class="px-3.5 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-semibold transition-all">
-                        Add
-                    </button>
-                </div>
-            </div>
-
-            <!-- Existing Categories List -->
-            <div class="flex-1 overflow-y-auto space-y-2 pr-1 custom-scrollbar" id="categories-list-container">
-                <!-- Dynamically rendered -->
-            </div>
-
-            <div class="pt-3 border-t border-slate-800 flex justify-end flex-shrink-0">
-                <button onclick="closeCategoriesModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition-all">
-                    Done
-                </button>
-            </div>
-        </div>
-    </div>
 
     <!-- Add / Edit Task Modal -->
     <div id="task-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
@@ -587,44 +572,6 @@
         </div>
     </div>
 
-    <!-- Backup & Export Modal (z-60 to stack cleanly over Account Modal) -->
-    <div id="backup-modal" class="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
-            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
-                <h3 class="text-base font-bold text-white flex items-center gap-2">
-                    <i data-lucide="database" class="w-5 h-5 text-indigo-400"></i>
-                    Data Backup & Export
-                </h3>
-                <button onclick="closeBackupModal()" class="text-slate-400 hover:text-white p-1">
-                    <i data-lucide="x" class="w-5 h-5"></i>
-                </button>
-            </div>
-
-            <p class="text-xs text-slate-400">You can download your entire progress history or import an existing backup file anytime.</p>
-
-            <div class="space-y-3 pt-2">
-                <div class="flex gap-2">
-                    <a href="/api/export?format=json" download class="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-xs font-semibold text-center text-slate-200 transition-all flex items-center justify-center gap-2">
-                        <i data-lucide="file-json" class="w-4 h-4 text-amber-400"></i>
-                        Export JSON Backup
-                    </a>
-                    <a href="/api/export?format=csv" download class="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-xs font-semibold text-center text-slate-200 transition-all flex items-center justify-center gap-2">
-                        <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-400"></i>
-                        Export CSV
-                    </a>
-                </div>
-
-                <div class="border-t border-slate-800 pt-4">
-                    <label class="block text-xs font-semibold text-slate-300 mb-2">Restore / Import Backup</label>
-                    <input type="file" id="backup-file-input" accept=".json" class="block w-full text-xs text-slate-400 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-500 cursor-pointer">
-                    <button onclick="handleBackupImport()" class="w-full mt-2.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition-all">
-                        Upload & Restore Data
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
     <!-- Profile Modal (Change Username) -->
     <div id="profile-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
@@ -670,244 +617,6 @@
                     <button type="submit" id="change-username-submit-btn" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-bold text-xs text-white shadow-md shadow-blue-600/20 transition-all active:scale-95 flex items-center gap-1.5">
                         <i data-lucide="check" class="w-3.5 h-3.5"></i>
                         <span>Save Profile</span>
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <!-- Account Modal (Deleted Tasks & Subtasks, Change Password, Backup & Export) -->
-    <div id="account-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 max-h-[88vh] flex flex-col animate-in fade-in zoom-in-95 duration-200">
-            <div class="flex items-center justify-between pb-3 border-b border-slate-800 flex-shrink-0">
-                <div>
-                    <h3 class="text-base font-bold text-white flex items-center gap-2">
-                        <div class="p-2 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                            <i data-lucide="shield" class="w-4 h-4"></i>
-                        </div>
-                        Account & Data
-                    </h3>
-                    <p class="text-[11px] text-slate-400 mt-1">Account created: <span id="account-created-at-label" class="text-slate-200 font-semibold">-</span></p>
-                </div>
-                <button type="button" onclick="closeAccountModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
-                    <i data-lucide="x" class="w-4 h-4"></i>
-                </button>
-            </div>
-
-            <div class="space-y-4 overflow-y-auto custom-scrollbar pr-1 flex-1">
-                <!-- Quick Actions: Change Password & Backup -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button type="button" onclick="openChangePasswordModal()" class="p-3.5 rounded-2xl bg-slate-950/60 hover:bg-slate-800/80 border border-slate-800 text-left transition-all flex items-center gap-3 group">
-                        <div class="p-2.5 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 group-hover:scale-105 transition-transform">
-                            <i data-lucide="key" class="w-4 h-4"></i>
-                        </div>
-                        <div>
-                            <div class="text-xs font-bold text-white">Change Password</div>
-                            <div class="text-[11px] text-slate-400">Update login password</div>
-                        </div>
-                    </button>
-
-                    <button type="button" onclick="openBackupModal()" class="p-3.5 rounded-2xl bg-slate-950/60 hover:bg-slate-800/80 border border-slate-800 text-left transition-all flex items-center gap-3 group">
-                        <div class="p-2.5 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 group-hover:scale-105 transition-transform">
-                            <i data-lucide="download" class="w-4 h-4"></i>
-                        </div>
-                        <div>
-                            <div class="text-xs font-bold text-white">Backup & Export</div>
-                            <div class="text-[11px] text-slate-400">JSON / CSV & restore</div>
-                        </div>
-                    </button>
-                </div>
-
-                <!-- Deleted Tasks & Subtasks -->
-                <div class="border-t border-slate-800 pt-4 space-y-2.5">
-                    <div class="flex items-center justify-between">
-                        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                            <i data-lucide="trash-2" class="w-3.5 h-3.5 text-slate-400"></i>
-                            Deleted Tasks & Subtasks
-                        </h4>
-                        <span id="deleted-tasks-count" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-medium">0</span>
-                    </div>
-                    <div id="deleted-tasks-list" class="space-y-2 max-h-60 overflow-y-auto custom-scrollbar pr-1">
-                        <div class="text-center py-6 text-xs text-slate-500">Loading...</div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Settings Modal -->
-    <div id="settings-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
-            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
-                <h3 class="text-base font-bold text-white flex items-center gap-2">
-                    <div class="p-2 rounded-xl bg-sky-500/10 text-sky-400 border border-sky-500/20">
-                        <i data-lucide="settings" class="w-4 h-4"></i>
-                    </div>
-                    Settings
-                </h3>
-                <button type="button" onclick="closeSettingsModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
-                    <i data-lucide="x" class="w-4 h-4"></i>
-                </button>
-            </div>
-
-            <div class="space-y-2.5">
-                <div class="flex items-center justify-between">
-                    <label for="settings-start-year-select" class="text-xs font-bold uppercase tracking-wider text-slate-400">Planner Start Year</label>
-                    <button type="button" onclick="resetSettingsStartYear()" class="text-[11px] font-medium text-sky-400 hover:text-sky-300 transition-colors">Reset to Default</button>
-                </div>
-                <p class="text-[11px] text-slate-400 leading-relaxed">
-                    Defaults to the year your account was created (<span id="settings-created-year-label" class="text-slate-200 font-semibold">2026</span>).
-                </p>
-                <select id="settings-start-year-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white cursor-pointer"></select>
-            </div>
-
-            <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
-                <button type="button" onclick="closeSettingsModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition-all">
-                    Cancel
-                </button>
-                <button type="button" onclick="saveSettingsModal()" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shadow-md shadow-blue-600/30 transition-all cursor-pointer">
-                    Save
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Appearance Modal (Header Visibility Toggles) -->
-    <div id="appearance-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
-            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
-                <h3 class="text-base font-bold text-white flex items-center gap-2">
-                    <div class="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                        <i data-lucide="sliders" class="w-4 h-4"></i>
-                    </div>
-                    Appearance
-                </h3>
-                <button type="button" onclick="closeAppearanceModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
-                    <i data-lucide="x" class="w-4 h-4"></i>
-                </button>
-            </div>
-
-            <!-- Theme Selector -->
-            <div class="space-y-2">
-                <div class="text-xs font-bold uppercase tracking-wider text-slate-400">Theme</div>
-                <div class="grid grid-cols-3 gap-2 p-1 rounded-2xl bg-slate-950/60 border border-slate-800">
-                    <button type="button" id="theme-opt-system" onclick="setThemeMode('system')" class="theme-mode-btn py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all text-slate-400 hover:text-white">
-                        <i data-lucide="monitor" class="w-3.5 h-3.5"></i>
-                        <span>System</span>
-                    </button>
-                    <button type="button" id="theme-opt-light" onclick="setThemeMode('light')" class="theme-mode-btn py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all text-slate-400 hover:text-white">
-                        <i data-lucide="sun" class="w-3.5 h-3.5"></i>
-                        <span>Light</span>
-                    </button>
-                    <button type="button" id="theme-opt-dark" onclick="setThemeMode('dark')" class="theme-mode-btn py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all text-slate-400 hover:text-white">
-                        <i data-lucide="moon" class="w-3.5 h-3.5"></i>
-                        <span>Dark</span>
-                    </button>
-                </div>
-            </div>
-
-            <div class="border-t border-slate-800 pt-3 space-y-2.5">
-                <div class="text-xs font-bold uppercase tracking-wider text-slate-400">Header Items</div>
-                <p class="text-[11px] text-slate-400">Grid and Heatmap always remain pinned in the header.</p>
-                <label class="flex items-center justify-between p-3 rounded-2xl bg-slate-950/60 border border-slate-800 cursor-pointer hover:border-slate-700 transition-colors">
-                    <div class="flex items-center gap-2.5">
-                        <i data-lucide="check-square" class="w-4 h-4 text-blue-400"></i>
-                        <span class="text-xs font-semibold text-slate-200">Checklist</span>
-                    </div>
-                    <input type="checkbox" id="toggle-header-today" onchange="onAppearanceToggleChange()" class="appearance-toggle-input sr-only">
-                    <span class="appearance-switch"></span>
-                </label>
-
-                <label class="flex items-center justify-between p-3 rounded-2xl bg-slate-950/60 border border-slate-800 cursor-pointer hover:border-slate-700 transition-colors">
-                    <div class="flex items-center gap-2.5">
-                        <i data-lucide="flame" class="w-4 h-4 text-amber-400"></i>
-                        <span class="text-xs font-semibold text-slate-200">Daily Streak Badge</span>
-                    </div>
-                    <input type="checkbox" id="toggle-header-streak" onchange="onAppearanceToggleChange()" class="appearance-toggle-input sr-only">
-                    <span class="appearance-switch"></span>
-                </label>
-            </div>
-
-            <div class="flex justify-end pt-1">
-                <button type="button" onclick="closeAppearanceModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition-colors">
-                    Done
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Confirm Permanent Delete Modal (z-90 to stack cleanly over Account Modal) -->
-    <div id="confirm-delete-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4" style="z-index: 90;">
-        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
-            <div class="flex items-start gap-3">
-                <div class="p-2.5 rounded-xl bg-red-500/10 text-red-400 border border-red-500/20 flex-shrink-0">
-                    <i data-lucide="alert-triangle" class="w-5 h-5"></i>
-                </div>
-                <div class="space-y-1">
-                    <h3 id="confirm-delete-title" class="text-sm font-bold text-white">Delete Forever</h3>
-                    <p id="confirm-delete-message" class="text-xs text-slate-300 leading-relaxed">Permanently delete this item and all its check-in history? This cannot be undone.</p>
-                </div>
-            </div>
-            <div class="flex items-center justify-end gap-2 pt-2">
-                <button type="button" onclick="closeConfirmDeleteModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition-colors">
-                    Cancel
-                </button>
-                <button type="button" id="confirm-delete-ok-btn" onclick="executePermanentDeleteTask()" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-bold text-white shadow-md shadow-red-600/25 transition-all active:scale-95">
-                    OK
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Change Password Modal (z-60 to stack cleanly over Account Modal) -->
-    <div id="password-modal" class="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
-            <!-- Modal Header -->
-            <div class="flex items-center justify-between">
-                <h3 class="text-base font-bold text-white flex items-center gap-2">
-                    <div class="p-2 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                        <i data-lucide="key" class="w-4 h-4"></i>
-                    </div>
-                    Change Password
-                </h3>
-                <button type="button" onclick="closeChangePasswordModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
-                    <i data-lucide="x" class="w-4 h-4"></i>
-                </button>
-            </div>
-
-            <!-- Error Notification Box -->
-            <div id="password-error-box" class="hidden p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
-                <i data-lucide="alert-circle" class="w-4 h-4 flex-shrink-0 text-red-400"></i>
-                <span id="password-error-text"></span>
-            </div>
-
-            <!-- Success Notification Box -->
-            <div id="password-success-box" class="hidden p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2">
-                <i data-lucide="check-circle" class="w-4 h-4 flex-shrink-0 text-emerald-400"></i>
-                <span id="password-success-text"></span>
-            </div>
-
-            <!-- Form -->
-            <form id="change-password-form" onsubmit="handleAuthChangePassword(event)" class="space-y-3.5">
-                <div>
-                    <label class="block text-xs font-semibold text-slate-300 mb-1">Current Password *</label>
-                    <input type="password" id="change-current-password" required placeholder="••••••••" autocomplete="current-password" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-300 mb-1">New Password *</label>
-                    <input type="password" id="change-new-password" required placeholder="at least 6 characters" autocomplete="new-password" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-300 mb-1">Confirm New Password *</label>
-                    <input type="password" id="change-confirm-password" required placeholder="re-enter new password" autocomplete="new-password" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
-                </div>
-                <div class="flex items-center justify-end gap-2 pt-2">
-                    <button type="button" onclick="closeChangePasswordModal()" class="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
-                        Cancel
-                    </button>
-                    <button type="submit" id="change-password-submit-btn" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 font-bold text-xs text-slate-950 shadow-md shadow-amber-500/20 transition-all active:scale-95 flex items-center gap-1.5">
-                        <i data-lucide="check" class="w-3.5 h-3.5"></i>
-                        <span>Update Password</span>
                     </button>
                 </div>
             </form>
@@ -1119,13 +828,13 @@
         </div>
     </div>
 
-    <!-- Floating Toast Container -->
-    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+    {% include "partials/user_modals.html" %}
 
     <!-- App Scripts -->
-    <script src="/static/js/core/app.js?v=12.05"></script>
-    <script src="/static/js/grid/matrix.js?v=12.05"></script>
-    <script src="/static/js/checklist/checklist.js?v=12.05"></script>
+    <script src="/static/js/core/app.js?v=12.12"></script>
+    <script src="/static/js/grid/matrix.js?v=12.12"></script>
+    <script src="/static/js/checklist/checklist.js?v=12.12"></script>
+    <script src="/static/js/profile/heatmap.js?v=12.12"></script>
     <script>
         document.addEventListener("DOMContentLoaded", () => {
             lucide.createIcons();

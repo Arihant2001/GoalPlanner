@@ -547,6 +547,7 @@ html:not(.dark) header button:not(.view-tab):not(.bg-blue-600):not(.user-menu-it
 }
 
 html:not(.dark) #user-dropdown-menu,
+html:not(.dark) #profile-search-popover,
 html:not(.dark) #category-filter-menu,
 html:not(.dark) .checklist-row-menu {
     background-color: #ffffff !important;
@@ -576,14 +577,23 @@ html:not(.dark) #category-filter-list .category-filter-option:hover {
 }
 
 html:not(.dark) #user-dropdown-menu button:not(.text-red-400),
+html:not(.dark) #profile-search-popover .profile-search-item,
 html:not(.dark) .checklist-row-menu button:not(.text-red-400) {
     color: #334155 !important;
     background-color: transparent !important;
 }
 
 html:not(.dark) #user-dropdown-menu button:not(.text-red-400):hover,
+html:not(.dark) #profile-search-popover .profile-search-item:hover,
 html:not(.dark) .checklist-row-menu button:not(.text-red-400):hover {
     background-color: #f1f5f9 !important;
+    color: #0f172a !important;
+}
+
+html:not(.dark) #profile-search-input,
+html:not(.dark) #profile-search-input-mobile {
+    background-color: #ffffff !important;
+    border-color: #cbd5e1 !important;
     color: #0f172a !important;
 }
 

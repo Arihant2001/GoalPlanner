@@ -67,7 +67,7 @@ function onAuthSuccess(user) {
         userSection.classList.remove("hidden");
         userSection.classList.add("flex");
     }
-    if (nameDisplay) nameDisplay.textContent = user.display_name || user.username;
+    if (nameDisplay) nameDisplay.textContent = user.username;
     
     hideAuthModal();
     const urlParams = new URLSearchParams(window.location.search);
@@ -88,12 +88,18 @@ function onAuthSuccess(user) {
     if (window.location.search && window.history && window.history.replaceState) {
         window.history.replaceState({}, "", "/");
     }
+    const reqOpenModal = urlParams.get("open");
     const initialView = reqView === "today" ? "today" : "matrix";
     loadCategories().then(() => {
         loadTasks();
     });
     loadThreshold();
+    refreshHeaderStreak();
     switchView(initialView);
+    if (reqOpenModal === "account" && typeof openAccountModal === "function") openAccountModal();
+    else if (reqOpenModal === "categories" && typeof openCategoriesModal === "function") openCategoriesModal();
+    else if (reqOpenModal === "appearance" && typeof openAppearanceModal === "function") openAppearanceModal();
+    else if (reqOpenModal === "settings" && typeof openSettingsModal === "function") openSettingsModal();
 }
 
 function showAuthModal() {
@@ -627,7 +633,7 @@ async function updateGoalThreshold(newThreshold) {
 
 // ----------------- View Navigation ----------------- //
 
-function switchView(viewName) {
+function switchView(viewName, profileUsername = null, pushHistory = true) {
     state.activeView = viewName;
 
     document.querySelectorAll(".view-tab").forEach(tab => {
@@ -647,23 +653,43 @@ function switchView(viewName) {
     if (matrixCtrlWrap) matrixCtrlWrap.classList.toggle("hidden", viewName !== "matrix");
     const matrixCornerMask = document.getElementById("matrix-scroll-corner-mask-wrap");
     if (matrixCornerMask) matrixCornerMask.classList.toggle("hidden", viewName !== "matrix");
-    const heatmapCtrlWrap = document.getElementById("heatmap-controls-sticky-wrap");
-    if (heatmapCtrlWrap) heatmapCtrlWrap.classList.toggle("hidden", viewName !== "heatmap");
     const todayCtrlWrap = document.getElementById("today-controls-sticky-wrap");
     if (todayCtrlWrap) todayCtrlWrap.classList.toggle("hidden", viewName !== "today");
-    const viewHeatmap = document.getElementById("view-heatmap");
-    if (viewHeatmap) viewHeatmap.classList.toggle("hidden", viewName !== "heatmap");
     const viewToday = document.getElementById("view-today");
     if (viewToday) viewToday.classList.toggle("hidden", viewName !== "today");
+    const viewProfile = document.getElementById("view-profile");
+    if (viewProfile) viewProfile.classList.toggle("hidden", viewName !== "profile");
+
+    if (viewName === "profile") {
+        const targetUname = profileUsername || (state.user && state.user.username);
+        if (window.openProfileView && targetUname) {
+            window.openProfileView(targetUname, pushHistory);
+        }
+        return;
+    }
+
+    document.title = "GoalPlanner - Daily Goal Matrix";
+    if (pushHistory && window.location.pathname !== "/" && window.history && window.history.pushState) {
+        window.history.pushState({ view: viewName }, "", "/");
+    }
 
     if (viewName === "matrix") {
         if (window.loadMatrix) window.loadMatrix();
-    } else if (viewName === "heatmap") {
-        if (window.loadHeatmap) window.loadHeatmap();
     } else if (viewName === "today") {
         if (window.loadMonthlyChecklist) loadMonthlyChecklist();
     }
 }
+
+window.addEventListener("popstate", (event) => {
+    if (!document.getElementById("view-profile")) return;
+    const path = window.location.pathname.replace(/^\/+|\/+$/g, "");
+    if (path) {
+        switchView("profile", decodeURIComponent(path), false);
+    } else {
+        const v = (event.state && event.state.view === "today") ? "today" : "matrix";
+        switchView(v, null, false);
+    }
+});
 
 // ----------------- Month / Year / Mode Navigation ----------------- //
 
@@ -1624,6 +1650,99 @@ function formatDateWithDay(dateInput) {
 }
 window.formatDateWithDay = formatDateWithDay;
 
+// ----------------- Header Streak Badge ----------------- //
+
+function formatStreakDateLabel(isoDate) {
+    if (!isoDate) return "";
+    if (window.formatDateShort) return window.formatDateShort(isoDate);
+    const [y, m, d] = isoDate.split("-").map(Number);
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return `${d} ${months[m - 1]}, ${y}`;
+}
+
+function updateHeaderStreakBadge(streakCount, startDate, endDate, todayGoalMet = false) {
+    const pill = document.getElementById("streak-pill");
+    const flame = document.getElementById("streak-flame-icon");
+    const counter = document.getElementById("streak-counter-text");
+    const hoverTitle = document.getElementById("streak-hover-title");
+    const hoverSub = document.getElementById("streak-hover-subtitle");
+    const hoverIcon = document.getElementById("streak-hover-icon");
+    const hoverIconWrap = document.getElementById("streak-hover-icon-wrap");
+
+    if (counter) counter.textContent = String(streakCount || 0);
+
+    const hasStreak = Number(streakCount) > 0;
+    const isColored = Boolean(todayGoalMet) && hasStreak;
+    if (pill) {
+        pill.classList.toggle("streak-active", isColored);
+        if (isColored) {
+            pill.classList.remove("text-slate-400");
+            pill.classList.add("text-amber-400");
+        } else {
+            pill.classList.add("text-slate-400");
+            pill.classList.remove("text-amber-400");
+        }
+    }
+
+    if (flame) {
+        if (isColored) {
+            flame.classList.remove("text-slate-400");
+            flame.classList.add("text-amber-500", "fill-amber-500/30");
+        } else {
+            flame.classList.add("text-slate-400");
+            flame.classList.remove("text-amber-500", "fill-amber-500/30");
+        }
+    }
+
+    if (hoverTitle && hoverSub) {
+        if (hasStreak) {
+            hoverTitle.textContent = `${streakCount} Day${streakCount === 1 ? "" : "s"} Streak`;
+            hoverTitle.className = isColored ? "text-sm font-bold text-amber-400" : "text-sm font-bold text-slate-300";
+            const startLabel = formatStreakDateLabel(startDate);
+            const endLabel = formatStreakDateLabel(endDate);
+            const rangeText = (startLabel && endLabel && startLabel !== endLabel)
+                ? `${startLabel} – ${endLabel}`
+                : (startLabel || "Active streak");
+            hoverSub.textContent = isColored ? rangeText : `${rangeText} • Complete today's goal to extend`;
+        } else {
+            hoverTitle.textContent = "0 Streaks";
+            hoverTitle.className = "text-sm font-bold text-slate-400";
+            hoverSub.textContent = "Now or Never! Complete your daily goal today.";
+        }
+    }
+
+    if (hoverIcon && hoverIconWrap) {
+        if (isColored) {
+            hoverIcon.classList.remove("text-slate-500");
+            hoverIcon.classList.add("text-amber-500", "fill-amber-500/30");
+            hoverIconWrap.classList.remove("bg-slate-800");
+            hoverIconWrap.classList.add("bg-amber-500/10");
+        } else {
+            hoverIcon.classList.add("text-slate-500");
+            hoverIcon.classList.remove("text-amber-500", "fill-amber-500/30");
+            hoverIconWrap.classList.add("bg-slate-800");
+            hoverIconWrap.classList.remove("bg-amber-500/10");
+        }
+    }
+}
+
+async function refreshHeaderStreak() {
+    try {
+        const localToday = getClientLocalTodayStr();
+        const res = await fetch(`/api/heatmap?year=current&task_id=all&today=${encodeURIComponent(localToday)}`, { cache: "no-store" });
+        const json = await res.json();
+        if (!json.success || !json.data) return;
+        const data = json.data;
+        const todayGoalMet = data.today_goal_met !== undefined
+            ? Boolean(data.today_goal_met)
+            : (data.current_streak_end === localToday);
+        updateHeaderStreakBadge(data.current_streak, data.current_streak_start, data.current_streak_end, todayGoalMet);
+    } catch (err) {}
+}
+
+window.updateHeaderStreakBadge = updateHeaderStreakBadge;
+window.refreshHeaderStreak = refreshHeaderStreak;
+
 // ----------------- Custom Themed Date Picker Popover ----------------- //
 
 let gpDatePickerState = null;
@@ -2356,9 +2475,132 @@ document.addEventListener("keydown", (e) => {
 });
 
 // 1. Profile Page Navigation & Modal (Name & Username)
+let profileSearchTimer = null;
+
+function closeProfileSearchMenu() {
+    const pop = document.getElementById("profile-search-popover");
+    if (pop) pop.classList.add("hidden");
+}
+
+function getActiveProfileSearchInput() {
+    if (window.innerWidth < 640) {
+        return document.getElementById("profile-search-input-mobile") || document.getElementById("profile-search-input");
+    }
+    return document.getElementById("profile-search-input") || document.getElementById("profile-search-input-mobile");
+}
+
+function openProfileSearchSuggestions() {
+    const pop = document.getElementById("profile-search-popover");
+    if (!pop) return;
+    const userMenu = document.getElementById("user-dropdown-menu");
+    if (userMenu) userMenu.classList.add("hidden");
+    pop.classList.remove("hidden");
+    const inp = getActiveProfileSearchInput();
+    fetchAndRenderProfileSearch(inp ? inp.value : "");
+}
+
+function toggleProfileSearchMenu(event) {
+    if (event) event.stopPropagation();
+    const pop = document.getElementById("profile-search-popover");
+    if (!pop) return;
+    if (pop.classList.contains("hidden")) {
+        openProfileSearchSuggestions();
+        const inp = getActiveProfileSearchInput();
+        if (inp) setTimeout(() => inp.focus(), 30);
+    } else {
+        pop.classList.add("hidden");
+    }
+}
+
+function onProfileSearchInput(val) {
+    const dInp = document.getElementById("profile-search-input");
+    const mInp = document.getElementById("profile-search-input-mobile");
+    if (dInp && dInp.value !== val) dInp.value = val;
+    if (mInp && mInp.value !== val) mInp.value = val;
+    clearTimeout(profileSearchTimer);
+    profileSearchTimer = setTimeout(() => {
+        fetchAndRenderProfileSearch(val);
+    }, 150);
+}
+
+function navigateToProfileByUsername(username) {
+    if (!username) return;
+    closeProfileSearchMenu();
+    if (document.getElementById("view-profile")) {
+        switchView("profile", username, true);
+    } else {
+        window.location.href = `/${encodeURIComponent(username)}`;
+    }
+}
+
+function onProfileSearchKeydown(event) {
+    if (event.key === "Escape") {
+        closeProfileSearchMenu();
+        return;
+    }
+    if (event.key === "Enter") {
+        event.preventDefault();
+        const firstBtn = document.querySelector("#profile-search-suggestions .profile-search-item");
+        const activeInp = getActiveProfileSearchInput();
+        const inpVal = (activeInp?.value || "").trim();
+        if (firstBtn && firstBtn.dataset.username) {
+            navigateToProfileByUsername(firstBtn.dataset.username);
+        } else if (inpVal) {
+            navigateToProfileByUsername(inpVal);
+        }
+    }
+}
+
+async function fetchAndRenderProfileSearch(query) {
+    const listEl = document.getElementById("profile-search-suggestions");
+    if (!listEl) return;
+    try {
+        const res = await fetch(`/api/users/search?q=${encodeURIComponent((query || "").trim())}&limit=5`, { cache: "no-store" });
+        const json = await res.json();
+        const users = (json && json.success && Array.isArray(json.users)) ? json.users : [];
+        if (users.length === 0) {
+            listEl.innerHTML = `<div class="px-2.5 py-2 text-xs text-slate-400 text-center">No matching profiles found.</div>`;
+            return;
+        }
+        listEl.innerHTML = users.map(u => {
+            const safeName = escapeHtmlSafe(u.display_name || u.username);
+            const safeUname = escapeHtmlSafe(u.username);
+            const initial = escapeHtmlSafe((u.display_name || u.username || "?")[0].toUpperCase());
+            return `
+                <button type="button" data-username="${safeUname}" onclick="navigateToProfileByUsername(this.dataset.username)"
+                    class="profile-search-item w-full px-2.5 py-2 rounded-xl hover:bg-slate-800 flex items-center gap-2.5 text-left transition-colors">
+                    <div class="w-7 h-7 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 flex items-center justify-center text-xs font-bold flex-shrink-0">${initial}</div>
+                    <div class="min-w-0 flex-1">
+                        <div class="text-xs font-semibold text-white truncate">${safeName}</div>
+                        <div class="text-[11px] text-slate-400 truncate">@${safeUname}</div>
+                    </div>
+                </button>
+            `;
+        }).join("");
+    } catch (e) {
+        listEl.innerHTML = `<div class="px-2.5 py-2 text-xs text-red-400 text-center">Search failed.</div>`;
+    }
+}
+
+if (!window._profileSearchDocListenerAdded) {
+    document.addEventListener("click", () => closeProfileSearchMenu());
+    window._profileSearchDocListenerAdded = true;
+}
+
+window.openProfileSearchSuggestions = openProfileSearchSuggestions;
+window.toggleProfileSearchMenu = toggleProfileSearchMenu;
+window.closeProfileSearchMenu = closeProfileSearchMenu;
+window.onProfileSearchInput = onProfileSearchInput;
+window.onProfileSearchKeydown = onProfileSearchKeydown;
+window.navigateToProfileByUsername = navigateToProfileByUsername;
+
 function openUserProfilePage() {
     if (state.user && state.user.username) {
-        window.location.href = `/${encodeURIComponent(state.user.username)}`;
+        if (document.getElementById("view-profile")) {
+            switchView("profile", state.user.username, true);
+        } else {
+            window.location.href = `/${encodeURIComponent(state.user.username)}`;
+        }
     } else {
         openProfileModal();
     }
@@ -2441,7 +2683,7 @@ async function handleAuthChangeUsername(event) {
         if (json.success && json.user) {
             state.user = json.user;
             const nameDisplay = document.getElementById("current-username-display");
-            if (nameDisplay) nameDisplay.textContent = json.user.display_name || json.user.username;
+            if (nameDisplay) nameDisplay.textContent = json.user.username;
             updateProfileUrlPreview();
             if (succBox && succText) {
                 succText.textContent = json.message || "Profile updated!";

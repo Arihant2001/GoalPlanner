@@ -345,6 +345,41 @@ def get_user_by_id(user_id):
     conn.close()
     return dict(row) if row else None
 
+def search_users(query: str = "", limit: int = 5):
+    clean_q = (query or "").strip()
+    safe_limit = max(1, min(int(limit or 5), 20))
+    conn = get_connection()
+    cursor = conn.cursor()
+    if not clean_q:
+        cursor.execute("""
+        SELECT username, COALESCE(NULLIF(TRIM(display_name), ''), username) AS display_name
+        FROM users
+        ORDER BY created_at DESC, id DESC
+        LIMIT ?
+        """, (safe_limit,))
+    else:
+        escaped = clean_q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like_any = f"%{escaped}%"
+        like_prefix = f"{escaped}%"
+        cursor.execute("""
+        SELECT username, COALESCE(NULLIF(TRIM(display_name), ''), username) AS display_name
+        FROM users
+        WHERE LOWER(username) LIKE LOWER(?) ESCAPE '\\'
+           OR LOWER(COALESCE(display_name, '')) LIKE LOWER(?) ESCAPE '\\'
+        ORDER BY
+            CASE
+                WHEN LOWER(username) = LOWER(?) THEN 0
+                WHEN LOWER(username) LIKE LOWER(?) ESCAPE '\\' THEN 1
+                WHEN LOWER(COALESCE(display_name, '')) LIKE LOWER(?) ESCAPE '\\' THEN 2
+                ELSE 3
+            END,
+            id DESC
+        LIMIT ?
+        """, (like_any, like_any, clean_q, like_prefix, like_prefix, safe_limit))
+    rows = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+    return rows
+
 def get_user_password_hash(user_id):
     conn = get_connection()
     cursor = conn.cursor()

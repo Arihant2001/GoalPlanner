@@ -93,7 +93,8 @@ async function loadMatrix() {
 
         renderMatrix(currentMatrixData);
 
-        // Always refresh monthly streak badge & heatmap in background (even when viewing Yearly grid)
+        // Always refresh monthly streak badge in background (even when viewing Yearly grid)
+        if (window.refreshHeaderStreak) window.refreshHeaderStreak();
         if (window.loadHeatmap) window.loadHeatmap(false);
 
     } catch (err) {
@@ -1242,8 +1243,11 @@ async function onMatrixCellChange(checkbox) {
             showToast(json.error || "Failed to save checkmark", "error");
             checkbox.checked = !isChecked;
         } else {
-            // Silently update heatmap and streak in background (monthly grid only)
-            if ((!currentMatrixData || currentMatrixData.scope !== "yearly") && window.loadHeatmap) window.loadHeatmap(false);
+            // Silently update streak badge in background (monthly grid only)
+            if (!currentMatrixData || currentMatrixData.scope !== "yearly") {
+                if (window.refreshHeaderStreak) window.refreshHeaderStreak();
+                else if (window.loadHeatmap) window.loadHeatmap(false);
+            }
         }
     } catch (err) {
         showToast("Network error syncing task", "error");

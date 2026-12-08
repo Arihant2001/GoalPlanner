@@ -170,11 +170,16 @@ async function loadHeatmap(renderDOM = true) {
             el.textContent = periodLabelText;
         });
 
-        // Update Header Streak Badge & Hover Popover
-        const todayGoalMet = data.today_goal_met !== undefined
-            ? Boolean(data.today_goal_met)
-            : (data.current_streak_end === localToday);
-        updateHeaderStreakBadge(data.current_streak, data.current_streak_start, data.current_streak_end, todayGoalMet);
+        // Update Header Streak Badge & Hover Popover (only when viewing own unfiltered profile)
+        const isOwnUnfiltered = (!window.PROFILE_PAGE_CONFIG || window.PROFILE_PAGE_CONFIG.isOwner) && filterVal === "all";
+        if (isOwnUnfiltered) {
+            const todayGoalMet = data.today_goal_met !== undefined
+                ? Boolean(data.today_goal_met)
+                : (data.current_streak_end === localToday);
+            if (typeof window.updateHeaderStreakBadge === "function") {
+                window.updateHeaderStreakBadge(data.current_streak, data.current_streak_start, data.current_streak_end, todayGoalMet);
+            }
+        }
 
         if (renderDOM) {
             renderHeatmapGrid(data, localToday);
@@ -182,80 +187,6 @@ async function loadHeatmap(renderDOM = true) {
 
     } catch (err) {
         console.error("Failed to load heatmap:", err);
-    }
-}
-
-function formatStreakDateLabel(isoDate) {
-    if (!isoDate) return "";
-    if (window.formatDateShort) return window.formatDateShort(isoDate);
-    const [y, m, d] = isoDate.split("-").map(Number);
-    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    return `${d} ${months[m - 1]}, ${y}`;
-}
-
-function updateHeaderStreakBadge(streakCount, startDate, endDate, todayGoalMet = false) {
-    const pill = document.getElementById("streak-pill");
-    const flame = document.getElementById("streak-flame-icon");
-    const counter = document.getElementById("streak-counter-text");
-    const hoverTitle = document.getElementById("streak-hover-title");
-    const hoverSub = document.getElementById("streak-hover-subtitle");
-    const hoverIcon = document.getElementById("streak-hover-icon");
-    const hoverIconWrap = document.getElementById("streak-hover-icon-wrap");
-
-    if (counter) counter.textContent = String(streakCount || 0);
-
-    const hasStreak = Number(streakCount) > 0;
-    const isColored = Boolean(todayGoalMet) && hasStreak;
-    if (pill) {
-        pill.classList.toggle("streak-active", isColored);
-        if (isColored) {
-            pill.classList.remove("text-slate-400");
-            pill.classList.add("text-amber-400");
-        } else {
-            pill.classList.add("text-slate-400");
-            pill.classList.remove("text-amber-400");
-        }
-    }
-
-    if (flame) {
-        if (isColored) {
-            flame.classList.remove("text-slate-400");
-            flame.classList.add("text-amber-500", "fill-amber-500/30");
-        } else {
-            flame.classList.add("text-slate-400");
-            flame.classList.remove("text-amber-500", "fill-amber-500/30");
-        }
-    }
-
-    if (hoverTitle && hoverSub) {
-        if (hasStreak) {
-            hoverTitle.textContent = `${streakCount} Day${streakCount === 1 ? "" : "s"} Streak`;
-            hoverTitle.className = isColored ? "text-sm font-bold text-amber-400" : "text-sm font-bold text-slate-300";
-            const startLabel = formatStreakDateLabel(startDate);
-            const endLabel = formatStreakDateLabel(endDate);
-            const rangeText = (startLabel && endLabel && startLabel !== endLabel)
-                ? `${startLabel} – ${endLabel}`
-                : (startLabel || "Active streak");
-            hoverSub.textContent = isColored ? rangeText : `${rangeText} • Complete today's goal to extend`;
-        } else {
-            hoverTitle.textContent = "0 Streaks";
-            hoverTitle.className = "text-sm font-bold text-slate-400";
-            hoverSub.textContent = "Now or Never! Complete your daily goal today.";
-        }
-    }
-
-    if (hoverIcon && hoverIconWrap) {
-        if (isColored) {
-            hoverIcon.classList.remove("text-slate-500");
-            hoverIcon.classList.add("text-amber-500", "fill-amber-500/30");
-            hoverIconWrap.classList.remove("bg-slate-800");
-            hoverIconWrap.classList.add("bg-amber-500/10");
-        } else {
-            hoverIcon.classList.add("text-slate-500");
-            hoverIcon.classList.remove("text-amber-500", "fill-amber-500/30");
-            hoverIconWrap.classList.add("bg-slate-800");
-            hoverIconWrap.classList.remove("bg-amber-500/10");
-        }
     }
 }
 
@@ -428,7 +359,8 @@ function updateHeatmapResponsiveSize() {
     }
 
     const cellSize = Math.max(8, Math.min(16, rawSize));
-    const targetEl = layoutRow || container;
+    const boxCard = document.getElementById("heatmap-box-card");
+    const targetEl = boxCard || layoutRow || container;
     targetEl.style.setProperty("--hm-cell-size", `${cellSize}px`);
     targetEl.style.setProperty("--hm-cell-gap", `${cellGap}px`);
     targetEl.style.setProperty("--hm-month-gap", `${monthGap}px`);
@@ -869,6 +801,18 @@ async function initProfilePage() {
     if (typeof syncAllYearDropdowns === "function") {
         syncAllYearDropdowns({ start_year: cfg.startYear, max_year: cfg.maxYear });
     }
+    if (window.state) {
+        try {
+            const meRes = await fetch("/api/auth/me", { cache: "no-store" });
+            const meJson = await meRes.json();
+            if (meJson && meJson.success && meJson.user) {
+                window.state.user = meJson.user;
+                if (typeof syncAllYearDropdowns === "function") {
+                    syncAllYearDropdowns(meJson.user);
+                }
+            }
+        } catch (e) {}
+    }
     if (cfg.isOwner && window.state) {
         try {
             const [catRes, taskRes] = await Promise.all([
@@ -881,11 +825,152 @@ async function initProfilePage() {
             if (taskJson.success) window.state.tasks = taskJson.tasks || [];
             populateHeatmapTaskFilter();
         } catch (e) {}
+    } else if (window.state && window.state.user) {
+        try {
+            const catRes = await fetch("/api/categories");
+            const catJson = await catRes.json();
+            if (catJson.success) window.state.categories = catJson.categories || [];
+        } catch (e) {}
     }
     loadHeatmap(true);
 }
 
+async function openProfileView(username, pushHistory = true) {
+    if (!username) return;
+    try {
+        const res = await fetch(`/api/profile/${encodeURIComponent(username)}`, { cache: "no-store" });
+        const json = await res.json();
+        if (!json.success || !json.profile_user) {
+            if (window.showToast) showToast("Profile not found", "error");
+            return;
+        }
+        const pu = json.profile_user;
+        const isOwner = Boolean(json.is_owner);
+        window.PROFILE_PAGE_CONFIG = {
+            username: pu.username,
+            isOwner,
+            startYear: pu.start_year,
+            maxYear: pu.max_year
+        };
+
+        const avatarEl = document.getElementById("profile-avatar-initial");
+        const nameEl = document.getElementById("profile-display-name");
+        const handleEl = document.getElementById("profile-username-handle");
+        const sinceEl = document.getElementById("profile-member-since");
+        if (avatarEl) avatarEl.textContent = ((pu.display_name || pu.username || "U")[0] || "U").toUpperCase();
+        if (nameEl) nameEl.textContent = pu.display_name || pu.username;
+        if (handleEl) handleEl.textContent = `@${pu.username}`;
+        if (sinceEl) sinceEl.textContent = `Member since ${pu.member_since || "—"}`;
+
+        document.getElementById("profile-edit-btn-wrap")?.classList.toggle("hidden", !isOwner);
+        document.getElementById("heatmap-controls-bar")?.classList.toggle("hidden", !isOwner);
+        document.getElementById("heatmap-day-details-card")?.classList.toggle("hidden", !isOwner);
+
+        document.querySelectorAll("#heatmap-stats-grid .heatmap-stat-card").forEach(card => {
+            card.setAttribute("draggable", isOwner ? "true" : "false");
+            card.classList.toggle("cursor-grab", isOwner);
+            card.classList.toggle("active:cursor-grabbing", isOwner);
+        });
+
+        const editNameInp = document.getElementById("public-edit-name");
+        const editUnameInp = document.getElementById("public-edit-username");
+        if (editNameInp) editNameInp.value = pu.display_name || pu.username;
+        if (editUnameInp) editUnameInp.value = pu.username;
+
+        document.title = `${pu.username} - GoalPlanner Profile`;
+        if (pushHistory && window.history && window.history.pushState) {
+            window.history.pushState({ view: "profile", username: pu.username }, "", `/${encodeURIComponent(pu.username)}`);
+        }
+
+        if (typeof syncAllYearDropdowns === "function") {
+            syncAllYearDropdowns({ start_year: pu.start_year, max_year: pu.max_year });
+        }
+        const hmYearSel = document.getElementById("heatmap-year-select");
+        if (hmYearSel) {
+            hmYearSel.value = "current";
+            if (typeof syncCustomSelectUI === "function") syncCustomSelectUI("heatmap-year-select");
+        }
+        if (isOwner) {
+            populateHeatmapTaskFilter();
+        }
+        await loadHeatmap(true);
+    } catch (e) {
+        console.error("Failed to open profile view:", e);
+    }
+}
+
+function openPublicEditProfileModal() {
+    const err = document.getElementById("public-profile-error-box");
+    if (err) err.classList.add("hidden");
+    if (window.PROFILE_PAGE_CONFIG) {
+        const nameEl = document.getElementById("profile-display-name");
+        const nameInp = document.getElementById("public-edit-name");
+        const unameInp = document.getElementById("public-edit-username");
+        if (nameInp && nameEl) nameInp.value = nameEl.textContent.trim();
+        if (unameInp) unameInp.value = window.PROFILE_PAGE_CONFIG.username || "";
+    }
+    document.getElementById("public-edit-profile-modal")?.classList.remove("hidden");
+    if (window.lucide) lucide.createIcons();
+}
+
+function closePublicEditProfileModal() {
+    document.getElementById("public-edit-profile-modal")?.classList.add("hidden");
+}
+
+async function submitPublicEditProfile(e) {
+    e.preventDefault();
+    const displayName = (document.getElementById("public-edit-name")?.value || "").trim();
+    const username = (document.getElementById("public-edit-username")?.value || "").trim();
+    const errBox = document.getElementById("public-profile-error-box");
+    const btn = document.getElementById("public-edit-save-btn");
+    if (errBox) errBox.classList.add("hidden");
+    if (!displayName || !/^[A-Za-z0-9._]{3,50}$/.test(username)) {
+        if (errBox) {
+            errBox.textContent = !displayName
+                ? "Name cannot be empty."
+                : "Username must be 3-50 characters (letters, numbers, . or _ only).";
+            errBox.classList.remove("hidden");
+        }
+        return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch("/api/auth/profile", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ display_name: displayName, username })
+        });
+        const json = await res.json();
+        if (json.success && json.user) {
+            closePublicEditProfileModal();
+            if (document.getElementById("view-profile")) {
+                if (window.state) window.state.user = json.user;
+                const nameDisplay = document.getElementById("current-username-display");
+                if (nameDisplay) nameDisplay.textContent = json.user.username;
+                if (window.showToast) showToast("Profile updated successfully!", "success");
+                await openProfileView(json.user.username, true);
+            } else {
+                window.location.href = `/${encodeURIComponent(json.user.username)}`;
+            }
+        } else if (errBox) {
+            errBox.textContent = json.error || "Failed to update profile.";
+            errBox.classList.remove("hidden");
+        }
+    } catch (err) {
+        if (errBox) {
+            errBox.textContent = "Network error. Please try again.";
+            errBox.classList.remove("hidden");
+        }
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
 window.initProfilePage = initProfilePage;
+window.openProfileView = openProfileView;
+window.openPublicEditProfileModal = openPublicEditProfileModal;
+window.closePublicEditProfileModal = closePublicEditProfileModal;
+window.submitPublicEditProfile = submitPublicEditProfile;
 window.onHeatmapFilterModeChange = onHeatmapFilterModeChange;
 window.populateHeatmapTaskFilter = populateHeatmapTaskFilter;
 window.loadHeatmap = loadHeatmap;
