@@ -1239,6 +1239,7 @@ function initRangeSelectors() {
                 opt.textContent = mName;
                 mSel.appendChild(opt);
             });
+            if (typeof rebuildCustomSelectMenu === "function") rebuildCustomSelectMenu(`${prefix}-month`);
         }
         if (ySel && ySel.options.length === 0) {
             for (let y = RANGE_MIN_YEAR; y <= RANGE_MAX_YEAR; y++) {
@@ -1247,6 +1248,7 @@ function initRangeSelectors() {
                 opt.textContent = String(y);
                 ySel.appendChild(opt);
             }
+            if (typeof rebuildCustomSelectMenu === "function") rebuildCustomSelectMenu(`${prefix}-year`);
         }
     });
 
