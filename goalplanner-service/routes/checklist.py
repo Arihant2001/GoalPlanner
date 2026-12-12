@@ -133,3 +133,14 @@ def delete_checklist_endpoint(item_id):
     if not ok:
         return jsonify({"success": False, "error": "Checklist item not found"}), 404
     return jsonify({"success": True})
+
+
+@checklist_bp.route("/api/checklist/bulk-delete", methods=["POST"])
+@login_required
+def bulk_delete_checklist_endpoint():
+    data = request.get_json() or {}
+    item_ids = data.get("item_ids")
+    if not isinstance(item_ids, list) or len(item_ids) == 0:
+        return jsonify({"success": False, "error": "No tasks selected"}), 400
+    deleted_count = database.delete_checklist_items_bulk(session["user_id"], item_ids)
+    return jsonify({"success": True, "deleted_count": deleted_count})

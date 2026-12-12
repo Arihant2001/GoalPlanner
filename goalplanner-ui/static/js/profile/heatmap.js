@@ -170,14 +170,32 @@ async function loadHeatmap(renderDOM = true) {
             el.textContent = periodLabelText;
         });
 
+        const todayGoalMet = data.today_goal_met !== undefined
+            ? Boolean(data.today_goal_met)
+            : (data.current_streak_end === localToday);
+
         // Update Header Streak Badge & Hover Popover (only when viewing own unfiltered profile)
         const isOwnUnfiltered = (!window.PROFILE_PAGE_CONFIG || window.PROFILE_PAGE_CONFIG.isOwner) && filterVal === "all";
         if (isOwnUnfiltered) {
-            const todayGoalMet = data.today_goal_met !== undefined
-                ? Boolean(data.today_goal_met)
-                : (data.current_streak_end === localToday);
             if (typeof window.updateHeaderStreakBadge === "function") {
                 window.updateHeaderStreakBadge(data.current_streak, data.current_streak_start, data.current_streak_end, todayGoalMet);
+            }
+        } else if (window.PROFILE_PAGE_CONFIG && !window.PROFILE_PAGE_CONFIG.isOwner) {
+            const oPill = document.getElementById("profile-other-streak-pill");
+            const oFlame = document.getElementById("profile-other-streak-flame");
+            const oText = document.getElementById("profile-other-streak-text");
+            const streakCnt = Number(data.current_streak || 0);
+            const isColored = Boolean(todayGoalMet) && streakCnt > 0;
+            if (oText) oText.textContent = String(streakCnt);
+            if (oPill) {
+                oPill.classList.toggle("streak-active", isColored);
+                oPill.classList.toggle("text-amber-400", isColored);
+                oPill.classList.toggle("text-slate-400", !isColored);
+            }
+            if (oFlame) {
+                oFlame.classList.toggle("text-amber-500", isColored);
+                oFlame.classList.toggle("fill-amber-500/30", isColored);
+                oFlame.classList.toggle("text-slate-400", !isColored);
             }
         }
 
@@ -863,6 +881,7 @@ async function openProfileView(username, pushHistory = true) {
         if (sinceEl) sinceEl.textContent = `Member since ${pu.member_since || "—"}`;
 
         document.getElementById("profile-edit-btn-wrap")?.classList.toggle("hidden", !isOwner);
+        document.getElementById("profile-other-streak-wrap")?.classList.toggle("hidden", isOwner);
         document.getElementById("heatmap-controls-bar")?.classList.toggle("hidden", !isOwner);
         document.getElementById("heatmap-day-details-card")?.classList.toggle("hidden", !isOwner);
 

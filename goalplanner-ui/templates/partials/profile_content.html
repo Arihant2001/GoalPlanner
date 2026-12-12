@@ -19,6 +19,14 @@
                     <span class="hidden sm:inline">Edit Profile</span>
                 </button>
             </div>
+            {% set _other_streak = stats.current_streak if stats else 0 %}
+            {% set _other_colored = (stats and stats.today_goal_met and _other_streak > 0) %}
+            <div id="profile-other-streak-wrap" class="{{ 'hidden' if is_owner else '' }} flex items-center flex-shrink-0">
+                <div id="profile-other-streak-pill" class="h-9 px-2.5 sm:px-3 rounded-xl bg-slate-800/70 border border-slate-700/60 {{ 'streak-active text-amber-400' if _other_colored else 'text-slate-400' }} flex items-center gap-1.5 text-sm font-bold shadow-sm cursor-default transition-all" title="Current Streak">
+                    <i id="profile-other-streak-flame" data-lucide="flame" class="w-4 h-4 {{ 'text-amber-500 fill-amber-500/30' if _other_colored else 'text-slate-400' }} transition-colors"></i>
+                    <span id="profile-other-streak-text">{{ _other_streak }}</span>
+                </div>
+            </div>
         </div>
 
         <!-- Profile Heatmap Middle Bar (Owner Only) -->

@@ -14,7 +14,9 @@ const checklistState = {
     // Active blank notepad line inserted via Enter (or Tab before typing)
     draft: null, // { year, month, parent_id, after_id, title }
     editingDateItemId: null,
-    pendingFocus: null // { type: "item"|"draft"|"bottom", id?, year?, month?, cursor? }
+    pendingFocus: null, // { type: "item"|"draft"|"bottom", id?, year?, month?, cursor? }
+    bulkDeleteMode: false,
+    selectedIds: new Set()
 };
 window.checklistState = checklistState;
 
@@ -119,19 +121,141 @@ function updateChecklistNavButtons() {
 }
 
 function updateMoveUncompletedButton() {
-    const moveUncompBtn = document.getElementById("checklist-move-uncompleted-btn");
-    if (!moveUncompBtn) return;
+    const isYearly = checklistState.mode === "yearly";
+    const targetMonth = isYearly ? 0 : checklistState.month;
+    const periodItems = checklistState.items.filter(
+        it => it.year === checklistState.year && it.month === targetMonth
+    );
+    const hasAnyTasks = periodItems.length > 0;
+
+    const editBtn = document.getElementById("checklist-edit-btn");
+    const mobileEditFab = document.getElementById("checklist-mobile-edit-fab");
+    const mobileAddFab = document.getElementById("checklist-mobile-fab");
+
+    if (editBtn) editBtn.disabled = !hasAnyTasks;
+    if (mobileEditFab) {
+        mobileEditFab.disabled = !hasAnyTasks;
+        mobileEditFab.classList.toggle("hidden", checklistState.bulkDeleteMode);
+    }
+    if (mobileAddFab) {
+        mobileAddFab.classList.toggle("hidden", checklistState.bulkDeleteMode);
+    }
+}
+
+function openChecklistEditMenuModal() {
+    const modal = document.getElementById("checklist-edit-menu-modal");
+    if (!modal) return;
     const { maxY } = getChecklistYearBounds();
     const isYearly = checklistState.mode === "yearly";
-    const hasUncompleted = checklistState.items.some(
-        it => it.year === checklistState.year && it.month === checklistState.month && !it.is_completed
+    const targetMonth = isYearly ? 0 : checklistState.month;
+    const periodItems = checklistState.items.filter(
+        it => it.year === checklistState.year && it.month === targetMonth
     );
+    const hasUncompleted = periodItems.some(it => !it.is_completed);
     const nextYear = checklistState.month >= 12 ? checklistState.year + 1 : checklistState.year;
-    moveUncompBtn.disabled = isYearly || !hasUncompleted || nextYear > maxY;
+
+    const moveOpt = document.getElementById("checklist-edit-opt-move");
+    const bulkDelOpt = document.getElementById("checklist-edit-opt-bulk-delete");
+    if (moveOpt) moveOpt.disabled = isYearly || !hasUncompleted || nextYear > maxY;
+    if (bulkDelOpt) bulkDelOpt.disabled = periodItems.length === 0;
+
+    modal.classList.remove("hidden");
+    if (window.lucide) lucide.createIcons();
+}
+
+function closeChecklistEditMenuModal() {
+    const modal = document.getElementById("checklist-edit-menu-modal");
+    if (modal) modal.classList.add("hidden");
+}
+
+function enterChecklistBulkDeleteMode() {
+    checklistState.bulkDeleteMode = true;
+    checklistState.selectedIds = new Set();
+    checklistState.draft = null;
+    renderMonthlyChecklist();
+}
+
+function exitChecklistBulkDeleteMode() {
+    checklistState.bulkDeleteMode = false;
+    checklistState.selectedIds = new Set();
+    renderMonthlyChecklist();
+}
+
+function toggleChecklistBulkSelect(itemId) {
+    if (!checklistState.bulkDeleteMode) return;
+    if (checklistState.selectedIds.has(itemId)) {
+        checklistState.selectedIds.delete(itemId);
+    } else {
+        checklistState.selectedIds.add(itemId);
+    }
+    renderMonthlyChecklist();
+}
+
+function toggleChecklistBulkSelectAll() {
+    if (!checklistState.bulkDeleteMode) return;
+    const targetMonth = checklistState.mode === "yearly" ? 0 : checklistState.month;
+    const periodItems = checklistState.items.filter(
+        it => it.year === checklistState.year && it.month === targetMonth
+    );
+    const allSelected = periodItems.length > 0 && periodItems.every(it => checklistState.selectedIds.has(it.id));
+    if (allSelected) {
+        checklistState.selectedIds.clear();
+    } else {
+        periodItems.forEach(it => checklistState.selectedIds.add(it.id));
+    }
+    renderMonthlyChecklist();
+}
+
+function confirmChecklistBulkDelete() {
+    const selected = Array.from(checklistState.selectedIds);
+    if (selected.length === 0) return;
+
+    const snapshot = checklistState.items.slice();
+    const toRemove = new Set();
+    selected.forEach(id => {
+        toRemove.add(id);
+        getChecklistDescendantIds(id, checklistState.items).forEach(d => toRemove.add(d));
+    });
+
+    toRemove.forEach(id => checklistDirtyItems.delete(id));
+    checklistState.items = checklistState.items.filter(it => !toRemove.has(it.id));
+    checklistState.bulkDeleteMode = false;
+    checklistState.selectedIds = new Set();
+    renderMonthlyChecklist();
+
+    const realIds = selected.filter(id => id > 0);
+    if (realIds.length === 0) return;
+
+    (async () => {
+        try {
+            const res = await fetch("/api/checklist/bulk-delete", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ item_ids: realIds })
+            });
+            const json = await res.json();
+            if (json.success) {
+                if (window.showToast) {
+                    const cnt = toRemove.size;
+                    showToast(`Deleted ${cnt} task${cnt === 1 ? "" : "s"}`, "success");
+                }
+            } else {
+                checklistState.items = snapshot;
+                renderMonthlyChecklist();
+                if (window.showToast) showToast(json.error || "Failed to delete tasks", "error");
+            }
+        } catch (err) {
+            checklistState.items = snapshot;
+            renderMonthlyChecklist();
+            if (window.showToast) showToast("Network error deleting tasks", "error");
+        }
+    })();
 }
 
 function onChecklistModeChange(mode) {
     checklistState.mode = mode === "yearly" ? "yearly" : "monthly";
+    checklistState.bulkDeleteMode = false;
+    checklistState.selectedIds = new Set();
     try {
         localStorage.setItem("goalplanner_checklist_mode", checklistState.mode);
     } catch (e) {}
@@ -274,9 +398,73 @@ function renderChecklistDateSlot(item) {
     `;
 }
 
-function renderChecklistItemRow(item, isSubtask = false) {
+function getChecklistIndentClass(depth) {
+    if (depth >= 2) return "ml-14 sm:ml-16";
+    if (depth === 1) return "ml-7 sm:ml-8";
+    return "";
+}
+
+function getChecklistItemDepth(item, itemsList = checklistState.items) {
+    if (!item || !item.parent_id) return 0;
+    const byId = new Map(itemsList.map(it => [it.id, it]));
+    let depth = 0;
+    let curr = item;
+    for (let i = 0; i < 5; i++) {
+        if (!curr || !curr.parent_id) break;
+        depth += 1;
+        curr = byId.get(curr.parent_id);
+    }
+    return Math.min(depth, 2);
+}
+
+function getChecklistSubtreeDepth(itemId, itemsList = checklistState.items) {
+    const children = itemsList.filter(it => it.parent_id === itemId);
+    if (children.length === 0) return 0;
+    let maxChild = 0;
+    for (const c of children) {
+        const d = getChecklistSubtreeDepth(c.id, itemsList);
+        if (d > maxChild) maxChild = d;
+    }
+    return 1 + maxChild;
+}
+
+function getChecklistDescendantIds(itemId, itemsList = checklistState.items) {
+    const descendants = new Set();
+    let frontier = [itemId];
+    for (let i = 0; i < 5 && frontier.length > 0; i++) {
+        const next = [];
+        for (const it of itemsList) {
+            if (frontier.includes(it.parent_id) && !descendants.has(it.id)) {
+                descendants.add(it.id);
+                next.push(it.id);
+            }
+        }
+        frontier = next;
+    }
+    return descendants;
+}
+
+function renderChecklistItemRow(item, depth = 0) {
+    const isSubtask = depth > 0;
     const done = Boolean(item.is_completed);
     const safeTitle = escapeChecklistHtml(item.title);
+    const isBulk = Boolean(checklistState.bulkDeleteMode);
+    const isSelected = isBulk && checklistState.selectedIds.has(item.id);
+
+    if (isBulk) {
+        const selectBoxHtml = isSelected
+            ? `<span class="w-5 h-5 rounded-md bg-red-500 border-2 border-red-500 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
+                    <i data-lucide="check" class="w-3 h-3 stroke-[3]"></i>
+               </span>`
+            : `<span class="w-5 h-5 rounded-md border-2 border-slate-500 flex items-center justify-center flex-shrink-0 transition-colors"></span>`;
+
+        return `
+            <div onclick="toggleChecklistBulkSelect(${item.id})" class="checklist-row group flex items-center gap-2.5 sm:gap-3 px-2.5 py-2 rounded-xl cursor-pointer select-none transition-colors ${isSelected ? "bg-red-500/10 border border-red-500/30" : "hover:bg-slate-800/40 border border-transparent"} ${getChecklistIndentClass(depth)}">
+                ${selectBoxHtml}
+                <span class="flex-1 min-w-0 truncate text-sm font-medium ${done ? "line-through text-slate-400" : "text-slate-100"}">${safeTitle}</span>
+            </div>
+        `;
+    }
 
     const checkBtnHtml = done
         ? `<button type="button" onclick="toggleChecklistItem(${item.id}, false)" class="w-5 h-5 rounded-full bg-violet-600 hover:bg-violet-500 text-white flex items-center justify-center flex-shrink-0 transition-transform active:scale-90 shadow-sm" title="Mark incomplete">
@@ -352,7 +540,7 @@ function renderChecklistItemRow(item, isSubtask = false) {
     `;
 
     return `
-        <div class="checklist-row group flex items-center gap-2.5 sm:gap-3 px-2.5 py-1.5 rounded-xl hover:bg-slate-800/40 transition-colors ${isSubtask ? "ml-7 sm:ml-8" : ""}">
+        <div class="checklist-row group flex items-center gap-2.5 sm:gap-3 px-2.5 py-1.5 rounded-xl hover:bg-slate-800/40 transition-colors ${getChecklistIndentClass(depth)}">
             ${checkBtnHtml}
             ${titleInputHtml}
             ${renderChecklistDateSlot(item)}
@@ -361,11 +549,10 @@ function renderChecklistItemRow(item, isSubtask = false) {
     `;
 }
 
-function renderDraftRow(draft) {
-    const isSub = Boolean(draft.parent_id);
+function renderDraftRow(draft, depth = 0) {
     const safeVal = escapeChecklistHtml(draft.title || "");
     return `
-        <div class="checklist-row flex items-center gap-2.5 sm:gap-3 px-2.5 py-1.5 rounded-xl bg-slate-800/20 ${isSub ? "ml-7 sm:ml-8" : ""}">
+        <div class="checklist-row flex items-center gap-2.5 sm:gap-3 px-2.5 py-1.5 rounded-xl bg-slate-800/20 ${getChecklistIndentClass(depth)}">
             <span class="checklist-circle-empty w-5 h-5 rounded-full border-2 border-slate-500 flex-shrink-0"></span>
             <input type="text"
                 id="checklist-draft-input"
@@ -423,29 +610,33 @@ function renderMonthChecklistSection(year, month, itemsForMonth) {
     const draft = checklistState.draft && checklistState.draft.year === year && checklistState.draft.month === month
         ? checklistState.draft
         : null;
+    const draftParent = draft && draft.parent_id
+        ? itemsForMonth.find(it => it.id === draft.parent_id)
+        : null;
+    const draftDepth = draftParent ? Math.min(2, getChecklistItemDepth(draftParent, itemsForMonth) + 1) : 0;
     let draftRendered = false;
 
     let rowsHtml = "";
-    parents.forEach(parent => {
-        rowsHtml += renderChecklistItemRow(parent, false);
-
-        const subs = childrenByParent[parent.id] || [];
-        subs.forEach(sub => {
-            rowsHtml += renderChecklistItemRow(sub, true);
-            if (draft && draft.after_id === sub.id) {
-                rowsHtml += renderDraftRow(draft);
-                draftRendered = true;
-            }
-        });
-
-        if (draft && !draftRendered && (draft.after_id === parent.id || (draft.parent_id === parent.id && !draft.after_id))) {
-            rowsHtml += renderDraftRow(draft);
+    function renderTreeNode(node, depth) {
+        rowsHtml += renderChecklistItemRow(node, depth);
+        if (draft && !draftRendered && draft.after_id === node.id) {
+            rowsHtml += renderDraftRow(draft, draftDepth);
             draftRendered = true;
         }
-    });
+        if (depth < 2) {
+            const kids = childrenByParent[node.id] || [];
+            kids.forEach(kid => renderTreeNode(kid, depth + 1));
+        }
+        if (draft && !draftRendered && draft.parent_id === node.id && !draft.after_id) {
+            rowsHtml += renderDraftRow(draft, draftDepth);
+            draftRendered = true;
+        }
+    }
+
+    parents.forEach(parent => renderTreeNode(parent, 0));
 
     if (draft && !draftRendered) {
-        rowsHtml += renderDraftRow(draft);
+        rowsHtml += renderDraftRow(draft, draftDepth);
     }
 
     if (parents.length === 0 && !draft) {
@@ -456,7 +647,30 @@ function renderMonthChecklistSection(year, month, itemsForMonth) {
         `;
     }
 
-    const headerHtml = "";
+    const isBulk = Boolean(checklistState.bulkDeleteMode);
+    const selectedCount = isBulk ? checklistState.selectedIds.size : 0;
+    const allSelected = isBulk && itemsForMonth.length > 0 && itemsForMonth.every(it => checklistState.selectedIds.has(it.id));
+
+    const headerHtml = isBulk ? `
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-2 border-b border-slate-800">
+            <div class="flex items-center gap-2">
+                <span class="text-xs sm:text-sm font-semibold text-white">Select tasks to delete</span>
+                <span class="px-2 py-0.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-300">${selectedCount} selected</span>
+            </div>
+            <div class="flex items-center gap-1.5 sm:gap-2">
+                <button type="button" onclick="toggleChecklistBulkSelectAll()" class="h-8 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/70 text-xs font-medium text-slate-200 transition-all">
+                    ${allSelected ? "Deselect All" : "Select All"}
+                </button>
+                <button type="button" onclick="exitChecklistBulkDeleteMode()" class="h-8 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/70 text-xs font-medium text-slate-300 transition-all">
+                    Cancel
+                </button>
+                <button type="button" onclick="confirmChecklistBulkDelete()" ${selectedCount === 0 ? "disabled" : ""} class="h-8 px-3 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-red-600/20 transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                    <span>Delete (${selectedCount})</span>
+                </button>
+            </div>
+        </div>
+    ` : "";
 
     return `
         <div class="checklist-month-card bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-2">
@@ -465,7 +679,7 @@ function renderMonthChecklistSection(year, month, itemsForMonth) {
                 ${rowsHtml}
             </div>
 
-            ${!draft ? `
+            ${!draft && !isBulk ? `
             <!-- Notepad Bottom Blank Line: circle appears on focus / Enter -->
             <div class="checklist-row checklist-bottom-row flex items-center gap-2.5 sm:gap-3 px-2.5 py-1.5 rounded-xl">
                 <span class="checklist-bottom-circle checklist-circle-empty w-5 h-5 rounded-full border-2 border-slate-500 flex-shrink-0 opacity-0 transition-opacity"></span>
@@ -545,47 +759,54 @@ function getOrderedMonthItems(year, month) {
         childrenByParent[sub.parent_id].push(sub);
     });
     const ordered = [];
-    parents.forEach(p => {
-        ordered.push(p);
-        sortChecklistItemsForDisplay(childrenByParent[p.id] || []).forEach(s => ordered.push(s));
-    });
+    function collect(node, depth) {
+        ordered.push(node);
+        if (depth < 2) {
+            sortChecklistItemsForDisplay(childrenByParent[node.id] || []).forEach(k => collect(k, depth + 1));
+        }
+    }
+    parents.forEach(p => collect(p, 0));
     return ordered;
 }
 
-function findUpperMainTask(year, month, currentItemId = null, afterId = null) {
+function findIndentTarget(year, month, currentItemId = null, afterId = null, targetParentDepth = 0) {
     const ordered = getOrderedMonthItems(year, month);
+    let startIdx = ordered.length - 1;
     if (currentItemId !== null) {
-        const idx = ordered.findIndex(it => it.id === currentItemId);
-        for (let i = idx - 1; i >= 0; i--) {
-            if (!ordered[i].parent_id) return ordered[i];
-        }
-        return null;
+        startIdx = ordered.findIndex(it => it.id === currentItemId) - 1;
+    } else if (afterId !== null) {
+        startIdx = ordered.findIndex(it => it.id === afterId);
     }
-    if (afterId !== null) {
-        const idx = ordered.findIndex(it => it.id === afterId);
-        for (let i = idx; i >= 0; i--) {
-            if (!ordered[i].parent_id) return ordered[i];
-        }
-    }
-    // Otherwise return the last main task in the month
-    for (let i = ordered.length - 1; i >= 0; i--) {
-        if (!ordered[i].parent_id) return ordered[i];
+    for (let i = startIdx; i >= 0; i--) {
+        const d = getChecklistItemDepth(ordered[i], ordered);
+        if (d === targetParentDepth) return ordered[i];
+        // When looking for a depth-1 sibling above, stop if we cross back to a depth-0 root
+        if (targetParentDepth === 1 && d === 0) return null;
     }
     return null;
+}
+
+function findUpperMainTask(year, month, currentItemId = null, afterId = null) {
+    return findIndentTarget(year, month, currentItemId, afterId, 0);
 }
 
 function onChecklistItemInput(itemId, value) {
     const item = checklistState.items.find(it => it.id === itemId);
     if (item) item.title = value;
     checklistDirtyItems.add(itemId);
-
-    if (checklistSaveTimers[itemId]) clearTimeout(checklistSaveTimers[itemId]);
-    checklistSaveTimers[itemId] = setTimeout(() => {
-        flushChecklistItemTitle(itemId);
-    }, 400);
 }
 
-async function flushChecklistItemTitle(itemId) {
+const checklistPendingCreates = new Map();
+
+async function resolveChecklistItemId(itemId) {
+    if (itemId > 0) return itemId;
+    const pending = checklistPendingCreates.get(itemId);
+    if (!pending) return null;
+    const realItem = await pending;
+    return realItem ? realItem.id : null;
+}
+
+async function flushChecklistItemTitle(itemId, useKeepalive = false) {
     if (checklistSaveTimers[itemId]) {
         clearTimeout(checklistSaveTimers[itemId]);
         delete checklistSaveTimers[itemId];
@@ -595,15 +816,37 @@ async function flushChecklistItemTitle(itemId) {
     const input = document.getElementById(`checklist-item-input-${itemId}`);
     const title = input ? input.value.trim() : "";
     if (!title) return;
+
+    const item = checklistState.items.find(it => it.id === itemId);
+    if (item) item.title = title;
+
+    // Defer network PATCH until optimistic temp item receives its server ID.
+    if (itemId < 0) return;
+
     checklistDirtyItems.delete(itemId);
 
     try {
         await fetch(`/api/checklist/${itemId}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ title })
+            body: JSON.stringify({ title }),
+            keepalive: useKeepalive
         });
     } catch (err) {}
+}
+
+if (!window._checklistUnloadFlushAdded) {
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden" && checklistDirtyItems.size > 0) {
+            Array.from(checklistDirtyItems).forEach(id => flushChecklistItemTitle(id, true));
+        }
+    });
+    window.addEventListener("pagehide", () => {
+        if (checklistDirtyItems.size > 0) {
+            Array.from(checklistDirtyItems).forEach(id => flushChecklistItemTitle(id, true));
+        }
+    });
+    window._checklistUnloadFlushAdded = true;
 }
 
 function moveChecklistInputFocus(currentInput, direction) {
@@ -623,11 +866,37 @@ function moveChecklistInputFocus(currentInput, direction) {
     }
 }
 
-async function onChecklistItemKeydown(event, itemId) {
+function jumpChecklistInputFocus(currentInput, toEnd = false) {
+    const card = currentInput.closest(".checklist-month-card");
+    if (!card) return;
+    const inputs = Array.from(card.querySelectorAll("input.checklist-notepad-input"));
+    if (inputs.length === 0) return;
+    const target = toEnd ? inputs[inputs.length - 1] : inputs[0];
+    target.focus();
+    if (target.setSelectionRange) {
+        const pos = toEnd ? target.value.length : 0;
+        try { target.setSelectionRange(pos, pos); } catch (e) {}
+    }
+}
+
+function onChecklistItemKeydown(event, itemId) {
     const item = checklistState.items.find(it => it.id === itemId);
     if (!item) return;
     const input = event.target;
     const cursor = input.selectionStart || 0;
+    const mod = event.ctrlKey || event.metaKey;
+
+    if (mod && event.key === "ArrowUp") {
+        event.preventDefault();
+        jumpChecklistInputFocus(input, false);
+        return;
+    }
+
+    if (mod && event.key === "ArrowDown") {
+        event.preventDefault();
+        jumpChecklistInputFocus(input, true);
+        return;
+    }
 
     if (event.key === "ArrowUp") {
         event.preventDefault();
@@ -641,17 +910,67 @@ async function onChecklistItemKeydown(event, itemId) {
         return;
     }
 
-    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+    if (mod && event.key === "Enter") {
         event.preventDefault();
-        await flushChecklistItemTitle(itemId);
+        flushChecklistItemTitle(itemId);
         checklistState.pendingFocus = { type: "item", id: itemId, cursor };
-        await toggleChecklistItem(itemId, !item.is_completed);
+        toggleChecklistItem(itemId, !item.is_completed);
+        return;
+    }
+
+    if (mod && !event.shiftKey && event.key.toLowerCase() === "d") {
+        event.preventDefault();
+        flushChecklistItemTitle(itemId);
+        openChecklistDateEditor(itemId, item.is_completed ? "completed_date" : "deadline");
+        return;
+    }
+
+    if (mod && !event.shiftKey && event.key.toLowerCase() === "m") {
+        event.preventDefault();
+        flushChecklistItemTitle(itemId);
+        if (typeof openChecklistMoveModal === "function") {
+            openChecklistMoveModal(itemId);
+        }
+        return;
+    }
+
+    if (event.key === "Escape") {
+        event.preventDefault();
+        flushChecklistItemTitle(itemId);
+        input.blur();
         return;
     }
 
     if (event.key === "Enter") {
         event.preventDefault();
-        await flushChecklistItemTitle(itemId);
+        const rawVal = input.value;
+        const selStart = input.selectionStart ?? rawVal.length;
+        const selEnd = input.selectionEnd ?? selStart;
+        const leftPart = rawVal.slice(0, selStart).trim();
+        const rightPart = rawVal.slice(selEnd).trim();
+
+        if (leftPart && rightPart) {
+            input.value = leftPart;
+            item.title = leftPart;
+            checklistDirtyItems.add(itemId);
+            flushChecklistItemTitle(itemId);
+            checklistState.draft = null;
+            optimisticCreateChecklistItem(
+                {
+                    year: item.year,
+                    month: item.month,
+                    parent_id: item.parent_id || null,
+                    after_id: item.id,
+                    title: rightPart
+                },
+                (tempItem) => {
+                    checklistState.pendingFocus = { type: "item", id: tempItem.id, cursor: 0 };
+                }
+            );
+            return;
+        }
+
+        flushChecklistItemTitle(itemId);
         checklistState.draft = {
             year: item.year,
             month: item.month,
@@ -666,45 +985,84 @@ async function onChecklistItemKeydown(event, itemId) {
 
     if (event.key === "Tab") {
         event.preventDefault();
-        await flushChecklistItemTitle(itemId);
+        flushChecklistItemTitle(itemId);
 
+        const curDepth = getChecklistItemDepth(item);
         if (event.shiftKey) {
-            // Shift+Tab: promote subtask back to main task
-            if (!item.parent_id) return;
-            const res = await fetch(`/api/checklist/${itemId}`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ parent_id: null })
-            });
-            const json = await res.json();
-            if (json.success) {
-                checklistState.pendingFocus = { type: "item", id: itemId, cursor };
-                await loadMonthlyChecklist();
-            } else if (window.showToast) {
-                showToast(json.error || "Cannot unindent task", "error");
-            }
+            if (curDepth === 0 || !item.parent_id) return;
+            const prevParentId = item.parent_id;
+            const curParent = checklistState.items.find(it => it.id === prevParentId);
+            const newParentId = (curParent && curParent.parent_id) ? curParent.parent_id : null;
+            item.parent_id = newParentId;
+            checklistState.pendingFocus = { type: "item", id: itemId, cursor };
+            renderMonthlyChecklist();
+
+            (async () => {
+                const realId = await resolveChecklistItemId(itemId);
+                const realNewParentId = newParentId ? await resolveChecklistItemId(newParentId) : null;
+                if (!realId) return;
+                try {
+                    const res = await fetch(`/api/checklist/${realId}`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ parent_id: realNewParentId })
+                    });
+                    const json = await res.json();
+                    if (!json.success) {
+                        item.parent_id = prevParentId;
+                        renderMonthlyChecklist();
+                        if (window.showToast) showToast(json.error || "Cannot unindent task", "error");
+                    }
+                } catch (err) {
+                    item.parent_id = prevParentId;
+                    renderMonthlyChecklist();
+                    if (window.showToast) showToast("Network error updating task", "error");
+                }
+            })();
         } else {
-            // Tab: make this main task a subtask of the upper main task
-            if (item.parent_id) return;
-            const upperMain = findUpperMainTask(item.year, item.month, item.id, null);
-            if (!upperMain) return;
-            const res = await fetch(`/api/checklist/${itemId}`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ parent_id: upperMain.id })
-            });
-            const json = await res.json();
-            if (json.success) {
-                checklistState.pendingFocus = { type: "item", id: itemId, cursor };
-                await loadMonthlyChecklist();
-            } else if (window.showToast) {
-                showToast(json.error || "Cannot make subtask", "error");
+            if (curDepth >= 2) return;
+            const targetParent = findIndentTarget(item.year, item.month, item.id, null, curDepth);
+            if (!targetParent) return;
+            const subtreeDepth = getChecklistSubtreeDepth(item.id);
+            if (curDepth + 1 + subtreeDepth > 2) {
+                if (window.showToast) showToast("Maximum 3 levels of nesting supported", "error");
+                return;
             }
+            const prevParentId = item.parent_id;
+            item.parent_id = targetParent.id;
+            checklistState.pendingFocus = { type: "item", id: itemId, cursor };
+            renderMonthlyChecklist();
+
+            (async () => {
+                const [realId, realParentId] = await Promise.all([
+                    resolveChecklistItemId(itemId),
+                    resolveChecklistItemId(targetParent.id)
+                ]);
+                if (!realId || !realParentId) return;
+                try {
+                    const res = await fetch(`/api/checklist/${realId}`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ parent_id: realParentId })
+                    });
+                    const json = await res.json();
+                    if (!json.success) {
+                        item.parent_id = prevParentId;
+                        renderMonthlyChecklist();
+                        if (window.showToast) showToast(json.error || "Cannot indent task", "error");
+                    }
+                } catch (err) {
+                    item.parent_id = prevParentId;
+                    renderMonthlyChecklist();
+                    if (window.showToast) showToast("Network error updating task", "error");
+                }
+            })();
         }
         return;
     }
 
-    if (event.key === "Backspace" && input.value === "") {
+    const isForceDelete = (mod && event.shiftKey && event.key === "Backspace") || (mod && event.key === "Delete");
+    if (isForceDelete || (event.key === "Backspace" && input.value === "")) {
         event.preventDefault();
         const ordered = getOrderedMonthItems(item.year, item.month);
         const idx = ordered.findIndex(it => it.id === item.id);
@@ -712,35 +1070,126 @@ async function onChecklistItemKeydown(event, itemId) {
         if (prevItem) {
             checklistState.pendingFocus = { type: "item", id: prevItem.id, cursor: (prevItem.title || "").length };
         }
-        await deleteChecklistItem(item.id);
+        deleteChecklistItem(item.id);
     }
 }
 
-async function createChecklistFromDraft(draft) {
+function optimisticCreateChecklistItem(draft, afterInsertFn) {
     const clean = (draft.title || "").trim();
     if (!clean) return null;
-    const key = `draft-${draft.year}-${draft.month}`;
-    if (checklistCreatingMap[key]) return null;
-    checklistCreatingMap[key] = true;
-    try {
-        const res = await fetch("/api/checklist", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                year: draft.year,
-                month: draft.month,
-                title: clean,
-                parent_id: draft.parent_id || null,
-                after_id: draft.after_id || null
-            })
+
+    const tempId = -(Date.now() + Math.floor(Math.random() * 10000));
+    let sortOrder = 0;
+    const sameBucket = checklistState.items.filter(it => it.year === draft.year && it.month === draft.month);
+    if (draft.after_id) {
+        const afterItem = sameBucket.find(it => it.id === draft.after_id);
+        sortOrder = afterItem ? (afterItem.sort_order || 0) + 1 : sameBucket.length + 1;
+        sameBucket.forEach(it => {
+            if ((it.sort_order || 0) >= sortOrder) it.sort_order = (it.sort_order || 0) + 1;
         });
-        const json = await res.json();
-        if (json.success) return json.item;
-        if (window.showToast) showToast(json.error || "Failed to add task", "error");
-        return null;
-    } finally {
-        checklistCreatingMap[key] = false;
+    } else {
+        const maxOrder = sameBucket.reduce((m, it) => Math.max(m, it.sort_order || 0), 0);
+        sortOrder = maxOrder + 10;
     }
+
+    const tempItem = {
+        id: tempId,
+        year: draft.year,
+        month: draft.month,
+        title: clean,
+        is_completed: false,
+        completed_date: "",
+        deadline: "",
+        parent_id: draft.parent_id || null,
+        sort_order: sortOrder
+    };
+
+    checklistState.items.push(tempItem);
+    if (typeof afterInsertFn === "function") {
+        afterInsertFn(tempItem);
+    }
+    renderMonthlyChecklist();
+
+    const syncPromise = (async () => {
+        try {
+            const realParentId = draft.parent_id ? await resolveChecklistItemId(draft.parent_id) : null;
+            const realAfterId = draft.after_id ? await resolveChecklistItemId(draft.after_id) : null;
+
+            const res = await fetch("/api/checklist", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    year: draft.year,
+                    month: draft.month,
+                    title: clean,
+                    parent_id: realParentId,
+                    after_id: realAfterId
+                })
+            });
+            const json = await res.json();
+            if (json.success && json.item) {
+                const idx = checklistState.items.findIndex(it => it.id === tempId);
+                if (idx === -1) {
+                    // Temp item was deleted optimistically before POST completed.
+                    await fetch(`/api/checklist/${json.item.id}`, { method: "DELETE" }).catch(() => {});
+                    return null;
+                }
+
+                const liveInput = document.getElementById(`checklist-item-input-${tempId}`);
+                const activeCursor = (document.activeElement === liveInput && liveInput) ? (liveInput.selectionStart || 0) : null;
+                const latestTitle = liveInput ? liveInput.value.trim() : tempItem.title;
+                const realItem = {
+                    ...json.item,
+                    title: latestTitle || json.item.title,
+                    is_completed: tempItem.is_completed,
+                    completed_date: tempItem.completed_date,
+                    parent_id: tempItem.parent_id > 0 || tempItem.parent_id === null ? tempItem.parent_id : json.item.parent_id
+                };
+                checklistState.items[idx] = realItem;
+                checklistDirtyItems.delete(tempId);
+
+                checklistState.items.forEach(it => {
+                    if (it.parent_id === tempId) it.parent_id = realItem.id;
+                });
+                if (checklistState.draft) {
+                    if (checklistState.draft.after_id === tempId) checklistState.draft.after_id = realItem.id;
+                    if (checklistState.draft.parent_id === tempId) checklistState.draft.parent_id = realItem.id;
+                }
+                if (checklistState.pendingFocus && checklistState.pendingFocus.id === tempId) {
+                    checklistState.pendingFocus.id = realItem.id;
+                }
+                if (activeCursor !== null) {
+                    checklistState.pendingFocus = { type: "item", id: realItem.id, cursor: activeCursor };
+                }
+
+                renderMonthlyChecklist();
+
+                if (latestTitle && latestTitle !== json.item.title) {
+                    fetch(`/api/checklist/${realItem.id}`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ title: latestTitle })
+                    }).catch(() => {});
+                }
+                return realItem;
+            }
+
+            checklistState.items = checklistState.items.filter(it => it.id !== tempId);
+            renderMonthlyChecklist();
+            if (window.showToast) showToast(json.error || "Failed to add task", "error");
+            return null;
+        } catch (err) {
+            checklistState.items = checklistState.items.filter(it => it.id !== tempId);
+            renderMonthlyChecklist();
+            if (window.showToast) showToast("Network error adding task", "error");
+            return null;
+        } finally {
+            checklistPendingCreates.delete(tempId);
+        }
+    })();
+
+    checklistPendingCreates.set(tempId, syncPromise);
+    return tempItem;
 }
 
 function onChecklistDraftInput(value) {
@@ -750,21 +1199,19 @@ function onChecklistDraftInput(value) {
     if (checklistSaveTimers.draft) clearTimeout(checklistSaveTimers.draft);
     if (!value.trim()) return;
 
-    checklistSaveTimers.draft = setTimeout(async () => {
+    checklistSaveTimers.draft = setTimeout(() => {
         const draft = checklistState.draft;
         if (!draft || !draft.title.trim()) return;
         const inp = document.getElementById("checklist-draft-input");
         const cursor = inp ? (inp.selectionStart || draft.title.length) : draft.title.length;
-        const created = await createChecklistFromDraft(draft);
-        if (created) {
-            checklistState.draft = null;
-            checklistState.pendingFocus = { type: "item", id: created.id, cursor };
-            await loadMonthlyChecklist();
-        }
-    }, 350);
+        checklistState.draft = null;
+        optimisticCreateChecklistItem(draft, (tempItem) => {
+            checklistState.pendingFocus = { type: "item", id: tempItem.id, cursor };
+        });
+    }, 250);
 }
 
-async function onChecklistDraftKeydown(event) {
+function onChecklistDraftKeydown(event) {
     const draft = checklistState.draft;
     if (!draft) return;
     const input = event.target;
@@ -782,36 +1229,74 @@ async function onChecklistDraftKeydown(event) {
         return;
     }
 
+    if (event.key === "Escape") {
+        event.preventDefault();
+        if (checklistSaveTimers.draft) clearTimeout(checklistSaveTimers.draft);
+        const prevId = draft.after_id;
+        checklistState.draft = null;
+        if (prevId) {
+            const prev = checklistState.items.find(it => it.id === prevId);
+            checklistState.pendingFocus = { type: "item", id: prevId, cursor: prev ? prev.title.length : 0 };
+        }
+        renderMonthlyChecklist();
+        return;
+    }
+
     if (event.key === "Enter") {
         event.preventDefault();
         if (checklistSaveTimers.draft) clearTimeout(checklistSaveTimers.draft);
-        const title = input.value.trim();
-        if (!title) return;
+        const rawVal = input.value;
+        const selStart = input.selectionStart ?? rawVal.length;
+        const selEnd = input.selectionEnd ?? selStart;
+        const leftPart = rawVal.slice(0, selStart).trim();
+        const rightPart = rawVal.slice(selEnd).trim();
+        if (!leftPart) return;
 
-        draft.title = title;
-        const created = await createChecklistFromDraft(draft);
-        if (created) {
+        draft.title = leftPart;
+        if (rightPart) {
+            checklistState.draft = null;
+            optimisticCreateChecklistItem(draft, (tempItem) => {
+                optimisticCreateChecklistItem(
+                    {
+                        year: tempItem.year,
+                        month: tempItem.month,
+                        parent_id: tempItem.parent_id || null,
+                        after_id: tempItem.id,
+                        title: rightPart
+                    },
+                    (secondItem) => {
+                        checklistState.pendingFocus = { type: "item", id: secondItem.id, cursor: 0 };
+                    }
+                );
+            });
+            return;
+        }
+
+        optimisticCreateChecklistItem(draft, (tempItem) => {
             checklistState.draft = {
-                year: created.year,
-                month: created.month,
-                parent_id: created.parent_id || null,
-                after_id: created.id,
+                year: tempItem.year,
+                month: tempItem.month,
+                parent_id: tempItem.parent_id || null,
+                after_id: tempItem.id,
                 title: ""
             };
             checklistState.pendingFocus = { type: "draft", cursor: 0 };
-            await loadMonthlyChecklist();
-        }
+        });
         return;
     }
 
     if (event.key === "Tab") {
         event.preventDefault();
+        const curParent = draft.parent_id ? checklistState.items.find(it => it.id === draft.parent_id) : null;
+        const curDraftDepth = curParent ? Math.min(2, getChecklistItemDepth(curParent) + 1) : 0;
         if (event.shiftKey) {
-            draft.parent_id = null;
+            if (curDraftDepth === 0) return;
+            draft.parent_id = (curParent && curParent.parent_id) ? curParent.parent_id : null;
         } else {
-            const upperMain = findUpperMainTask(draft.year, draft.month, null, draft.after_id);
-            if (upperMain) {
-                draft.parent_id = upperMain.id;
+            if (curDraftDepth >= 2) return;
+            const targetParent = findIndentTarget(draft.year, draft.month, null, draft.after_id, curDraftDepth);
+            if (targetParent) {
+                draft.parent_id = targetParent.id;
             }
         }
         checklistState.pendingFocus = { type: "draft", cursor };
@@ -832,23 +1317,38 @@ async function onChecklistDraftKeydown(event) {
     }
 }
 
-async function onChecklistDraftBlur() {
+function captureActiveChecklistFocus() {
+    const active = document.activeElement;
+    if (!active || !active.classList || !active.classList.contains("checklist-notepad-input")) return;
+    const cursor = typeof active.selectionStart === "number" ? active.selectionStart : 0;
+    if (active.dataset && active.dataset.itemId) {
+        checklistState.pendingFocus = { type: "item", id: Number(active.dataset.itemId), cursor };
+    } else if (active.id && active.id.startsWith("checklist-bottom-input-")) {
+        const parts = active.id.replace("checklist-bottom-input-", "").split("-");
+        if (parts.length === 2) {
+            checklistState.pendingFocus = { type: "bottom", year: Number(parts[0]), month: Number(parts[1]), cursor };
+        }
+    }
+}
+
+function onChecklistDraftBlur() {
     if (isRenderingChecklist) return;
     if (checklistSaveTimers.draft) clearTimeout(checklistSaveTimers.draft);
     const draft = checklistState.draft;
     if (!draft) return;
     if (draft.title && draft.title.trim()) {
-        const created = await createChecklistFromDraft(draft);
-        if (created) {
-            checklistState.draft = null;
-            await loadMonthlyChecklist();
-        }
+        checklistState.draft = null;
+        setTimeout(() => {
+            captureActiveChecklistFocus();
+            optimisticCreateChecklistItem(draft);
+        }, 0);
     } else {
         setTimeout(() => {
             if (isRenderingChecklist) return;
             if (document.activeElement && document.activeElement.id === "checklist-draft-input") return;
             if (checklistState.draft && (!checklistState.draft.title || !checklistState.draft.title.trim())) {
                 checklistState.draft = null;
+                captureActiveChecklistFocus();
                 renderMonthlyChecklist();
             }
         }, 80);
@@ -862,19 +1362,20 @@ function onChecklistBottomInput(inputEl, year, month) {
     if (checklistSaveTimers[key]) clearTimeout(checklistSaveTimers[key]);
     if (!val.trim()) return;
 
-    checklistSaveTimers[key] = setTimeout(async () => {
+    checklistSaveTimers[key] = setTimeout(() => {
         const latest = inputEl.value.trim();
         if (!latest) return;
         const cursor = inputEl.selectionStart || latest.length;
-        const created = await createChecklistFromDraft({ year, month, parent_id: null, after_id: null, title: latest });
-        if (created) {
-            checklistState.pendingFocus = { type: "item", id: created.id, cursor };
-            await loadMonthlyChecklist();
-        }
-    }, 350);
+        optimisticCreateChecklistItem(
+            { year, month, parent_id: null, after_id: null, title: latest },
+            (tempItem) => {
+                checklistState.pendingFocus = { type: "item", id: tempItem.id, cursor };
+            }
+        );
+    }, 250);
 }
 
-async function onChecklistBottomKeydown(event, year, month) {
+function onChecklistBottomKeydown(event, year, month) {
     const inputEl = event.target;
     const key = `bottom-${year}-${month}`;
 
@@ -890,23 +1391,32 @@ async function onChecklistBottomKeydown(event, year, month) {
         return;
     }
 
+    if (event.key === "Escape") {
+        event.preventDefault();
+        if (checklistSaveTimers[key]) clearTimeout(checklistSaveTimers[key]);
+        inputEl.value = "";
+        inputEl.blur();
+        return;
+    }
+
     if (event.key === "Enter") {
         event.preventDefault();
         if (checklistSaveTimers[key]) clearTimeout(checklistSaveTimers[key]);
         const title = inputEl.value.trim();
         if (!title) return;
-        const created = await createChecklistFromDraft({ year, month, parent_id: null, after_id: null, title });
-        if (created) {
-            checklistState.draft = {
-                year: created.year,
-                month: created.month,
-                parent_id: null,
-                after_id: created.id,
-                title: ""
-            };
-            checklistState.pendingFocus = { type: "draft", cursor: 0 };
-            await loadMonthlyChecklist();
-        }
+        optimisticCreateChecklistItem(
+            { year, month, parent_id: null, after_id: null, title },
+            (tempItem) => {
+                checklistState.draft = {
+                    year: tempItem.year,
+                    month: tempItem.month,
+                    parent_id: null,
+                    after_id: tempItem.id,
+                    title: ""
+                };
+                checklistState.pendingFocus = { type: "draft", cursor: 0 };
+            }
+        );
         return;
     }
 
@@ -943,11 +1453,16 @@ function insertDraftBelowItem(parentId) {
     renderMonthlyChecklist();
 }
 
-async function toggleChecklistItem(itemId, newState) {
+function toggleChecklistItem(itemId, newState) {
     const existing = checklistState.items.find(it => it.id === itemId);
+    if (!existing) return;
+
+    const prevCompleted = existing.is_completed;
+    const prevDate = existing.completed_date;
+
     const payload = { is_completed: newState };
     if (newState) {
-        if (existing && !existing.completed_date) {
+        if (!existing.completed_date) {
             const d = new Date();
             payload.completed_date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
         }
@@ -955,21 +1470,35 @@ async function toggleChecklistItem(itemId, newState) {
         payload.completed_date = "";
     }
 
-    try {
-        const res = await fetch(`/api/checklist/${itemId}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-        });
-        const json = await res.json();
-        if (json.success) {
-            await loadMonthlyChecklist();
-        } else if (window.showToast) {
-            showToast(json.error || "Failed to update task", "error");
-        }
-    } catch (err) {
-        if (window.showToast) showToast("Network error updating task", "error");
+    existing.is_completed = newState;
+    if (payload.completed_date !== undefined) {
+        existing.completed_date = payload.completed_date;
     }
+    renderMonthlyChecklist();
+
+    (async () => {
+        const realId = await resolveChecklistItemId(itemId);
+        if (!realId) return;
+        try {
+            const res = await fetch(`/api/checklist/${realId}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            if (!json.success) {
+                existing.is_completed = prevCompleted;
+                existing.completed_date = prevDate;
+                renderMonthlyChecklist();
+                if (window.showToast) showToast(json.error || "Failed to update task", "error");
+            }
+        } catch (err) {
+            existing.is_completed = prevCompleted;
+            existing.completed_date = prevDate;
+            renderMonthlyChecklist();
+            if (window.showToast) showToast("Network error updating task", "error");
+        }
+    })();
 }
 
 function openChecklistDateEditor(itemId, anchorEl, event) {
@@ -1144,18 +1673,101 @@ if (!window._checklistRowMenuDocListenerAdded) {
     window._checklistRowMenuDocListenerAdded = true;
 }
 
-async function deleteChecklistItem(itemId) {
-    try {
-        const res = await fetch(`/api/checklist/${itemId}`, { method: "DELETE" });
-        const json = await res.json();
-        if (json.success) {
-            await loadMonthlyChecklist();
-        } else if (window.showToast) {
-            showToast(json.error || "Failed to delete task", "error");
+function deleteChecklistItem(itemId) {
+    const snapshot = checklistState.items.slice();
+    const descIds = getChecklistDescendantIds(itemId, checklistState.items);
+    descIds.add(itemId);
+    descIds.forEach(id => checklistDirtyItems.delete(id));
+    checklistState.items = checklistState.items.filter(it => !descIds.has(it.id));
+    renderMonthlyChecklist();
+
+    if (itemId < 0) return;
+
+    (async () => {
+        try {
+            const res = await fetch(`/api/checklist/${itemId}`, { method: "DELETE" });
+            const json = await res.json();
+            if (!json.success) {
+                checklistState.items = snapshot;
+                renderMonthlyChecklist();
+                if (window.showToast) showToast(json.error || "Failed to delete task", "error");
+            }
+        } catch (err) {
+            checklistState.items = snapshot;
+            renderMonthlyChecklist();
+            if (window.showToast) showToast("Network error deleting task", "error");
         }
-    } catch (err) {
-        if (window.showToast) showToast("Network error deleting task", "error");
+    })();
+}
+
+function toggleChecklistShortcutsModal(forceClose = false) {
+    let modal = document.getElementById("checklist-shortcuts-modal");
+    if (forceClose) {
+        if (modal) modal.classList.add("hidden");
+        return;
     }
+    if (!modal) {
+        modal = document.createElement("div");
+        modal.id = "checklist-shortcuts-modal";
+        modal.className = "fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4";
+        modal.innerHTML = `
+            <div class="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-2xl w-full max-w-md shadow-2xl overflow-hidden" onclick="event.stopPropagation()">
+                <div class="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border-subtle)]">
+                    <h3 class="text-sm font-semibold text-[var(--text-primary)]">Checklist Keyboard Shortcuts</h3>
+                    <button type="button" onclick="toggleChecklistShortcutsModal(true)" class="text-[var(--text-muted)] hover:text-[var(--text-primary)] text-lg leading-none">&times;</button>
+                </div>
+                <div class="p-4 space-y-2 text-xs text-[var(--text-secondary)]">
+                    <div class="flex justify-between"><span>New task below</span><kbd class="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">Enter</kbd></div>
+                    <div class="flex justify-between"><span>Toggle complete</span><kbd class="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">Ctrl / Cmd + Enter</kbd></div>
+                    <div class="flex justify-between"><span>Indent / Unindent subtask</span><kbd class="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">Tab / Shift + Tab</kbd></div>
+                    <div class="flex justify-between"><span>Move up / down</span><kbd class="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">↑ / ↓</kbd></div>
+                    <div class="flex justify-between"><span>Jump to top / bottom</span><kbd class="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">Ctrl / Cmd + ↑ / ↓</kbd></div>
+                    <div class="flex justify-between"><span>Edit date</span><kbd class="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">Ctrl / Cmd + D</kbd></div>
+                    <div class="flex justify-between"><span>Move to month / year</span><kbd class="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">Ctrl / Cmd + M</kbd></div>
+                    <div class="flex justify-between"><span>Delete task</span><kbd class="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">Ctrl / Cmd + Shift + Backspace</kbd></div>
+                    <div class="flex justify-between"><span>Focus new task line</span><kbd class="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">N</kbd></div>
+                    <div class="flex justify-between"><span>Blur / Close</span><kbd class="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">Esc</kbd></div>
+                </div>
+            </div>
+        `;
+        modal.addEventListener("click", () => toggleChecklistShortcutsModal(true));
+        document.body.appendChild(modal);
+        return;
+    }
+    modal.classList.toggle("hidden");
+}
+
+if (!window._checklistGlobalShortcutsAdded) {
+    document.addEventListener("keydown", (event) => {
+        const view = document.getElementById("checklist-view");
+        if (!view || view.classList.contains("hidden")) return;
+
+        const shortcutsModal = document.getElementById("checklist-shortcuts-modal");
+        if (event.key === "Escape" && shortcutsModal && !shortcutsModal.classList.contains("hidden")) {
+            event.preventDefault();
+            toggleChecklistShortcutsModal(true);
+            return;
+        }
+
+        const active = document.activeElement;
+        const isTyping = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT" || active.isContentEditable);
+        if (isTyping) return;
+
+        const openModal = document.querySelector(".fixed.inset-0:not(.hidden)");
+        if (openModal) return;
+
+        if (!event.ctrlKey && !event.metaKey && !event.altKey && (event.key === "n" || event.key === "N")) {
+            const bottomInput = view.querySelector(".checklist-bottom-input, input.checklist-notepad-input:last-of-type");
+            if (bottomInput) {
+                event.preventDefault();
+                bottomInput.focus();
+            }
+        } else if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key === "?") {
+            event.preventDefault();
+            toggleChecklistShortcutsModal(false);
+        }
+    });
+    window._checklistGlobalShortcutsAdded = true;
 }
 
 // Add Modal

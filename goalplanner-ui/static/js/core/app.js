@@ -89,7 +89,11 @@ function onAuthSuccess(user) {
         window.history.replaceState({}, "", "/");
     }
     const reqOpenModal = urlParams.get("open");
-    const initialView = reqView === "today" ? "today" : "matrix";
+    let savedView = "matrix";
+    try {
+        if (localStorage.getItem("goalplanner_active_view") === "today") savedView = "today";
+    } catch (e) {}
+    const initialView = (reqView === "today" || reqView === "matrix") ? reqView : savedView;
     loadCategories().then(() => {
         loadTasks();
     });
@@ -669,6 +673,9 @@ function switchView(viewName, profileUsername = null, pushHistory = true) {
     }
 
     document.title = "GoalPlanner - Daily Goal Matrix";
+    if (viewName === "matrix" || viewName === "today") {
+        try { localStorage.setItem("goalplanner_active_view", viewName); } catch (e) {}
+    }
     if (pushHistory && window.location.pathname !== "/" && window.history && window.history.pushState) {
         window.history.pushState({ view: viewName }, "", "/");
     }
@@ -1554,6 +1561,28 @@ async function handleTaskSubmit(event) {
         payload.category = "";
     } else {
         payload.category = document.getElementById("task-category-select").value;
+    }
+
+    const normTitle = title.toLowerCase();
+    const editingId = taskId ? Number(taskId) : null;
+    const duplicateTask = (state.tasks || []).find(t => {
+        if (editingId && Number(t.id) === editingId) return false;
+        if ((t.title || "").trim().toLowerCase() !== normTitle) return false;
+        if (payload.parent_id) {
+            return Number(t.parent_id) === payload.parent_id;
+        }
+        return !t.parent_id && (t.category || "").trim().toLowerCase() === (payload.category || "").trim().toLowerCase();
+    });
+    if (duplicateTask) {
+        if (payload.parent_id) {
+            const parentTask = (state.tasks || []).find(t => Number(t.id) === payload.parent_id);
+            const parentName = parentTask && parentTask.title ? parentTask.title.trim() : "parent task";
+            showToast(`A subtask named '${duplicateTask.title}' already exists under '${parentName}'.`, "error");
+        } else {
+            const catName = duplicateTask.category || payload.category;
+            showToast(`A task named '${duplicateTask.title}' already exists in '${catName}'.`, "error");
+        }
+        return;
     }
 
     try {

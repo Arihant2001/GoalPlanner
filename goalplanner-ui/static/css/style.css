@@ -614,19 +614,33 @@ html.yearly-mode-init .custom-select-wrapper[data-for="matrix-month-select"] {
     display: none !important;
 }
 
-html.dark #streak-pill.streak-active {
+html.checklist-view-init #view-matrix,
+html.checklist-view-init #matrix-controls-sticky-wrap,
+html.checklist-view-init #matrix-scroll-corner-mask-wrap {
+    display: none !important;
+}
+
+html.checklist-view-init #view-today,
+html.checklist-view-init #today-controls-sticky-wrap {
+    display: block !important;
+}
+
+html.dark #streak-pill.streak-active,
+html.dark #profile-other-streak-pill.streak-active {
     background-color: rgba(245, 158, 11, 0.12) !important;
     border-color: rgba(245, 158, 11, 0.4) !important;
     color: #fbbf24 !important;
 }
 
-html:not(.dark) #streak-pill {
+html:not(.dark) #streak-pill,
+html:not(.dark) #profile-other-streak-pill {
     background-color: #f1f5f9 !important;
     border: 1px solid #e2e8f0 !important;
     color: #64748b !important;
 }
 
-html:not(.dark) #streak-pill.streak-active {
+html:not(.dark) #streak-pill.streak-active,
+html:not(.dark) #profile-other-streak-pill.streak-active {
     background-color: #fffbeb !important;
     border: 1px solid #fef08a !important;
     color: #b45309 !important;

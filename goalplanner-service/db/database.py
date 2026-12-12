@@ -1158,6 +1158,43 @@ def get_all_tasks(user_id, include_archived=False, scope="monthly"):
             
     return ordered
 
+def _check_duplicate_task(cursor, user_id, scope, title, category, parent_id=None, exclude_task_id=None):
+    clean_title = (title or "").strip()
+    if not clean_title:
+        return
+    params = [user_id, scope]
+    if parent_id is not None:
+        sql = """
+            SELECT id, title, category FROM tasks
+            WHERE user_id = ? AND scope = ? AND parent_id = ?
+              AND is_archived = 0 AND LOWER(TRIM(title)) = LOWER(?)
+        """
+        params.extend([parent_id, clean_title])
+    else:
+        clean_cat = (category or "").strip()
+        sql = """
+            SELECT id, title, category FROM tasks
+            WHERE user_id = ? AND scope = ? AND parent_id IS NULL
+              AND is_archived = 0 AND LOWER(TRIM(category)) = LOWER(?)
+              AND LOWER(TRIM(title)) = LOWER(?)
+        """
+        params.extend([clean_cat, clean_title])
+    if exclude_task_id is not None:
+        sql += " AND id != ?"
+        params.append(exclude_task_id)
+    sql += " LIMIT 1"
+    cursor.execute(sql, params)
+    dup = cursor.fetchone()
+    if dup:
+        if parent_id is not None:
+            cursor.execute("SELECT title FROM tasks WHERE id = ? AND user_id = ? LIMIT 1", (parent_id, user_id))
+            p_row = cursor.fetchone()
+            parent_title = p_row["title"].strip() if p_row and p_row["title"] else "parent task"
+            raise ValueError(f"A subtask named '{dup['title']}' already exists under '{parent_title}'.")
+        cat_label = dup["category"] or (category or "").strip()
+        raise ValueError(f"A task named '{dup['title']}' already exists in '{cat_label}'.")
+
+
 def add_task(user_id, title, category="General", parent_id=None, scope="monthly", start_month=None, end_month=None):
     scope = "yearly" if scope == "yearly" else "monthly"
     clean_title = title.strip().lower()
@@ -1198,7 +1235,13 @@ def add_task(user_id, title, category="General", parent_id=None, scope="monthly"
         category = category.strip()
         color_map = get_category_color_map(user_id)
         color = color_map.get(category, "#3b82f6")
-        
+
+    try:
+        _check_duplicate_task(cursor, user_id, scope, title, category, parent_id=parent_id)
+    except ValueError:
+        conn.close()
+        raise
+
     cursor.execute("SELECT COALESCE(MAX(sort_order), 1) + 1 AS next_order FROM tasks WHERE user_id = ? AND scope = ?", (user_id, scope))
     next_order = cursor.fetchone()["next_order"]
     
@@ -1266,7 +1309,25 @@ def update_task(user_id, task_id, title=None, category=None, is_archived=None, s
     if not fields:
         conn.close()
         return dict(existing)
-        
+
+    eff_title = title.strip() if title is not None else existing["title"]
+    eff_category = category.strip() if (category is not None and not is_subtask) else existing["category"]
+    eff_archived = (1 if is_archived else 0) if (is_archived is not None and not is_protected) else existing["is_archived"]
+    if eff_archived == 0:
+        try:
+            _check_duplicate_task(
+                cursor,
+                user_id,
+                existing["scope"],
+                eff_title,
+                eff_category,
+                parent_id=existing["parent_id"],
+                exclude_task_id=task_id
+            )
+        except ValueError:
+            conn.close()
+            raise
+
     values.append(task_id)
     values.append(user_id)
     sql = f"UPDATE tasks SET {', '.join(fields)} WHERE id = ? AND user_id = ?"
@@ -1416,12 +1477,39 @@ def get_deleted_tasks(user_id):
 def restore_task(user_id, task_id):
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT id, parent_id FROM tasks WHERE id = ? AND user_id = ?", (task_id, user_id))
+    cursor.execute("SELECT id, title, category, parent_id, scope FROM tasks WHERE id = ? AND user_id = ?", (task_id, user_id))
     row = cursor.fetchone()
     if not row:
         conn.close()
         return False
-        
+
+    try:
+        _check_duplicate_task(
+            cursor,
+            user_id,
+            row["scope"],
+            row["title"],
+            row["category"],
+            parent_id=row["parent_id"],
+            exclude_task_id=task_id
+        )
+        if row["parent_id"]:
+            cursor.execute("SELECT id, title, category, parent_id, scope, is_archived FROM tasks WHERE id = ? AND user_id = ?", (row["parent_id"], user_id))
+            parent_row = cursor.fetchone()
+            if parent_row and parent_row["is_archived"]:
+                _check_duplicate_task(
+                    cursor,
+                    user_id,
+                    parent_row["scope"],
+                    parent_row["title"],
+                    parent_row["category"],
+                    parent_id=parent_row["parent_id"],
+                    exclude_task_id=parent_row["id"]
+                )
+    except ValueError:
+        conn.close()
+        raise
+
     # Restore the task itself
     cursor.execute("UPDATE tasks SET is_archived = 0 WHERE id = ? AND user_id = ?", (task_id, user_id))
     # If it is a subtask whose parent is archived, restore parent as well so it appears in the grid
@@ -2524,6 +2612,45 @@ def get_checklist_items(user_id: int, year: int, month: int = None):
     return rows
 
 
+def _get_checklist_depth(cursor, user_id: int, item_id: int):
+    depth = 0
+    curr_id = item_id
+    for _ in range(5):
+        cursor.execute("SELECT parent_id FROM checklist_items WHERE id = ? AND user_id = ?", (curr_id, user_id))
+        r = cursor.fetchone()
+        if not r or r["parent_id"] is None:
+            return depth
+        depth += 1
+        curr_id = r["parent_id"]
+    return depth
+
+
+def _get_checklist_subtree_depth(cursor, user_id: int, item_id: int):
+    cursor.execute("SELECT id FROM checklist_items WHERE parent_id = ? AND user_id = ?", (item_id, user_id))
+    children = [r["id"] for r in cursor.fetchall()]
+    if not children:
+        return 0
+    max_child_depth = 0
+    for cid in children:
+        d = _get_checklist_subtree_depth(cursor, user_id, cid)
+        if d > max_child_depth:
+            max_child_depth = d
+    return 1 + max_child_depth
+
+
+def _is_checklist_descendant(cursor, user_id: int, ancestor_id: int, candidate_id: int):
+    curr_id = candidate_id
+    for _ in range(5):
+        cursor.execute("SELECT parent_id FROM checklist_items WHERE id = ? AND user_id = ?", (curr_id, user_id))
+        r = cursor.fetchone()
+        if not r or r["parent_id"] is None:
+            return False
+        if r["parent_id"] == ancestor_id:
+            return True
+        curr_id = r["parent_id"]
+    return False
+
+
 def create_checklist_item(user_id: int, year: int, month: int, title: str, parent_id: int = None, after_id: int = None, deadline: str = None):
     clean_title = (title or "").strip()
     if not clean_title:
@@ -2549,9 +2676,9 @@ def create_checklist_item(user_id: int, year: int, month: int, title: str, paren
         if not parent:
             conn.close()
             return None, "Parent task not found"
-        if parent["parent_id"] is not None:
+        if _get_checklist_depth(cursor, user_id, parent_id) >= 2:
             conn.close()
-            return None, "Only 1 level of subtasks is supported"
+            return None, "Maximum 3 levels of nesting supported (parent, child, sub-child)"
         year = parent["year"]
         month = parent["month"]
 
@@ -2661,16 +2788,17 @@ def update_checklist_item(user_id: int, item_id: int, fields: dict):
             if not parent:
                 conn.close()
                 return None, "Parent task not found"
-            if parent["parent_id"] is not None:
+            if _is_checklist_descendant(cursor, user_id, item_id, new_pid_int):
                 conn.close()
-                return None, "Only 1 level of subtasks is supported"
+                return None, "Cannot nest a task under its own descendant"
             if parent["year"] != row["year"] or parent["month"] != row["month"]:
                 conn.close()
                 return None, "Parent task must be in the same month"
-            cursor.execute("SELECT COUNT(*) AS cnt FROM checklist_items WHERE parent_id = ? AND user_id = ?", (item_id, user_id))
-            if cursor.fetchone()["cnt"] > 0:
+            parent_depth = _get_checklist_depth(cursor, user_id, new_pid_int)
+            subtree_depth = _get_checklist_subtree_depth(cursor, user_id, item_id)
+            if parent_depth + 1 + subtree_depth > 2:
                 conn.close()
-                return None, "Cannot nest a task that already has subtasks"
+                return None, "Maximum 3 levels of nesting supported (parent, child, sub-child)"
             updates.append("parent_id = ?")
             params.append(new_pid_int)
 
@@ -2694,13 +2822,21 @@ def _get_next_checklist_sort_order(cursor, user_id: int, year: int, month: int):
     return cursor.fetchone()["next_order"]
 
 
-def _get_or_create_target_checklist_parent(cursor, user_id: int, target_year: int, target_month: int, title: str, deadline: str = None):
-    cursor.execute("""
-    SELECT * FROM checklist_items
-    WHERE user_id = ? AND year = ? AND month = ? AND parent_id IS NULL
-      AND LOWER(TRIM(title)) = LOWER(TRIM(?))
-    ORDER BY id ASC LIMIT 1
-    """, (user_id, target_year, target_month, title))
+def _get_or_create_target_checklist_parent(cursor, user_id: int, target_year: int, target_month: int, title: str, deadline: str = None, parent_id: int = None):
+    if parent_id is None:
+        cursor.execute("""
+        SELECT * FROM checklist_items
+        WHERE user_id = ? AND year = ? AND month = ? AND parent_id IS NULL
+          AND LOWER(TRIM(title)) = LOWER(TRIM(?))
+        ORDER BY id ASC LIMIT 1
+        """, (user_id, target_year, target_month, title))
+    else:
+        cursor.execute("""
+        SELECT * FROM checklist_items
+        WHERE user_id = ? AND year = ? AND month = ? AND parent_id = ?
+          AND LOWER(TRIM(title)) = LOWER(TRIM(?))
+        ORDER BY id ASC LIMIT 1
+        """, (user_id, target_year, target_month, parent_id, title))
     existing = cursor.fetchone()
     if existing:
         return dict(existing)
@@ -2708,11 +2844,78 @@ def _get_or_create_target_checklist_parent(cursor, user_id: int, target_year: in
     next_order = _get_next_checklist_sort_order(cursor, user_id, target_year, target_month)
     cursor.execute("""
     INSERT INTO checklist_items (user_id, year, month, parent_id, title, is_completed, completed_date, deadline, sort_order)
-    VALUES (?, ?, ?, NULL, ?, 0, NULL, ?, ?)
-    """, (user_id, target_year, target_month, title.strip(), deadline, next_order))
+    VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?)
+    """, (user_id, target_year, target_month, parent_id, title.strip(), deadline, next_order))
     new_id = cursor.lastrowid
     cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (new_id, user_id))
     return dict(cursor.fetchone())
+
+
+def _get_checklist_descendant_ids(cursor, user_id: int, root_id: int):
+    descendants = []
+    frontier = [root_id]
+    for _ in range(5):
+        if not frontier:
+            break
+        placeholders = ",".join("?" for _ in frontier)
+        cursor.execute(
+            f"SELECT id FROM checklist_items WHERE user_id = ? AND parent_id IN ({placeholders})",
+            [user_id] + frontier
+        )
+        children = [r["id"] for r in cursor.fetchall()]
+        if not children:
+            break
+        descendants.extend(children)
+        frontier = children
+    return descendants
+
+
+def _has_completed_descendant(cursor, user_id: int, item_id: int):
+    desc_ids = _get_checklist_descendant_ids(cursor, user_id, item_id)
+    if not desc_ids:
+        return False
+    placeholders = ",".join("?" for _ in desc_ids)
+    cursor.execute(
+        f"SELECT 1 FROM checklist_items WHERE user_id = ? AND is_completed = 1 AND id IN ({placeholders}) LIMIT 1",
+        [user_id] + desc_ids
+    )
+    return cursor.fetchone() is not None
+
+
+def _move_subtree_uncompleted_to_target(cursor, user_id: int, source_id: int, target_parent_id: int, target_year: int, target_month: int):
+    cursor.execute(
+        "SELECT * FROM checklist_items WHERE parent_id = ? AND user_id = ? ORDER BY sort_order ASC, id ASC",
+        (source_id, user_id)
+    )
+    children = [dict(r) for r in cursor.fetchall()]
+    for c in children:
+        if not c["is_completed"]:
+            desc_ids = _get_checklist_descendant_ids(cursor, user_id, c["id"])
+            if not _has_completed_descendant(cursor, user_id, c["id"]):
+                next_order = _get_next_checklist_sort_order(cursor, user_id, target_year, target_month)
+                cursor.execute("""
+                UPDATE checklist_items
+                SET year = ?, month = ?, parent_id = ?, sort_order = ?
+                WHERE id = ? AND user_id = ?
+                """, (target_year, target_month, target_parent_id, next_order, c["id"], user_id))
+                if desc_ids:
+                    placeholders = ",".join("?" for _ in desc_ids)
+                    cursor.execute(
+                        f"UPDATE checklist_items SET year = ?, month = ? WHERE user_id = ? AND id IN ({placeholders})",
+                        [target_year, target_month, user_id] + desc_ids
+                    )
+            else:
+                new_target_child = _get_or_create_target_checklist_parent(
+                    cursor, user_id, target_year, target_month, c["title"], c["deadline"], parent_id=target_parent_id
+                )
+                _move_subtree_uncompleted_to_target(cursor, user_id, c["id"], new_target_child["id"], target_year, target_month)
+        else:
+            # Completed child stays in source month, but check if it has uncompleted sub-children
+            if _get_checklist_descendant_ids(cursor, user_id, c["id"]):
+                new_target_child = _get_or_create_target_checklist_parent(
+                    cursor, user_id, target_year, target_month, c["title"], c["deadline"], parent_id=target_parent_id
+                )
+                _move_subtree_uncompleted_to_target(cursor, user_id, c["id"], new_target_child["id"], target_year, target_month)
 
 
 def move_checklist_item(user_id: int, item_id: int, target_year: int, target_month: int):
@@ -2731,52 +2934,68 @@ def move_checklist_item(user_id: int, item_id: int, target_year: int, target_mon
         conn.close()
         return dict(row), None
 
-    # Case 1: Moving a subtask -> ensure parent exists in target month (no duplicate parent) and move only this subtask
+    # Case 1: Moving a child or sub-child -> ensure ancestor chain exists in target month
     if row["parent_id"] is not None:
-        cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (row["parent_id"], user_id))
-        parent_row = cursor.fetchone()
-        if not parent_row:
-            conn.close()
-            return None, "Parent task not found"
+        ancestors = []
+        curr_pid = row["parent_id"]
+        for _ in range(5):
+            if curr_pid is None:
+                break
+            cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (curr_pid, user_id))
+            p_row = cursor.fetchone()
+            if not p_row:
+                conn.close()
+                return None, "Parent task not found"
+            ancestors.append(dict(p_row))
+            curr_pid = p_row["parent_id"]
+        ancestors.reverse()
 
-        target_parent = _get_or_create_target_checklist_parent(
-            cursor, user_id, target_year, target_month, parent_row["title"], parent_row["deadline"]
-        )
-        next_order = _get_next_checklist_sort_order(cursor, user_id, target_year, target_month)
-        cursor.execute("""
-        UPDATE checklist_items
-        SET year = ?, month = ?, parent_id = ?, sort_order = ?
-        WHERE id = ? AND user_id = ?
-        """, (target_year, target_month, target_parent["id"], next_order, item_id, user_id))
-        conn.commit()
-        cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (item_id, user_id))
-        moved = dict(cursor.fetchone())
-        conn.close()
-        return moved, None
+        target_pid = None
+        for anc in ancestors:
+            target_anc = _get_or_create_target_checklist_parent(
+                cursor, user_id, target_year, target_month, anc["title"], anc["deadline"], parent_id=target_pid
+            )
+            target_pid = target_anc["id"]
 
-    # Case 2: Moving a parent task -> completed subtasks stay with old parent; uncompleted subtasks move
-    cursor.execute("SELECT id, is_completed FROM checklist_items WHERE parent_id = ? AND user_id = ? ORDER BY sort_order ASC, id ASC", (item_id, user_id))
-    children = cursor.fetchall()
-    completed_child_ids = [c["id"] for c in children if c["is_completed"]]
-    uncompleted_child_ids = [c["id"] for c in children if not c["is_completed"]]
-
-    if completed_child_ids:
-        # Keep old parent + completed subtasks in old month; move/merge uncompleted subtasks under target parent
-        target_parent = _get_or_create_target_checklist_parent(
-            cursor, user_id, target_year, target_month, row["title"], row["deadline"]
-        )
-        for cid in uncompleted_child_ids:
+        if not _has_completed_descendant(cursor, user_id, item_id):
+            desc_ids = _get_checklist_descendant_ids(cursor, user_id, item_id)
             next_order = _get_next_checklist_sort_order(cursor, user_id, target_year, target_month)
             cursor.execute("""
             UPDATE checklist_items
             SET year = ?, month = ?, parent_id = ?, sort_order = ?
             WHERE id = ? AND user_id = ?
-            """, (target_year, target_month, target_parent["id"], next_order, cid, user_id))
+            """, (target_year, target_month, target_pid, next_order, item_id, user_id))
+            if desc_ids:
+                placeholders = ",".join("?" for _ in desc_ids)
+                cursor.execute(
+                    f"UPDATE checklist_items SET year = ?, month = ? WHERE user_id = ? AND id IN ({placeholders})",
+                    [target_year, target_month, user_id] + desc_ids
+                )
+            conn.commit()
+            cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (item_id, user_id))
+            moved = dict(cursor.fetchone())
+            conn.close()
+            return moved, None
+        else:
+            target_item = _get_or_create_target_checklist_parent(
+                cursor, user_id, target_year, target_month, row["title"], row["deadline"], parent_id=target_pid
+            )
+            _move_subtree_uncompleted_to_target(cursor, user_id, item_id, target_item["id"], target_year, target_month)
+            conn.commit()
+            conn.close()
+            return target_item, None
+
+    # Case 2: Moving a root parent task
+    if _has_completed_descendant(cursor, user_id, item_id):
+        target_parent = _get_or_create_target_checklist_parent(
+            cursor, user_id, target_year, target_month, row["title"], row["deadline"], parent_id=None
+        )
+        _move_subtree_uncompleted_to_target(cursor, user_id, item_id, target_parent["id"], target_year, target_month)
         conn.commit()
         conn.close()
         return target_parent, None
 
-    # No completed subtasks: check if target month already has a parent with the same title
+    # No completed descendants: check if target month already has a parent with the same title
     cursor.execute("""
     SELECT * FROM checklist_items
     WHERE user_id = ? AND year = ? AND month = ? AND parent_id IS NULL
@@ -2787,13 +3006,7 @@ def move_checklist_item(user_id: int, item_id: int, target_year: int, target_mon
 
     if existing_target_parent:
         target_pid = existing_target_parent["id"]
-        for cid in uncompleted_child_ids:
-            next_order = _get_next_checklist_sort_order(cursor, user_id, target_year, target_month)
-            cursor.execute("""
-            UPDATE checklist_items
-            SET year = ?, month = ?, parent_id = ?, sort_order = ?
-            WHERE id = ? AND user_id = ?
-            """, (target_year, target_month, target_pid, next_order, cid, user_id))
+        _move_subtree_uncompleted_to_target(cursor, user_id, item_id, target_pid, target_year, target_month)
         cursor.execute("DELETE FROM checklist_items WHERE id = ? AND user_id = ?", (item_id, user_id))
         conn.commit()
         cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (target_pid, user_id))
@@ -2801,11 +3014,12 @@ def move_checklist_item(user_id: int, item_id: int, target_year: int, target_mon
         conn.close()
         return moved, None
 
-    cursor.execute("""
-    UPDATE checklist_items
-    SET year = ?, month = ?
-    WHERE (id = ? OR parent_id = ?) AND user_id = ?
-    """, (target_year, target_month, item_id, item_id, user_id))
+    all_ids = [item_id] + _get_checklist_descendant_ids(cursor, user_id, item_id)
+    placeholders = ",".join("?" for _ in all_ids)
+    cursor.execute(
+        f"UPDATE checklist_items SET year = ?, month = ? WHERE user_id = ? AND id IN ({placeholders})",
+        [target_year, target_month, user_id] + all_ids
+    )
     conn.commit()
     cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (item_id, user_id))
     moved = dict(cursor.fetchone())
@@ -2861,7 +3075,47 @@ def delete_checklist_item(user_id: int, item_id: int):
     if not cursor.fetchone():
         conn.close()
         return False
-    cursor.execute("DELETE FROM checklist_items WHERE (id = ? OR parent_id = ?) AND user_id = ?", (item_id, item_id, user_id))
+    all_ids = [item_id] + _get_checklist_descendant_ids(cursor, user_id, item_id)
+    placeholders = ",".join("?" for _ in all_ids)
+    cursor.execute(f"DELETE FROM checklist_items WHERE user_id = ? AND id IN ({placeholders})", [user_id] + all_ids)
     conn.commit()
     conn.close()
     return True
+
+
+def delete_checklist_items_bulk(user_id: int, item_ids: list):
+    clean_ids = []
+    for raw_id in (item_ids or []):
+        try:
+            clean_ids.append(int(raw_id))
+        except (TypeError, ValueError):
+            continue
+    if not clean_ids:
+        return 0
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    placeholders = ",".join("?" for _ in clean_ids)
+    cursor.execute(
+        f"SELECT id FROM checklist_items WHERE user_id = ? AND id IN ({placeholders})",
+        [user_id] + clean_ids
+    )
+    owned_ids = [r["id"] for r in cursor.fetchall()]
+    if not owned_ids:
+        conn.close()
+        return 0
+
+    all_ids = set(owned_ids)
+    for oid in owned_ids:
+        all_ids.update(_get_checklist_descendant_ids(cursor, user_id, oid))
+
+    all_list = list(all_ids)
+    del_placeholders = ",".join("?" for _ in all_list)
+    cursor.execute(
+        f"DELETE FROM checklist_items WHERE user_id = ? AND id IN ({del_placeholders})",
+        [user_id] + all_list
+    )
+    deleted_count = cursor.rowcount
+    conn.commit()
+    conn.close()
+    return deleted_count

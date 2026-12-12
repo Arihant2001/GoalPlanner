@@ -189,7 +189,10 @@ def list_deleted_tasks():
 @grid_bp.route("/api/tasks/<int:task_id>/restore", methods=["POST"])
 @login_required
 def restore_task_endpoint(task_id):
-    restored = database.restore_task(session["user_id"], task_id)
+    try:
+        restored = database.restore_task(session["user_id"], task_id)
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
     if not restored:
         return jsonify({"success": False, "error": "Task not found"}), 404
     return jsonify({"success": True, "message": "Task restored successfully"})

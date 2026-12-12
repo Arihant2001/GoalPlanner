@@ -106,7 +106,9 @@ def run_tests():
     print("PASS: Categories API functional")
 
     # 8. Test level-1 nesting of tasks and automatic parent ticking
-    res = client.post('/api/tasks', json={'title': 'Office Work', 'category': 'Power'})
+    import uuid as _uuid_mod
+    office_title = f"Office Work {_uuid_mod.uuid4().hex[:6]}"
+    res = client.post('/api/tasks', json={'title': office_title, 'category': 'Power'})
     assert res.status_code == 201
     office_task = res.get_json()['task']
     office_id = office_task['id']
@@ -197,14 +199,15 @@ def run_tests():
     print("PASS: User 2 has isolated dashboard: cannot see User 1's tasks")
 
     # User 2 creates their own task
-    res = client2.post('/api/tasks', json={'title': 'Bob Unique Habit', 'category': 'Soul'})
+    bob_title = f"Bob Unique Habit {_uuid_mod.uuid4().hex[:6]}"
+    res = client2.post('/api/tasks', json={'title': bob_title, 'category': 'Soul'})
     assert res.status_code == 201
     u2_unique_task = res.get_json()['task']
 
     # User 1 must NOT see User 2's task
     res = client.get('/api/tasks')
     u1_titles = [t['title'].lower() for t in res.get_json()['tasks']]
-    assert 'bob unique habit' not in u1_titles, "User 1 must NOT see User 2's tasks!"
+    assert bob_title.lower() not in u1_titles, "User 1 must NOT see User 2's tasks!"
     print("PASS: User 1 cannot see User 2's tasks (strict multi-tenant isolation verified!)")
 
     # 10. Test that subtasks are not counted as separate habits in stats or heatmaps
@@ -408,18 +411,20 @@ def run_tests():
     assert 'full day' not in ym_titles, "Yearly grid must NOT have Full Day row"
 
     # Create a yearly task and verify it does NOT appear in monthly tasks
-    yt_res = fresh_client.post('/api/tasks', json={'title': 'Annual Checkup', 'category': 'Mind', 'scope': 'yearly'})
+    annual_title = f"Annual Checkup {_uuid_mod.uuid4().hex[:6]}"
+    yt_res = fresh_client.post('/api/tasks', json={'title': annual_title, 'category': 'Mind', 'scope': 'yearly'})
     assert yt_res.status_code == 201
     yt_task = yt_res.get_json()['task']
     assert yt_task['scope'] == 'yearly'
     monthly_titles = [t['title'] for t in fresh_client.get('/api/tasks?scope=monthly').get_json()['tasks']]
-    assert 'Annual Checkup' not in monthly_titles, "Yearly task must not leak into monthly tasks!"
+    assert annual_title not in monthly_titles, "Yearly task must not leak into monthly tasks!"
 
     # Toggle yearly task in March 2026 (2026-03-01) and set yearly threshold to 1
     fresh_client.post('/api/settings/threshold', json={'threshold': 1, 'year': 2026, 'scope': 'yearly'})
     tog_y = fresh_client.post('/api/toggle', json={'task_id': yt_task['id'], 'date': '2026-03-01', 'state': True})
     assert tog_y.status_code == 200
     assert tog_y.get_json()['result']['goal_auto_completed'] is True
+    fresh_client.delete(f'/api/tasks/{yt_task["id"]}?hard=true')
     ym_data2 = fresh_client.get('/api/matrix?year=2026&scope=yearly').get_json()['data']
     assert ym_data2['matrix'][0]['cells'][2] is True, "Yearly Goal for Mar 2026 should be auto-completed"
     # Clean up test yearly task
@@ -493,6 +498,70 @@ def run_tests():
     assert reset_yr.status_code == 200
     assert reset_yr.get_json()['start_year'] == me_user['created_year']
     print("PASS: Settings start year and year dropdown bounds verified!")
+
+    # 19. Test Case-Insensitive Duplicate Task & Subtask Prevention (Daily & Monthly Grid)
+    for sc in ('monthly', 'yearly'):
+        t1 = fresh_client.post('/api/tasks', json={'title': 'asdf', 'category': 'Mind', 'scope': sc})
+        assert t1.status_code == 201, f"Initial task creation failed in {sc}"
+        t1_id = t1.get_json()['task']['id']
+
+        dup_t = fresh_client.post('/api/tasks', json={'title': 'Asdf', 'category': 'Mind', 'scope': sc})
+        assert dup_t.status_code == 400, f"Case-insensitive duplicate task in same category should fail in {sc}"
+        assert "'asdf'" in dup_t.get_json()['error'] and "'Mind'" in dup_t.get_json()['error']
+
+        diff_cat = fresh_client.post('/api/tasks', json={'title': 'Asdf', 'category': 'Health', 'scope': sc})
+        assert diff_cat.status_code == 201, f"Same task name in different category should succeed in {sc}"
+        diff_cat_id = diff_cat.get_json()['task']['id']
+
+        # Renaming diff_cat to Mind category should fail as duplicate
+        move_dup = fresh_client.put(f'/api/tasks/{diff_cat_id}', json={'category': 'Mind'})
+        assert move_dup.status_code == 400, f"Moving duplicate task into same category should fail in {sc}"
+
+        # Subtask duplicates under same parent
+        s1 = fresh_client.post('/api/tasks', json={'title': 'subA', 'parent_id': t1_id, 'scope': sc})
+        assert s1.status_code == 201
+        dup_s = fresh_client.post('/api/tasks', json={'title': 'SUBa', 'parent_id': t1_id, 'scope': sc})
+        assert dup_s.status_code == 400, f"Case-insensitive duplicate subtask under same parent should fail in {sc}"
+        assert "'subA'" in dup_s.get_json()['error'] and "'asdf'" in dup_s.get_json()['error']
+
+        # Same subtask name under different parent should succeed
+        s_other = fresh_client.post('/api/tasks', json={'title': 'SUBa', 'parent_id': diff_cat_id, 'scope': sc})
+        assert s_other.status_code == 201
+
+        fresh_client.delete(f'/api/tasks/{t1_id}?hard=true')
+        fresh_client.delete(f'/api/tasks/{diff_cat_id}?hard=true')
+
+    print("PASS: Case-insensitive duplicate task/subtask prevention verified for Daily & Monthly grids!")
+
+    # 20. Test 3-Level Checklist Nesting (Parent -> Child -> Sub-child)
+    cl_p = fresh_client.post('/api/checklist', json={'year': 2026, 'month': 12, 'title': 'Parent Task'}).get_json()
+    assert cl_p['success']
+    p_id = cl_p['item']['id']
+
+    cl_c = fresh_client.post('/api/checklist', json={'year': 2026, 'month': 12, 'title': 'Child Task', 'parent_id': p_id}).get_json()
+    assert cl_c['success']
+    c_id = cl_c['item']['id']
+
+    cl_sc = fresh_client.post('/api/checklist', json={'year': 2026, 'month': 12, 'title': 'Sub-child Task', 'parent_id': c_id}).get_json()
+    assert cl_sc['success']
+    sc_id = cl_sc['item']['id']
+
+    # 4th level must be blocked
+    cl_4 = fresh_client.post('/api/checklist', json={'year': 2026, 'month': 12, 'title': 'Level 4 Task', 'parent_id': sc_id})
+    assert cl_4.status_code == 400
+
+    # Cascading delete of parent removes child and sub-child
+    del_cl = fresh_client.delete(f'/api/checklist/{p_id}')
+    assert del_cl.status_code == 200
+    remaining_ids = [it['id'] for it in fresh_client.get('/api/checklist?year=2026&month=12').get_json()['items']]
+    assert p_id not in remaining_ids and c_id not in remaining_ids and sc_id not in remaining_ids
+
+    # Bulk delete multiple checklist items
+    b1 = fresh_client.post('/api/checklist', json={'year': 2026, 'month': 12, 'title': 'Bulk 1'}).get_json()['item']['id']
+    b2 = fresh_client.post('/api/checklist', json={'year': 2026, 'month': 12, 'title': 'Bulk 2'}).get_json()['item']['id']
+    b_res = fresh_client.post('/api/checklist/bulk-delete', json={'item_ids': [b1, b2]})
+    assert b_res.status_code == 200 and b_res.get_json()['deleted_count'] == 2
+    print("PASS: 3-level checklist nesting (parent -> child -> sub-child), 4th-level block & bulk delete verified!")
 
     print("\n=========================================")
     print(" ALL 15 MULTI-USER & REGRESSION TESTS PASSED 100%! ")
