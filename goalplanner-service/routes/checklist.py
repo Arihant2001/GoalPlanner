@@ -154,3 +154,14 @@ def bulk_delete_checklist_endpoint():
         return jsonify({"success": False, "error": "No tasks selected"}), 400
     deleted_count = database.delete_checklist_items_bulk(session["user_id"], item_ids)
     return jsonify({"success": True, "deleted_count": deleted_count})
+
+
+@checklist_bp.route("/api/checklist/reorder", methods=["POST"])
+@login_required
+def reorder_checklist_endpoint():
+    data = request.get_json() or {}
+    item_ids = data.get("item_ids", [])
+    if not isinstance(item_ids, list):
+        return jsonify({"success": False, "error": "Invalid item_ids"}), 400
+    database.reorder_checklist_items(session["user_id"], item_ids)
+    return jsonify({"success": True})

@@ -141,10 +141,12 @@ function updateMoveUncompletedButton() {
     const hasAnyTasks = periodItems.length > 0;
 
     const editBtn = document.getElementById("checklist-edit-btn");
+    const sortBtn = document.getElementById("checklist-sort-btn");
     const mobileEditFab = document.getElementById("checklist-mobile-edit-fab");
     const mobileAddFab = document.getElementById("checklist-mobile-fab");
 
     if (editBtn) editBtn.disabled = !hasAnyTasks;
+    if (sortBtn) sortBtn.disabled = periodItems.length < 2;
     if (mobileEditFab) {
         mobileEditFab.disabled = !hasAnyTasks;
         mobileEditFab.classList.toggle("hidden", checklistState.bulkDeleteMode);
@@ -625,27 +627,74 @@ function renderDraftRow(draft, depth = 0) {
 
 function sortChecklistItemsForDisplay(list) {
     return [...list].sort((a, b) => {
-        const ac = a.is_completed ? 1 : 0;
-        const bc = b.is_completed ? 1 : 0;
-        if (ac !== bc) return ac - bc;
-
-        if (!ac) {
-            // Incomplete: items with deadlines first, sorted by approaching date (ASC)
-            const ad = a.deadline || "";
-            const bd = b.deadline || "";
-            if (Boolean(ad) !== Boolean(bd)) return ad ? -1 : 1;
-            if (ad && bd && ad !== bd) return ad.localeCompare(bd);
-        } else {
-            // Completed: sorted by completion date (DESC, most recent first; undated last)
-            const acd = a.completed_date || "";
-            const bcd = b.completed_date || "";
-            if (Boolean(acd) !== Boolean(bcd)) return acd ? -1 : 1;
-            if (acd && bcd && acd !== bcd) return bcd.localeCompare(acd);
-        }
-
         if ((a.sort_order || 0) !== (b.sort_order || 0)) return (a.sort_order || 0) - (b.sort_order || 0);
         return (a.id || 0) - (b.id || 0);
     });
+}
+
+function compareChecklistItemsByStatusAndDates(a, b) {
+    const ac = a.is_completed ? 1 : 0;
+    const bc = b.is_completed ? 1 : 0;
+    if (ac !== bc) return ac - bc;
+
+    if (!ac) {
+        // Incomplete: items with due date first (ASC), then items without due date in the middle
+        const ad = a.deadline || "";
+        const bd = b.deadline || "";
+        if (Boolean(ad) !== Boolean(bd)) return ad ? -1 : 1;
+        if (ad && bd && ad !== bd) return ad.localeCompare(bd);
+    } else {
+        // Completed: sorted by completion date (DESC, most recent first; undated last)
+        const acd = a.completed_date || "";
+        const bcd = b.completed_date || "";
+        if (Boolean(acd) !== Boolean(bcd)) return acd ? -1 : 1;
+        if (acd && bcd && acd !== bcd) return bcd.localeCompare(acd);
+    }
+
+    if ((a.sort_order || 0) !== (b.sort_order || 0)) return (a.sort_order || 0) - (b.sort_order || 0);
+    return (a.id || 0) - (b.id || 0);
+}
+
+function sortCurrentChecklistItems() {
+    const targetMonth = checklistState.mode === "yearly" ? 0 : checklistState.month;
+    const periodItems = checklistState.items.filter(
+        it => it.year === checklistState.year && it.month === targetMonth
+    );
+    if (periodItems.length < 2) return;
+
+    const parents = [...periodItems.filter(it => !it.parent_id)].sort(compareChecklistItemsByStatusAndDates);
+    const childrenByParent = {};
+    periodItems.filter(it => it.parent_id).forEach(sub => {
+        childrenByParent[sub.parent_id] = childrenByParent[sub.parent_id] || [];
+        childrenByParent[sub.parent_id].push(sub);
+    });
+    Object.keys(childrenByParent).forEach(pid => {
+        childrenByParent[pid].sort(compareChecklistItemsByStatusAndDates);
+    });
+
+    const orderedIds = [];
+    function collectSorted(node, depth) {
+        orderedIds.push(node.id);
+        if (depth < 2) {
+            (childrenByParent[node.id] || []).forEach(kid => collectSorted(kid, depth + 1));
+        }
+    }
+    parents.forEach(p => collectSorted(p, 0));
+
+    orderedIds.forEach((id, idx) => {
+        const it = checklistState.items.find(x => x.id === id);
+        if (it) it.sort_order = idx + 1;
+    });
+    renderMonthlyChecklist();
+
+    const realIds = orderedIds.filter(id => id > 0);
+    if (realIds.length > 0) {
+        fetch("/api/checklist/reorder", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ item_ids: realIds })
+        }).catch(() => {});
+    }
 }
 
 function renderMonthChecklistSection(year, month, itemsForMonth) {
@@ -1541,6 +1590,12 @@ function toggleChecklistItem(itemId, newState) {
                 existing.completed_date = prevDate;
                 renderMonthlyChecklist();
                 if (window.showToast) showToast(json.error || "Failed to update task", "error");
+            } else if (json.item && json.item.grid_synced) {
+                if (typeof refreshHeaderStreak === "function") refreshHeaderStreak();
+                if (window.showToast) {
+                    const gTitle = json.item.grid_task_title || json.item.effective_grid_task_title || "Daily Grid task";
+                    showToast(`Ticked '${gTitle}' in Daily Grid`, "success");
+                }
             }
         } catch (err) {
             existing.is_completed = prevCompleted;
@@ -1563,12 +1618,13 @@ function openChecklistDateEditor(itemId, anchorEl, event) {
     const isCompleted = Boolean(item.is_completed);
     const fieldName = isCompleted ? "completed_date" : "deadline";
     const curVal = isCompleted ? (item.completed_date || "") : (item.deadline || "");
+    const hasEffectiveGridLink = Boolean(item.grid_task_id || (item.parent_id && getChecklistAncestorGridLink(item.parent_id)));
     window.openCustomDatePicker({
         anchorEl,
         value: curVal,
         maxDate: isCompleted ? getChecklistLocalTodayStr() : null,
         onSelect: (newVal) => {
-            if (newVal !== curVal || (isCompleted && item.grid_task_id)) {
+            if (newVal !== curVal || (isCompleted && hasEffectiveGridLink)) {
                 saveChecklistDateField(itemId, fieldName, newVal);
             }
         },
@@ -1654,7 +1710,7 @@ async function saveChecklistDateField(itemId, fieldName, dateVal) {
             if (json.item && json.item.grid_synced) {
                 if (typeof refreshHeaderStreak === "function") refreshHeaderStreak();
                 if (window.showToast) {
-                    const gTitle = json.item.grid_task_title || "Daily Grid task";
+                    const gTitle = json.item.grid_task_title || json.item.effective_grid_task_title || "Daily Grid task";
                     showToast(`Ticked '${gTitle}' in Daily Grid`, "success");
                 }
             }
@@ -2010,6 +2066,12 @@ function selectInlineGridTask(taskId) {
                     item.title = prevTitle;
                     renderMonthlyChecklist();
                     if (window.showToast) showToast(json.error || "Failed to update link", "error");
+                } else if (json.item && json.item.grid_synced) {
+                    if (typeof refreshHeaderStreak === "function") refreshHeaderStreak();
+                    if (window.showToast) {
+                        const gTitle = json.item.grid_task_title || json.item.effective_grid_task_title || "Daily Grid task";
+                        showToast(`Ticked '${gTitle}' in Daily Grid`, "success");
+                    }
                 }
             } catch (err) {
                 item.grid_task_id = prevGridId;

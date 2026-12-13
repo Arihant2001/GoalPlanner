@@ -2746,6 +2746,37 @@ def create_checklist_item(user_id: int, year: int, month: int, title: str, paren
     return item, None
 
 
+def _get_effective_checklist_grid_task(cursor, user_id: int, row):
+    if row["grid_task_id"]:
+        cursor.execute(
+            "SELECT id, title FROM tasks WHERE id = ? AND user_id = ? AND is_archived = 0",
+            (row["grid_task_id"], user_id)
+        )
+        t = cursor.fetchone()
+        return (t["id"], t["title"]) if t else (None, None)
+
+    curr_pid = row["parent_id"]
+    for _ in range(5):
+        if curr_pid is None:
+            break
+        cursor.execute(
+            "SELECT id, parent_id, grid_task_id FROM checklist_items WHERE id = ? AND user_id = ?",
+            (curr_pid, user_id)
+        )
+        p = cursor.fetchone()
+        if not p:
+            break
+        if p["grid_task_id"]:
+            cursor.execute(
+                "SELECT id, title FROM tasks WHERE id = ? AND user_id = ? AND is_archived = 0",
+                (p["grid_task_id"], user_id)
+            )
+            t = cursor.fetchone()
+            return (t["id"], t["title"]) if t else (None, None)
+        curr_pid = p["parent_id"]
+    return None, None
+
+
 def update_checklist_item(user_id: int, item_id: int, fields: dict):
     conn = get_connection()
     cursor = conn.cursor()
@@ -2877,28 +2908,32 @@ def update_checklist_item(user_id: int, item_id: int, fields: dict):
         LEFT JOIN tasks t ON c.grid_task_id = t.id AND t.user_id = c.user_id AND t.is_archived = 0
         WHERE c.id = ? AND c.user_id = ?
     """, (item_id, user_id))
-    old_grid_id = row["grid_task_id"]
+    updated = dict(cursor.fetchone())
+    old_grid_id, _ = _get_effective_checklist_grid_task(cursor, user_id, row)
     old_completed = bool(row["is_completed"])
     old_date = row["completed_date"]
-
-    updated = dict(cursor.fetchone())
+    new_grid_id, new_grid_title = _get_effective_checklist_grid_task(cursor, user_id, updated)
+    if new_grid_title and not updated.get("grid_task_title"):
+        updated["effective_grid_task_title"] = new_grid_title
     conn.close()
 
-    new_grid_id = updated.get("grid_task_id")
     new_completed = bool(updated.get("is_completed"))
     new_date = updated.get("completed_date")
 
     if old_grid_id and old_completed and old_date:
-        if (old_grid_id, old_date) != (new_grid_id, new_date) or not new_completed or not new_date:
+        if new_grid_id is not None and (old_grid_id == new_grid_id) and (old_date != new_date or not new_completed or not new_date):
             c2 = get_connection()
             cur2 = c2.cursor()
             cur2.execute("""
-                SELECT 1 FROM checklist_items
-                WHERE user_id = ? AND id != ? AND grid_task_id = ?
-                  AND is_completed = 1 AND completed_date = ?
-                LIMIT 1
-            """, (user_id, item_id, old_grid_id, old_date))
-            still_linked_elsewhere = cur2.fetchone() is not None
+                SELECT id, parent_id, grid_task_id FROM checklist_items
+                WHERE user_id = ? AND id != ? AND is_completed = 1 AND completed_date = ?
+            """, (user_id, item_id, old_date))
+            still_linked_elsewhere = False
+            for other in cur2.fetchall():
+                other_gid, _ = _get_effective_checklist_grid_task(cur2, user_id, other)
+                if other_gid == old_grid_id:
+                    still_linked_elsewhere = True
+                    break
             c2.close()
             if not still_linked_elsewhere:
                 try:
@@ -2928,6 +2963,37 @@ def update_checklist_item(user_id: int, item_id: int, fields: dict):
             updated["grid_synced"] = True
         except Exception:
             updated["grid_synced"] = False
+
+    if "grid_task_id" in fields and old_grid_id != new_grid_id and new_grid_id:
+        c3 = get_connection()
+        cur3 = c3.cursor()
+        desc_ids = _get_checklist_descendant_ids(cur3, user_id, item_id)
+        if desc_ids:
+            placeholders = ",".join("?" for _ in desc_ids)
+            cur3.execute(
+                f"""
+                SELECT id, parent_id, grid_task_id, completed_date
+                FROM checklist_items
+                WHERE user_id = ? AND id IN ({placeholders})
+                  AND is_completed = 1 AND completed_date IS NOT NULL AND completed_date != ''
+                """,
+                [user_id] + desc_ids
+            )
+            desc_rows = [dict(r) for r in cur3.fetchall()]
+        else:
+            desc_rows = []
+        c3.close()
+
+        for dr in desc_rows:
+            # Skip descendants that have their own explicit grid_task_id
+            if dr.get("grid_task_id"):
+                continue
+            d_date = dr["completed_date"]
+            try:
+                toggle_completion(user_id, new_grid_id, d_date, True)
+                updated["grid_synced"] = True
+            except Exception:
+                pass
 
     return updated, None
 
@@ -3238,3 +3304,25 @@ def delete_checklist_items_bulk(user_id: int, item_ids: list):
     conn.commit()
     conn.close()
     return deleted_count
+
+
+def reorder_checklist_items(user_id: int, item_ids: list):
+    clean_ids = []
+    for raw_id in (item_ids or []):
+        try:
+            clean_ids.append(int(raw_id))
+        except (TypeError, ValueError):
+            continue
+    if not clean_ids:
+        return True
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    for order_idx, cid in enumerate(clean_ids, start=1):
+        cursor.execute(
+            "UPDATE checklist_items SET sort_order = ? WHERE id = ? AND user_id = ?",
+            (order_idx, cid, user_id)
+        )
+    conn.commit()
+    conn.close()
+    return True

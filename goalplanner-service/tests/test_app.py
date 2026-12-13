@@ -564,7 +564,8 @@ def run_tests():
     print("PASS: 3-level checklist nesting (parent -> child -> sub-child), 4th-level block & bulk delete verified!")
 
     # 21. Test Checklist <-> Daily Grid Task Linking & Auto-Tick on Completion + Date
-    g_parent = fresh_client.post('/api/tasks', json={'title': 'Grid Link Parent', 'category': 'Mind', 'scope': 'monthly'}).get_json()['task']
+    gl_title = f"Grid Link Parent {_uuid_mod.uuid4().hex[:6]}"
+    g_parent = fresh_client.post('/api/tasks', json={'title': gl_title, 'category': 'Mind', 'scope': 'monthly'}).get_json()['task']
     g_sub = fresh_client.post('/api/tasks', json={'title': 'Grid Link Sub', 'parent_id': g_parent['id'], 'scope': 'monthly'}).get_json()['task']
 
     linked_cl = fresh_client.post('/api/checklist', json={
@@ -606,6 +607,41 @@ def run_tests():
     assert par_row_edited['cells'][9] is False, "Parent tick on previous date (Dec 10) must also be removed"
     assert sub_row_edited['cells'][8] is True, "New date (Dec 9) must be ticked after editing date"
     assert par_row_edited['cells'][8] is True, "Parent on new date (Dec 9) must be ticked after editing date"
+
+    # Child under a linked checklist item must also auto-tick the ancestor's Grid task
+    child_under_linked = fresh_client.post('/api/checklist', json={
+        'year': 2026,
+        'month': 12,
+        'title': '1',
+        'parent_id': lcl_id
+    }).get_json()['item']
+    child_sync = fresh_client.patch(f'/api/checklist/{child_under_linked["id"]}', json={
+        'is_completed': True,
+        'completed_date': '2026-12-08'
+    }).get_json()
+    assert child_sync['success'] and child_sync['item'].get('grid_synced') is True
+    m_child = fresh_client.get('/api/matrix?year=2026&month=12').get_json()['data']['matrix']
+    sub_row_child = next(r for r in m_child if r['task']['id'] == g_sub['id'])
+    assert sub_row_child['cells'][7] is True, "Child under linked checklist item must tick ancestor's Grid task"
+
+    # Unlinked parent with already-completed+dated child: linking parent must tick Grid for child's date
+    unlinked_p = fresh_client.post('/api/checklist', json={'year': 2026, 'month': 12, 'title': 'Pre-completed Parent'}).get_json()['item']
+    pre_child = fresh_client.post('/api/checklist', json={'year': 2026, 'month': 12, 'title': 'Pre-completed Child', 'parent_id': unlinked_p['id']}).get_json()['item']
+    fresh_client.patch(f'/api/checklist/{pre_child["id"]}', json={'is_completed': True, 'completed_date': '2026-12-07'})
+    link_now = fresh_client.patch(f'/api/checklist/{unlinked_p["id"]}', json={'grid_task_id': g_sub['id']}).get_json()
+    assert link_now['success'] and link_now['item'].get('grid_synced') is True
+    m_pre = fresh_client.get('/api/matrix?year=2026&month=12').get_json()['data']['matrix']
+    sub_row_pre = next(r for r in m_pre if r['task']['id'] == g_sub['id'])
+    assert sub_row_pre['cells'][6] is True, "Linking parent must tick Grid for already-completed+dated child"
+
+    # Unlinking parent must NOT remove existing Grid ticks
+    unlink_res = fresh_client.patch(f'/api/checklist/{unlinked_p["id"]}', json={'grid_task_id': None}).get_json()
+    assert unlink_res['success']
+    m_unlink = fresh_client.get('/api/matrix?year=2026&month=12').get_json()['data']['matrix']
+    sub_row_unlink = next(r for r in m_unlink if r['task']['id'] == g_sub['id'])
+    assert sub_row_unlink['cells'][6] is True, "Unlinking must NOT remove existing Daily Grid ticks"
+
+    fresh_client.delete(f'/api/checklist/{unlinked_p["id"]}')
 
     fresh_client.delete(f'/api/checklist/{lcl_id}')
     fresh_client.delete(f'/api/tasks/{g_parent["id"]}?hard=true')
