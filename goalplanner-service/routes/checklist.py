@@ -61,6 +61,15 @@ def create_checklist_endpoint():
     else:
         after_id = None
 
+    grid_task_id = data.get("grid_task_id")
+    if grid_task_id is not None and grid_task_id != "":
+        try:
+            grid_task_id = int(grid_task_id)
+        except (TypeError, ValueError):
+            return jsonify({"success": False, "error": "Invalid grid_task_id"}), 400
+    else:
+        grid_task_id = None
+
     item, err = database.create_checklist_item(
         session["user_id"],
         year=year,
@@ -68,7 +77,8 @@ def create_checklist_endpoint():
         title=data.get("title", ""),
         parent_id=parent_id,
         after_id=after_id,
-        deadline=data.get("deadline")
+        deadline=data.get("deadline"),
+        grid_task_id=grid_task_id
     )
     if err:
         return jsonify({"success": False, "error": err}), 400

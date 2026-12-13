@@ -563,6 +563,54 @@ def run_tests():
     assert b_res.status_code == 200 and b_res.get_json()['deleted_count'] == 2
     print("PASS: 3-level checklist nesting (parent -> child -> sub-child), 4th-level block & bulk delete verified!")
 
+    # 21. Test Checklist <-> Daily Grid Task Linking & Auto-Tick on Completion + Date
+    g_parent = fresh_client.post('/api/tasks', json={'title': 'Grid Link Parent', 'category': 'Mind', 'scope': 'monthly'}).get_json()['task']
+    g_sub = fresh_client.post('/api/tasks', json={'title': 'Grid Link Sub', 'parent_id': g_parent['id'], 'scope': 'monthly'}).get_json()['task']
+
+    linked_cl = fresh_client.post('/api/checklist', json={
+        'year': 2026,
+        'month': 12,
+        'title': 'Do Grid Link Sub',
+        'grid_task_id': g_sub['id']
+    }).get_json()
+    assert linked_cl['success'] and linked_cl['item']['grid_task_id'] == g_sub['id']
+    lcl_id = linked_cl['item']['id']
+
+    # Completing without date must NOT tick Grid yet
+    comp_only = fresh_client.patch(f'/api/checklist/{lcl_id}', json={'is_completed': True}).get_json()
+    assert comp_only['success'] and not comp_only['item'].get('completed_date')
+    m_before = fresh_client.get('/api/matrix?year=2026&month=12').get_json()['data']['matrix']
+    sub_row_before = next(r for r in m_before if r['task']['id'] == g_sub['id'])
+    assert sub_row_before['cells'][9] is False, "Grid task must NOT be ticked before completion date is set"
+
+    # Populating completion date must auto-tick the Grid subtask (and its parent)
+    with_date = fresh_client.patch(f'/api/checklist/{lcl_id}', json={'completed_date': '2026-12-10'}).get_json()
+    assert with_date['success'] and with_date['item'].get('grid_synced') is True
+    m_after = fresh_client.get('/api/matrix?year=2026&month=12').get_json()['data']['matrix']
+    sub_row_after = next(r for r in m_after if r['task']['id'] == g_sub['id'])
+    par_row_after = next(r for r in m_after if r['task']['id'] == g_parent['id'])
+    assert sub_row_after['cells'][9] is True, "Linked Grid subtask must be ticked automatically"
+    assert par_row_after['cells'][9] is True, "Parent of linked Grid subtask must also be ticked automatically"
+
+    # Future completion date must be rejected
+    fut_res = fresh_client.patch(f'/api/checklist/{lcl_id}', json={'completed_date': '2099-12-31'})
+    assert fut_res.status_code == 400, "Future completion date must be rejected"
+
+    # Editing completion date from 2026-12-10 -> 2026-12-09 must untick Dec 10 and tick Dec 9
+    edit_date = fresh_client.patch(f'/api/checklist/{lcl_id}', json={'completed_date': '2026-12-09'}).get_json()
+    assert edit_date['success'] and edit_date['item'].get('grid_synced') is True
+    m_edited = fresh_client.get('/api/matrix?year=2026&month=12').get_json()['data']['matrix']
+    sub_row_edited = next(r for r in m_edited if r['task']['id'] == g_sub['id'])
+    par_row_edited = next(r for r in m_edited if r['task']['id'] == g_parent['id'])
+    assert sub_row_edited['cells'][9] is False, "Previous date (Dec 10) must be unticked after editing date"
+    assert par_row_edited['cells'][9] is False, "Parent tick on previous date (Dec 10) must also be removed"
+    assert sub_row_edited['cells'][8] is True, "New date (Dec 9) must be ticked after editing date"
+    assert par_row_edited['cells'][8] is True, "Parent on new date (Dec 9) must be ticked after editing date"
+
+    fresh_client.delete(f'/api/checklist/{lcl_id}')
+    fresh_client.delete(f'/api/tasks/{g_parent["id"]}?hard=true')
+    print("PASS: Checklist -> Daily Grid task linking and auto-tick on completion + date verified!")
+
     print("\n=========================================")
     print(" ALL 15 MULTI-USER & REGRESSION TESTS PASSED 100%! ")
     print("=========================================\n")

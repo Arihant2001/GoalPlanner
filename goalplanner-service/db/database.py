@@ -261,6 +261,7 @@ def init_db():
         is_completed INTEGER NOT NULL DEFAULT 0,
         completed_date TEXT DEFAULT NULL,
         deadline TEXT DEFAULT NULL,
+        grid_task_id INTEGER DEFAULT NULL,
         sort_order INTEGER NOT NULL DEFAULT 0,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
@@ -272,6 +273,8 @@ def init_db():
     checklist_cols = [col["name"] for col in cursor.fetchall()]
     if "deadline" not in checklist_cols:
         cursor.execute("ALTER TABLE checklist_items ADD COLUMN deadline TEXT DEFAULT NULL")
+    if "grid_task_id" not in checklist_cols:
+        cursor.execute("ALTER TABLE checklist_items ADD COLUMN grid_task_id INTEGER DEFAULT NULL")
         
     # Create indexes for fast sub-millisecond lookups
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_tasks_parent_id ON tasks(parent_id)")
@@ -2595,17 +2598,23 @@ def get_checklist_items(user_id: int, year: int, month: int = None):
     cursor = conn.cursor()
     if month is not None:
         cursor.execute("""
-        SELECT id, user_id, year, month, parent_id, title, is_completed, completed_date, deadline, sort_order, created_at
-        FROM checklist_items
-        WHERE user_id = ? AND year = ? AND month = ?
-        ORDER BY sort_order ASC, id ASC
+        SELECT c.id, c.user_id, c.year, c.month, c.parent_id, c.title, c.is_completed,
+               c.completed_date, c.deadline, c.grid_task_id, t.title AS grid_task_title,
+               c.sort_order, c.created_at
+        FROM checklist_items c
+        LEFT JOIN tasks t ON c.grid_task_id = t.id AND t.user_id = c.user_id AND t.is_archived = 0
+        WHERE c.user_id = ? AND c.year = ? AND c.month = ?
+        ORDER BY c.sort_order ASC, c.id ASC
         """, (user_id, year, month))
     else:
         cursor.execute("""
-        SELECT id, user_id, year, month, parent_id, title, is_completed, completed_date, deadline, sort_order, created_at
-        FROM checklist_items
-        WHERE user_id = ? AND year = ?
-        ORDER BY month DESC, sort_order ASC, id ASC
+        SELECT c.id, c.user_id, c.year, c.month, c.parent_id, c.title, c.is_completed,
+               c.completed_date, c.deadline, c.grid_task_id, t.title AS grid_task_title,
+               c.sort_order, c.created_at
+        FROM checklist_items c
+        LEFT JOIN tasks t ON c.grid_task_id = t.id AND t.user_id = c.user_id AND t.is_archived = 0
+        WHERE c.user_id = ? AND c.year = ?
+        ORDER BY c.month DESC, c.sort_order ASC, c.id ASC
         """, (user_id, year))
     rows = [dict(r) for r in cursor.fetchall()]
     conn.close()
@@ -2651,9 +2660,10 @@ def _is_checklist_descendant(cursor, user_id: int, ancestor_id: int, candidate_i
     return False
 
 
-def create_checklist_item(user_id: int, year: int, month: int, title: str, parent_id: int = None, after_id: int = None, deadline: str = None):
+def create_checklist_item(user_id: int, year: int, month: int, title: str, parent_id: int = None, after_id: int = None, deadline: str = None, grid_task_id: int = None):
     clean_title = (title or "").strip()
-    if not clean_title:
+    has_grid_link = grid_task_id is not None and str(grid_task_id).strip() != ""
+    if not clean_title and not has_grid_link:
         return None, "Task title cannot be empty"
     if len(clean_title) > 200:
         return None, "Task title must be 200 characters or fewer"
@@ -2669,6 +2679,23 @@ def create_checklist_item(user_id: int, year: int, month: int, title: str, paren
 
     conn = get_connection()
     cursor = conn.cursor()
+
+    clean_grid_task_id = None
+    if grid_task_id is not None and grid_task_id != "":
+        try:
+            gt_id = int(grid_task_id)
+        except (TypeError, ValueError):
+            conn.close()
+            return None, "Invalid daily grid task ID"
+        cursor.execute("""
+            SELECT id FROM tasks
+            WHERE id = ? AND user_id = ? AND scope = 'monthly' AND is_archived = 0
+              AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')
+        """, (gt_id, user_id))
+        if not cursor.fetchone():
+            conn.close()
+            return None, "Selected daily grid task not found"
+        clean_grid_task_id = gt_id
 
     if parent_id is not None:
         cursor.execute("SELECT id, year, month, parent_id FROM checklist_items WHERE id = ? AND user_id = ?", (parent_id, user_id))
@@ -2703,12 +2730,17 @@ def create_checklist_item(user_id: int, year: int, month: int, title: str, paren
         next_order = cursor.fetchone()["next_order"]
 
     cursor.execute("""
-    INSERT INTO checklist_items (user_id, year, month, parent_id, title, is_completed, completed_date, deadline, sort_order)
-    VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?)
-    """, (user_id, year, month, parent_id, clean_title, clean_deadline, next_order))
+    INSERT INTO checklist_items (user_id, year, month, parent_id, title, is_completed, completed_date, deadline, grid_task_id, sort_order)
+    VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?, ?)
+    """, (user_id, year, month, parent_id, clean_title, clean_deadline, clean_grid_task_id, next_order))
     new_id = cursor.lastrowid
     conn.commit()
-    cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (new_id, user_id))
+    cursor.execute("""
+        SELECT c.*, t.title AS grid_task_title
+        FROM checklist_items c
+        LEFT JOIN tasks t ON c.grid_task_id = t.id AND t.user_id = c.user_id AND t.is_archived = 0
+        WHERE c.id = ? AND c.user_id = ?
+    """, (new_id, user_id))
     item = dict(cursor.fetchone())
     conn.close()
     return item, None
@@ -2726,9 +2758,14 @@ def update_checklist_item(user_id: int, item_id: int, fields: dict):
     updates = []
     params = []
 
+    effective_grid_id = row["grid_task_id"]
+    if "grid_task_id" in fields:
+        gt_val = fields["grid_task_id"]
+        effective_grid_id = None if (gt_val is None or gt_val == "") else gt_val
+
     if "title" in fields:
         clean_title = (fields["title"] or "").strip()
-        if not clean_title:
+        if not clean_title and effective_grid_id is None:
             conn.close()
             return None, "Task title cannot be empty"
         if len(clean_title) > 200:
@@ -2736,6 +2773,9 @@ def update_checklist_item(user_id: int, item_id: int, fields: dict):
             return None, "Task title must be 200 characters or fewer"
         updates.append("title = ?")
         params.append(clean_title)
+    elif effective_grid_id is None and not (row["title"] or "").strip():
+        conn.close()
+        return None, "Task title cannot be empty"
 
     if "is_completed" in fields:
         is_comp = 1 if fields["is_completed"] else 0
@@ -2749,10 +2789,13 @@ def update_checklist_item(user_id: int, item_id: int, fields: dict):
         else:
             cdate_str = str(cdate).strip()
             try:
-                date.fromisoformat(cdate_str)
+                parsed_cdate = date.fromisoformat(cdate_str)
             except ValueError:
                 conn.close()
                 return None, "Invalid completion date format (expected YYYY-MM-DD)"
+            if parsed_cdate > date.today():
+                conn.close()
+                return None, "Completion date cannot be in the future"
             updates.append("completed_date = ?")
             params.append(cdate_str)
 
@@ -2802,14 +2845,90 @@ def update_checklist_item(user_id: int, item_id: int, fields: dict):
             updates.append("parent_id = ?")
             params.append(new_pid_int)
 
+    if "grid_task_id" in fields:
+        gt_val = fields["grid_task_id"]
+        if gt_val is None or gt_val == "":
+            updates.append("grid_task_id = NULL")
+        else:
+            try:
+                gt_int = int(gt_val)
+            except (TypeError, ValueError):
+                conn.close()
+                return None, "Invalid daily grid task ID"
+            cursor.execute("""
+                SELECT id FROM tasks
+                WHERE id = ? AND user_id = ? AND scope = 'monthly' AND is_archived = 0
+                  AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')
+            """, (gt_int, user_id))
+            if not cursor.fetchone():
+                conn.close()
+                return None, "Selected daily grid task not found"
+            updates.append("grid_task_id = ?")
+            params.append(gt_int)
+
     if updates:
         params.extend([item_id, user_id])
         cursor.execute(f"UPDATE checklist_items SET {', '.join(updates)} WHERE id = ? AND user_id = ?", params)
         conn.commit()
 
-    cursor.execute("SELECT * FROM checklist_items WHERE id = ? AND user_id = ?", (item_id, user_id))
+    cursor.execute("""
+        SELECT c.*, t.title AS grid_task_title
+        FROM checklist_items c
+        LEFT JOIN tasks t ON c.grid_task_id = t.id AND t.user_id = c.user_id AND t.is_archived = 0
+        WHERE c.id = ? AND c.user_id = ?
+    """, (item_id, user_id))
+    old_grid_id = row["grid_task_id"]
+    old_completed = bool(row["is_completed"])
+    old_date = row["completed_date"]
+
     updated = dict(cursor.fetchone())
     conn.close()
+
+    new_grid_id = updated.get("grid_task_id")
+    new_completed = bool(updated.get("is_completed"))
+    new_date = updated.get("completed_date")
+
+    if old_grid_id and old_completed and old_date:
+        if (old_grid_id, old_date) != (new_grid_id, new_date) or not new_completed or not new_date:
+            c2 = get_connection()
+            cur2 = c2.cursor()
+            cur2.execute("""
+                SELECT 1 FROM checklist_items
+                WHERE user_id = ? AND id != ? AND grid_task_id = ?
+                  AND is_completed = 1 AND completed_date = ?
+                LIMIT 1
+            """, (user_id, item_id, old_grid_id, old_date))
+            still_linked_elsewhere = cur2.fetchone() is not None
+            c2.close()
+            if not still_linked_elsewhere:
+                try:
+                    toggle_completion(user_id, old_grid_id, old_date, False)
+                    c3 = get_connection()
+                    cur3 = c3.cursor()
+                    cur3.execute("SELECT parent_id FROM tasks WHERE id = ? AND user_id = ?", (old_grid_id, user_id))
+                    t_row = cur3.fetchone()
+                    if t_row and t_row["parent_id"]:
+                        pid = t_row["parent_id"]
+                        cur3.execute("""
+                            SELECT COUNT(*) AS cnt
+                            FROM completions c
+                            JOIN tasks t ON c.task_id = t.id
+                            WHERE c.user_id = ? AND t.parent_id = ? AND t.is_archived = 0
+                              AND c.date = ? AND c.completed = 1
+                        """, (user_id, pid, old_date))
+                        if cur3.fetchone()["cnt"] == 0:
+                            toggle_completion(user_id, pid, old_date, False)
+                    c3.close()
+                except Exception:
+                    pass
+
+    if new_grid_id and new_completed and new_date:
+        try:
+            toggle_completion(user_id, new_grid_id, new_date, True)
+            updated["grid_synced"] = True
+        except Exception:
+            updated["grid_synced"] = False
+
     return updated, None
 
 

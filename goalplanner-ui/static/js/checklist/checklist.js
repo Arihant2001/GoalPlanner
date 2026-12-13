@@ -8,8 +8,20 @@ const checklistState = {
             return "monthly";
         }
     })(),
-    year: new Date().getFullYear(),
-    month: new Date().getMonth() + 1,
+    year: (() => {
+        try {
+            const y = parseInt(localStorage.getItem("goalplanner_checklist_year"), 10);
+            if (!Number.isNaN(y) && y > 0) return y;
+        } catch (e) {}
+        return new Date().getFullYear();
+    })(),
+    month: (() => {
+        try {
+            const m = parseInt(localStorage.getItem("goalplanner_checklist_month"), 10);
+            if (!Number.isNaN(m) && m >= 1 && m <= 12) return m;
+        } catch (e) {}
+        return new Date().getMonth() + 1;
+    })(),
     items: [],
     // Active blank notepad line inserted via Enter (or Tab before typing)
     draft: null, // { year, month, parent_id, after_id, title }
@@ -265,11 +277,21 @@ function onChecklistModeChange(mode) {
     loadMonthlyChecklist();
 }
 
+function saveChecklistPeriodToStorage() {
+    try {
+        localStorage.setItem("goalplanner_checklist_year", String(checklistState.year));
+        localStorage.setItem("goalplanner_checklist_month", String(checklistState.month));
+    } catch (e) {}
+}
+
 function changeChecklistPeriod(delta) {
     const { minY, maxY } = getChecklistYearBounds();
     checklistState.draft = null;
+    checklistState.bulkDeleteMode = false;
+    checklistState.selectedIds = new Set();
     if (checklistState.mode === "yearly") {
         checklistState.year = Math.min(maxY, Math.max(minY, checklistState.year + delta));
+        saveChecklistPeriodToStorage();
         syncChecklistDateSelects();
         loadMonthlyChecklist();
         return;
@@ -291,6 +313,7 @@ function changeChecklistPeriod(delta) {
             checklistState.month = 1;
         }
     }
+    saveChecklistPeriodToStorage();
     syncChecklistDateSelects();
     loadMonthlyChecklist();
 }
@@ -298,23 +321,33 @@ function changeChecklistPeriod(delta) {
 function jumpToCurrentChecklistPeriod() {
     const now = new Date();
     checklistState.draft = null;
+    checklistState.bulkDeleteMode = false;
+    checklistState.selectedIds = new Set();
     checklistState.year = now.getFullYear();
     checklistState.month = now.getMonth() + 1;
+    saveChecklistPeriodToStorage();
     syncChecklistDateSelects();
     loadMonthlyChecklist();
 }
 
 function onChecklistDateSelectChange() {
     checklistState.draft = null;
+    checklistState.bulkDeleteMode = false;
+    checklistState.selectedIds = new Set();
     const monthSelect = document.getElementById("checklist-month-select");
     const yearSelect = document.getElementById("checklist-year-select");
     if (monthSelect) checklistState.month = parseInt(monthSelect.value, 10) || checklistState.month;
     if (yearSelect) checklistState.year = parseInt(yearSelect.value, 10) || checklistState.year;
+    saveChecklistPeriodToStorage();
     updateChecklistNavButtons();
     loadMonthlyChecklist();
 }
 
 async function loadMonthlyChecklist() {
+    const { minY, maxY } = getChecklistYearBounds();
+    if (checklistState.year < minY) checklistState.year = minY;
+    if (checklistState.year > maxY) checklistState.year = maxY;
+    saveChecklistPeriodToStorage();
     syncChecklistModeToggleUI();
     syncChecklistDateSelects();
 
@@ -391,16 +424,16 @@ function renderChecklistDateSlot(item) {
     }
 
     return `
-        <button type="button" onclick="openChecklistDateEditor(${item.id}, this, event)" class="checklist-date-empty-btn inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-dashed border-slate-700/80 hover:border-slate-500 text-[11px] text-slate-500 hover:text-slate-300 transition-colors flex-shrink-0" title="${isCompleted ? "Add completion date" : "Add optional deadline"}">
+        <button type="button" onclick="openChecklistDateEditor(${item.id}, this, event)" class="checklist-date-empty-btn inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-dashed border-slate-700/80 hover:border-slate-500 text-[11px] text-slate-500 hover:text-slate-300 transition-colors flex-shrink-0" title="${isCompleted ? "Add completion date" : "Add due date"}">
             <i data-lucide="calendar-plus" class="w-3 h-3"></i>
-            <span>${isCompleted ? "Completed on" : "Deadline"}</span>
+            <span>${isCompleted ? "Completed on" : "Due"}</span>
         </button>
     `;
 }
 
 function getChecklistIndentClass(depth) {
-    if (depth >= 2) return "ml-14 sm:ml-16";
-    if (depth === 1) return "ml-7 sm:ml-8";
+    if (depth >= 2) return "ml-10 sm:ml-16";
+    if (depth === 1) return "ml-5 sm:ml-8";
     return "";
 }
 
@@ -458,10 +491,13 @@ function renderChecklistItemRow(item, depth = 0) {
                </span>`
             : `<span class="w-5 h-5 rounded-md border-2 border-slate-500 flex items-center justify-center flex-shrink-0 transition-colors"></span>`;
 
+        const bulkLabel = item.grid_task_title
+            ? (safeTitle ? `${escapeChecklistHtml(item.grid_task_title)} — ${safeTitle}` : escapeChecklistHtml(item.grid_task_title))
+            : safeTitle;
         return `
             <div onclick="toggleChecklistBulkSelect(${item.id})" class="checklist-row group flex items-center gap-2.5 sm:gap-3 px-2.5 py-2 rounded-xl cursor-pointer select-none transition-colors ${isSelected ? "bg-red-500/10 border border-red-500/30" : "hover:bg-slate-800/40 border border-transparent"} ${getChecklistIndentClass(depth)}">
                 ${selectBoxHtml}
-                <span class="flex-1 min-w-0 truncate text-sm font-medium ${done ? "line-through text-slate-400" : "text-slate-100"}">${safeTitle}</span>
+                <span class="flex-1 min-w-0 truncate text-sm font-medium ${done ? "line-through text-slate-400" : "text-slate-100"}">${bulkLabel}</span>
             </div>
         `;
     }
@@ -487,9 +523,6 @@ function renderChecklistItemRow(item, depth = 0) {
     `;
 
     const isYearlyItem = item.month === 0;
-    const prevLabel = isYearlyItem
-        ? (isSubtask ? "Move subtask to previous year" : "Move to previous year")
-        : (isSubtask ? "Move subtask to previous month" : "Move to previous month");
     const nextLabel = isYearlyItem
         ? (isSubtask ? "Move subtask to next year" : "Move to next year")
         : (isSubtask ? "Move subtask to next month" : "Move to next month");
@@ -500,9 +533,6 @@ function renderChecklistItemRow(item, depth = 0) {
 
     const actionsHtml = `
         <div class="hidden sm:flex items-center gap-0.5 flex-shrink-0">
-            <button type="button" onclick="moveChecklistItemRelative(${item.id}, ${item.year}, ${item.month}, -1)" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors" title="${prevLabel}">
-                <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
-            </button>
             <button type="button" onclick="moveChecklistItemRelative(${item.id}, ${item.year}, ${item.month}, 1)" class="checklist-row-action p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors" title="${nextLabel}">
                 <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
             </button>
@@ -518,10 +548,6 @@ function renderChecklistItemRow(item, depth = 0) {
                 <i data-lucide="more-vertical" class="w-4 h-4"></i>
             </button>
             <div id="checklist-row-menu-${item.id}" class="checklist-row-menu hidden absolute right-0 top-full mt-1 w-48 rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl py-1 z-40">
-                <button type="button" onclick="closeChecklistRowMenus(); moveChecklistItemRelative(${item.id}, ${item.year}, ${item.month}, -1)" class="w-full px-3 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2 transition-colors">
-                    <i data-lucide="chevron-left" class="w-3.5 h-3.5 text-slate-400"></i>
-                    <span>${prevLabel}</span>
-                </button>
                 <button type="button" onclick="closeChecklistRowMenus(); moveChecklistItemRelative(${item.id}, ${item.year}, ${item.month}, 1)" class="w-full px-3 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2 transition-colors">
                     <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400"></i>
                     <span>${nextLabel}</span>
@@ -539,10 +565,30 @@ function renderChecklistItemRow(item, depth = 0) {
         </div>
     `;
 
+    const linkedPillColorCls = done
+        ? "bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-400"
+        : "bg-blue-500/10 hover:bg-blue-500/20 border-blue-500/25 text-blue-400";
+    const linkedPillHtml = (depth < 2 && item.grid_task_id && item.grid_task_title)
+        ? `<button type="button" onclick="openInlineGridTaskDropdown(this, 'item', ${item.year}, ${item.month}, event, ${item.id})" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold flex-shrink-0 max-w-[140px] sm:max-w-[160px] transition-colors ${linkedPillColorCls}" title="Linked to Daily Grid: ${escapeChecklistHtml(item.grid_task_title)} (click to change)">
+                <i data-lucide="link-2" class="w-3 h-3 flex-shrink-0"></i>
+                <span class="truncate">${escapeChecklistHtml(item.grid_task_title)}</span>
+                <i data-lucide="chevron-down" class="w-3 h-3 opacity-75 flex-shrink-0"></i>
+           </button>`
+        : "";
+
+    const linkToGridBtnHtml = (depth < 2 && !(item.grid_task_id && item.grid_task_title))
+        ? `<button type="button" onclick="openInlineGridTaskDropdown(this, 'item', ${item.year}, ${item.month}, event, ${item.id})" class="checklist-date-empty-btn inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-dashed border-slate-700/80 hover:border-slate-500 text-[11px] text-slate-500 hover:text-slate-300 transition-colors flex-shrink-0" title="Link to Daily Grid">
+                <i data-lucide="link-2" class="w-3 h-3"></i>
+                <span class="hidden sm:inline">Link to Grid</span>
+           </button>`
+        : "";
+
     return `
-        <div class="checklist-row group flex items-center gap-2.5 sm:gap-3 px-2.5 py-1.5 rounded-xl hover:bg-slate-800/40 transition-colors ${getChecklistIndentClass(depth)}">
+        <div class="checklist-row group flex items-center gap-2 sm:gap-3 px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-xl hover:bg-slate-800/40 transition-colors ${getChecklistIndentClass(depth)}">
             ${checkBtnHtml}
+            ${linkedPillHtml}
             ${titleInputHtml}
+            ${linkToGridBtnHtml}
             ${renderChecklistDateSlot(item)}
             ${actionsHtml}
         </div>
@@ -551,9 +597,18 @@ function renderChecklistItemRow(item, depth = 0) {
 
 function renderDraftRow(draft, depth = 0) {
     const safeVal = escapeChecklistHtml(draft.title || "");
+    const hasText = Boolean((draft.title || "").trim());
+    const showGridLink = depth < 2;
     return `
-        <div class="checklist-row flex items-center gap-2.5 sm:gap-3 px-2.5 py-1.5 rounded-xl bg-slate-800/20 ${getChecklistIndentClass(depth)}">
+        <div class="checklist-row flex items-center gap-2 sm:gap-3 px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-xl bg-slate-800/20 ${getChecklistIndentClass(depth)}">
             <span class="checklist-circle-empty w-5 h-5 rounded-full border-2 border-slate-500 flex-shrink-0"></span>
+            ${showGridLink ? `<div id="checklist-draft-grid-link-wrap" class="flex-shrink-0 ${hasText ? "hidden" : ""}">
+                <button type="button" onmousedown="event.preventDefault()" onclick="openInlineGridTaskDropdown(this, 'draft', ${draft.year}, ${draft.month}, event)" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/70 text-[11px] font-medium text-slate-300 hover:text-white transition-colors" title="Select task from Daily Grid">
+                    <i data-lucide="link-2" class="w-3 h-3 text-blue-400"></i>
+                    <span class="hidden sm:inline">Daily Grid</span>
+                    <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400"></i>
+                </button>
+            </div>` : ""}
             <input type="text"
                 id="checklist-draft-input"
                 value="${safeVal}"
@@ -642,7 +697,7 @@ function renderMonthChecklistSection(year, month, itemsForMonth) {
     if (parents.length === 0 && !draft) {
         rowsHtml = `
             <div onclick="document.getElementById('checklist-bottom-input-${year}-${month}')?.focus()" class="px-3 py-4 text-center text-xs text-slate-400 cursor-text select-none">
-                No tasks added for ${periodLabel} yet. Start typing below or click <span class="font-semibold text-blue-400">+ Add</span>.
+                No tasks added for ${periodLabel} yet. Start typing below.
             </div>
         `;
     }
@@ -673,7 +728,7 @@ function renderMonthChecklistSection(year, month, itemsForMonth) {
     ` : "";
 
     return `
-        <div class="checklist-month-card bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-2">
+        <div class="checklist-month-card bg-slate-900 border border-slate-800 rounded-2xl p-2 sm:p-5 shadow-xl space-y-2">
             ${headerHtml}
             <div class="space-y-0.5">
                 ${rowsHtml}
@@ -681,7 +736,7 @@ function renderMonthChecklistSection(year, month, itemsForMonth) {
 
             ${!draft && !isBulk ? `
             <!-- Notepad Bottom Blank Line: circle appears on focus / Enter -->
-            <div class="checklist-row checklist-bottom-row flex items-center gap-2.5 sm:gap-3 px-2.5 py-1.5 rounded-xl">
+            <div class="checklist-row checklist-bottom-row flex items-center gap-2 sm:gap-3 px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-xl">
                 <span class="checklist-bottom-circle checklist-circle-empty w-5 h-5 rounded-full border-2 border-slate-500 flex-shrink-0 opacity-0 transition-opacity"></span>
                 <input type="text"
                     id="checklist-bottom-input-${year}-${month}"
@@ -815,9 +870,9 @@ async function flushChecklistItemTitle(itemId, useKeepalive = false) {
 
     const input = document.getElementById(`checklist-item-input-${itemId}`);
     const title = input ? input.value.trim() : "";
-    if (!title) return;
-
     const item = checklistState.items.find(it => it.id === itemId);
+    if (!title && !(item && item.grid_task_id)) return;
+
     if (item) item.title = title;
 
     // Defer network PATCH until optimistic temp item receives its server ID.
@@ -1076,7 +1131,7 @@ function onChecklistItemKeydown(event, itemId) {
 
 function optimisticCreateChecklistItem(draft, afterInsertFn) {
     const clean = (draft.title || "").trim();
-    if (!clean) return null;
+    if (!clean && !draft.grid_task_id) return null;
 
     const tempId = -(Date.now() + Math.floor(Math.random() * 10000));
     let sortOrder = 0;
@@ -1100,6 +1155,8 @@ function optimisticCreateChecklistItem(draft, afterInsertFn) {
         is_completed: false,
         completed_date: "",
         deadline: "",
+        grid_task_id: draft.grid_task_id || null,
+        grid_task_title: draft.grid_task_title || null,
         parent_id: draft.parent_id || null,
         sort_order: sortOrder
     };
@@ -1123,7 +1180,8 @@ function optimisticCreateChecklistItem(draft, afterInsertFn) {
                     month: draft.month,
                     title: clean,
                     parent_id: realParentId,
-                    after_id: realAfterId
+                    after_id: realAfterId,
+                    grid_task_id: draft.grid_task_id || null
                 })
             });
             const json = await res.json();
@@ -1195,6 +1253,10 @@ function optimisticCreateChecklistItem(draft, afterInsertFn) {
 function onChecklistDraftInput(value) {
     if (!checklistState.draft) return;
     checklistState.draft.title = value;
+
+    const linkWrap = document.getElementById("checklist-draft-grid-link-wrap");
+    if (linkWrap) linkWrap.classList.toggle("hidden", Boolean(value.trim()));
+    if (value.trim()) closeInlineGridTaskDropdown();
 
     if (checklistSaveTimers.draft) clearTimeout(checklistSaveTimers.draft);
     if (!value.trim()) return;
@@ -1407,14 +1469,7 @@ function onChecklistBottomKeydown(event, year, month) {
         optimisticCreateChecklistItem(
             { year, month, parent_id: null, after_id: null, title },
             (tempItem) => {
-                checklistState.draft = {
-                    year: tempItem.year,
-                    month: tempItem.month,
-                    parent_id: null,
-                    after_id: tempItem.id,
-                    title: ""
-                };
-                checklistState.pendingFocus = { type: "draft", cursor: 0 };
+                checklistState.pendingFocus = { type: "item", id: tempItem.id, cursor: tempItem.title.length };
             }
         );
         return;
@@ -1461,12 +1516,7 @@ function toggleChecklistItem(itemId, newState) {
     const prevDate = existing.completed_date;
 
     const payload = { is_completed: newState };
-    if (newState) {
-        if (!existing.completed_date) {
-            const d = new Date();
-            payload.completed_date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-        }
-    } else {
+    if (!newState) {
         payload.completed_date = "";
     }
 
@@ -1501,6 +1551,11 @@ function toggleChecklistItem(itemId, newState) {
     })();
 }
 
+function getChecklistLocalTodayStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 function openChecklistDateEditor(itemId, anchorEl, event) {
     if (event) event.stopPropagation();
     const item = checklistState.items.find(it => it.id === itemId);
@@ -1511,8 +1566,9 @@ function openChecklistDateEditor(itemId, anchorEl, event) {
     window.openCustomDatePicker({
         anchorEl,
         value: curVal,
+        maxDate: isCompleted ? getChecklistLocalTodayStr() : null,
         onSelect: (newVal) => {
-            if (newVal !== curVal) {
+            if (newVal !== curVal || (isCompleted && item.grid_task_id)) {
                 saveChecklistDateField(itemId, fieldName, newVal);
             }
         },
@@ -1595,6 +1651,13 @@ async function saveChecklistDateField(itemId, fieldName, dateVal) {
         const json = await res.json();
         if (json.success) {
             await loadMonthlyChecklist();
+            if (json.item && json.item.grid_synced) {
+                if (typeof refreshHeaderStreak === "function") refreshHeaderStreak();
+                if (window.showToast) {
+                    const gTitle = json.item.grid_task_title || "Daily Grid task";
+                    showToast(`Ticked '${gTitle}' in Daily Grid`, "success");
+                }
+            }
         } else if (window.showToast) {
             showToast(json.error || "Failed to update date", "error");
         }
@@ -1770,7 +1833,280 @@ if (!window._checklistGlobalShortcutsAdded) {
     window._checklistGlobalShortcutsAdded = true;
 }
 
-// Add Modal
+// Add Modal & Daily Grid Link Helpers
+let cachedDailyGridTasks = [];
+let inlineGridDropdownCtx = null;
+
+async function fetchDailyGridTasksCached() {
+    if (window.state && state.gridMode === "monthly" && Array.isArray(state.tasks) && state.tasks.length > 0) {
+        cachedDailyGridTasks = state.tasks.filter(t => {
+            const lt = (t.title || "").trim().toLowerCase();
+            return lt !== "goal" && lt !== "full day";
+        });
+        return cachedDailyGridTasks;
+    }
+    try {
+        const res = await fetch("/api/tasks?scope=monthly");
+        const json = await res.json();
+        if (json.success && Array.isArray(json.tasks)) {
+            cachedDailyGridTasks = json.tasks.filter(t => {
+                const lt = (t.title || "").trim().toLowerCase();
+                return lt !== "goal" && lt !== "full day";
+            });
+        }
+    } catch (e) {}
+    return cachedDailyGridTasks;
+}
+
+function closeInlineGridTaskDropdown() {
+    const menu = document.getElementById("checklist-inline-grid-menu");
+    if (menu) menu.classList.add("hidden");
+    inlineGridDropdownCtx = null;
+}
+
+function getChecklistAncestorGridLink(startParentId) {
+    let currId = startParentId;
+    for (let i = 0; i < 5 && currId; i++) {
+        const parent = checklistState.items.find(it => Number(it.id) === Number(currId));
+        if (!parent) break;
+        if (parent.grid_task_id) {
+            return { id: Number(parent.grid_task_id), title: parent.grid_task_title || "Parent" };
+        }
+        currId = parent.parent_id;
+    }
+    return null;
+}
+
+async function openInlineGridTaskDropdown(anchorEl, mode, year, month, event, itemId = null) {
+    if (event) event.stopPropagation();
+    let menu = document.getElementById("checklist-inline-grid-menu");
+    if (menu && !menu.classList.contains("hidden") && inlineGridDropdownCtx && inlineGridDropdownCtx.anchorEl === anchorEl) {
+        closeInlineGridTaskDropdown();
+        return;
+    }
+
+    inlineGridDropdownCtx = { anchorEl, mode, year, month, itemId };
+    const tasks = await fetchDailyGridTasksCached();
+    if (!inlineGridDropdownCtx) return;
+
+    if (!menu) {
+        menu = document.createElement("div");
+        menu.id = "checklist-inline-grid-menu";
+        menu.className = "custom-select-menu fixed z-50 w-64 max-h-64 overflow-y-auto custom-scrollbar rounded-xl bg-slate-950 border border-slate-700/80 p-1.5 shadow-2xl hidden";
+        menu.addEventListener("click", (e) => e.stopPropagation());
+        document.body.appendChild(menu);
+    }
+
+    let ancestorLink = null;
+    if (mode === "draft" && checklistState.draft && checklistState.draft.parent_id) {
+        ancestorLink = getChecklistAncestorGridLink(checklistState.draft.parent_id);
+    } else if (mode === "item" && itemId !== null) {
+        const curItem = checklistState.items.find(it => Number(it.id) === Number(itemId));
+        if (curItem && curItem.parent_id) {
+            ancestorLink = getChecklistAncestorGridLink(curItem.parent_id);
+        }
+    }
+
+    if (ancestorLink) {
+        const childSubs = tasks.filter(t => Number(t.parent_id) === Number(ancestorLink.id));
+        let html = "";
+        if (mode === "item") {
+            html += `<button type="button" onclick="selectInlineGridTask(null)" class="custom-select-option w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium text-red-400">Unlink Daily Grid Task</button>`;
+        }
+        if (childSubs.length === 0) {
+            html += `<div class="px-3 py-2 text-xs text-slate-400">No subtasks found.</div>`;
+        } else {
+            childSubs.forEach(sub => {
+                html += `<button type="button" onclick="selectInlineGridTask(${sub.id})" class="custom-select-option w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">${escapeChecklistHtml(sub.title)}</button>`;
+            });
+        }
+        menu.innerHTML = html;
+    } else {
+        const parents = tasks.filter(t => !t.parent_id);
+        const subsByParent = {};
+        tasks.filter(t => t.parent_id).forEach(s => {
+            subsByParent[s.parent_id] = subsByParent[s.parent_id] || [];
+            subsByParent[s.parent_id].push(s);
+        });
+
+        if (parents.length === 0) {
+            menu.innerHTML = `<div class="px-3 py-2 text-xs text-slate-400">No Daily Grid tasks found.</div>`;
+        } else {
+            let html = `<div class="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Select Daily Grid Task</div>`;
+            if (mode === "item") {
+                html += `<button type="button" onclick="selectInlineGridTask(null)" class="custom-select-option w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium text-red-400">Unlink Daily Grid Task</button>`;
+            }
+            parents.forEach(p => {
+                const pLabel = p.category ? `${escapeChecklistHtml(p.title)} <span class="text-slate-400">(${escapeChecklistHtml(p.category)})</span>` : escapeChecklistHtml(p.title);
+                html += `<button type="button" onclick="selectInlineGridTask(${p.id})" class="custom-select-option w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2">${pLabel}</button>`;
+                (subsByParent[p.id] || []).forEach(sub => {
+                    html += `<button type="button" onclick="selectInlineGridTask(${sub.id})" class="custom-select-option w-full text-left pl-5 pr-2.5 py-1.5 rounded-lg text-xs text-slate-300 flex items-center gap-1.5">↳ ${escapeChecklistHtml(sub.title)}</button>`;
+                });
+            });
+            menu.innerHTML = html;
+        }
+    }
+
+    const rect = anchorEl.getBoundingClientRect();
+    menu.classList.remove("hidden");
+    const menuRect = menu.getBoundingClientRect();
+    let top = rect.bottom + 6;
+    if (top + menuRect.height > window.innerHeight - 12 && rect.top - menuRect.height - 6 > 12) {
+        top = rect.top - menuRect.height - 6;
+    }
+    let left = rect.left;
+    if (left + menuRect.width > window.innerWidth - 12) {
+        left = Math.max(12, window.innerWidth - menuRect.width - 12);
+    }
+    menu.style.top = `${top}px`;
+    menu.style.left = `${left}px`;
+}
+
+function selectInlineGridTask(taskId) {
+    const ctx = inlineGridDropdownCtx;
+    closeInlineGridTaskDropdown();
+    if (!ctx) return;
+
+    if (ctx.mode === "item" && ctx.itemId !== null) {
+        const item = checklistState.items.find(it => it.id === ctx.itemId);
+        if (!item) return;
+
+        const prevGridId = item.grid_task_id;
+        const prevGridTitle = item.grid_task_title;
+        const prevTitle = item.title;
+
+        if (taskId === null) {
+            item.grid_task_id = null;
+            item.grid_task_title = null;
+            if (!(item.title || "").trim()) {
+                item.title = prevGridTitle || "Task";
+            }
+        } else {
+            const found = cachedDailyGridTasks.find(t => Number(t.id) === Number(taskId));
+            if (!found) return;
+            item.grid_task_id = found.id;
+            item.grid_task_title = found.title;
+            if ((item.title || "").trim().toLowerCase() === (found.title || "").trim().toLowerCase()) {
+                item.title = "";
+            }
+        }
+        renderMonthlyChecklist();
+
+        (async () => {
+            const realId = await resolveChecklistItemId(item.id);
+            if (!realId) return;
+            try {
+                const payload = { grid_task_id: item.grid_task_id };
+                if (item.title !== prevTitle) payload.title = item.title;
+                const res = await fetch(`/api/checklist/${realId}`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+                const json = await res.json();
+                if (!json.success) {
+                    item.grid_task_id = prevGridId;
+                    item.grid_task_title = prevGridTitle;
+                    item.title = prevTitle;
+                    renderMonthlyChecklist();
+                    if (window.showToast) showToast(json.error || "Failed to update link", "error");
+                }
+            } catch (err) {
+                item.grid_task_id = prevGridId;
+                item.grid_task_title = prevGridTitle;
+                item.title = prevTitle;
+                renderMonthlyChecklist();
+                if (window.showToast) showToast("Network error updating link", "error");
+            }
+        })();
+        return;
+    }
+
+    const found = cachedDailyGridTasks.find(t => Number(t.id) === Number(taskId));
+    if (!found) return;
+
+    if (ctx.mode === "draft" && checklistState.draft) {
+        if (checklistSaveTimers.draft) clearTimeout(checklistSaveTimers.draft);
+        const draft = {
+            ...checklistState.draft,
+            title: "",
+            grid_task_id: found.id,
+            grid_task_title: found.title
+        };
+        checklistState.draft = null;
+        optimisticCreateChecklistItem(draft, (tempItem) => {
+            checklistState.pendingFocus = { type: "item", id: tempItem.id, cursor: 0 };
+        });
+    } else if (ctx.mode === "bottom") {
+        const key = `bottom-${ctx.year}-${ctx.month}`;
+        if (checklistSaveTimers[key]) clearTimeout(checklistSaveTimers[key]);
+        optimisticCreateChecklistItem(
+            {
+                year: ctx.year,
+                month: ctx.month,
+                parent_id: null,
+                after_id: null,
+                title: "",
+                grid_task_id: found.id,
+                grid_task_title: found.title
+            },
+            (tempItem) => {
+                checklistState.pendingFocus = { type: "item", id: tempItem.id, cursor: 0 };
+            }
+        );
+    }
+}
+
+if (!window._checklistInlineGridDocListener) {
+    document.addEventListener("click", () => closeInlineGridTaskDropdown());
+    window._checklistInlineGridDocListener = true;
+}
+
+async function populateChecklistAddGridTaskDropdown() {
+    const sel = document.getElementById("checklist-add-grid-task");
+    if (!sel) return;
+    sel.innerHTML = `<option value="">None (Standalone)</option>`;
+
+    try {
+        const regularTasks = await fetchDailyGridTasksCached();
+
+        const parents = regularTasks.filter(t => !t.parent_id);
+        const subsByParent = {};
+        regularTasks.filter(t => t.parent_id).forEach(s => {
+            subsByParent[s.parent_id] = subsByParent[s.parent_id] || [];
+            subsByParent[s.parent_id].push(s);
+        });
+
+        parents.forEach(p => {
+            const opt = document.createElement("option");
+            opt.value = String(p.id);
+            opt.textContent = p.category ? `${p.title} (${p.category})` : p.title;
+            sel.appendChild(opt);
+
+            (subsByParent[p.id] || []).forEach(sub => {
+                const subOpt = document.createElement("option");
+                subOpt.value = String(sub.id);
+                subOpt.textContent = `↳ ${sub.title} (${p.title})`;
+                sel.appendChild(subOpt);
+            });
+        });
+    } catch (e) {}
+
+    sel.value = "";
+    if (typeof rebuildCustomSelectMenu === "function") rebuildCustomSelectMenu("checklist-add-grid-task");
+    if (typeof syncCustomSelectUI === "function") syncCustomSelectUI("checklist-add-grid-task");
+}
+
+function onChecklistAddGridTaskChange(val) {
+    if (!val) return;
+    const titleInp = document.getElementById("checklist-add-title");
+    if (!titleInp || titleInp.value.trim() !== "") return;
+    const found = cachedDailyGridTasks.find(t => String(t.id) === String(val));
+    if (found && found.title) {
+        titleInp.value = found.title;
+    }
+}
+
 function openChecklistAddModal() {
     const modal = document.getElementById("checklist-add-modal");
     const titleInp = document.getElementById("checklist-add-title");
@@ -1788,6 +2124,7 @@ function openChecklistAddModal() {
     if (titleInp) titleInp.value = "";
     if (deadlineInp) deadlineInp.value = "";
     updateChecklistAddDeadlineBtn();
+    populateChecklistAddGridTaskDropdown();
     if (monthSel) {
         monthSel.value = String(checklistState.month);
         if (typeof syncCustomSelectUI === "function") syncCustomSelectUI("checklist-add-month");
@@ -1855,18 +2192,20 @@ async function submitChecklistAddModal(e) {
     const monthSel = document.getElementById("checklist-add-month");
     const yearSel = document.getElementById("checklist-add-year");
     const deadlineInp = document.getElementById("checklist-add-deadline");
+    const gridTaskSel = document.getElementById("checklist-add-grid-task");
     const title = titleInp ? titleInp.value.trim() : "";
     const isYearly = checklistState.mode === "yearly";
     const month = isYearly ? 0 : (monthSel ? parseInt(monthSel.value, 10) : checklistState.month);
     const year = yearSel ? parseInt(yearSel.value, 10) : checklistState.year;
     const deadline = deadlineInp ? deadlineInp.value : "";
+    const gridTaskId = gridTaskSel && gridTaskSel.value ? parseInt(gridTaskSel.value, 10) : null;
     if (!title) return;
 
     try {
         const res = await fetch("/api/checklist", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ year, month, title, deadline: deadline || null })
+            body: JSON.stringify({ year, month, title, deadline: deadline || null, grid_task_id: gridTaskId })
         });
         const json = await res.json();
         if (json.success) {
@@ -1875,6 +2214,7 @@ async function submitChecklistAddModal(e) {
             if (!isYearly) {
                 checklistState.month = month;
             }
+            saveChecklistPeriodToStorage();
             await loadMonthlyChecklist();
         } else if (window.showToast) {
             showToast(json.error || "Failed to add task", "error");

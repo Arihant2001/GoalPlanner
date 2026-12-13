@@ -17,8 +17,8 @@
         } catch (e) {}
     </script>
     <script src="https://unpkg.com/lucide@latest"></script>
-    <link rel="stylesheet" href="/static/css/components.css?v=12.24">
-    <link rel="stylesheet" href="/static/css/style.css?v=12.24">
+    <link rel="stylesheet" href="/static/css/components.css?v=12.42">
+    <link rel="stylesheet" href="/static/css/style.css?v=12.42">
 </head>
 <body class="bg-slate-950 text-slate-200 min-h-screen flex flex-col font-sans antialiased">
     <!-- Top Sticky Chrome (Matches Main App Header) -->
@@ -38,7 +38,7 @@
                 </a>
 
                 <!-- View Mode Switcher -->
-                <nav class="order-3 lg:order-2 w-full lg:w-auto lg:absolute lg:left-1/2 lg:-translate-x-1/2 flex items-stretch sm:items-center gap-1 sm:gap-1.5 bg-slate-800/80 p-1 rounded-xl border border-slate-700/60 text-xs sm:text-sm font-medium">
+                <nav class="order-3 lg:order-2 w-full lg:w-auto lg:ml-3 flex items-stretch sm:items-center gap-1 sm:gap-1.5 bg-slate-800/80 p-1 rounded-xl border border-slate-700/60 text-xs sm:text-sm font-medium">
                     <a href="/?view=matrix" class="view-tab flex-1 lg:flex-initial justify-center whitespace-normal sm:whitespace-nowrap text-center leading-tight px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-lg flex items-center gap-1.5 transition-all text-slate-400 hover:text-white">
                         <i data-lucide="table" class="w-4 h-4 flex-shrink-0"></i>
                         <span>Grid</span>
@@ -50,7 +50,7 @@
                 </nav>
 
                 <!-- Actions: Search Profile, Streak & User Menu -->
-                <div class="order-2 lg:order-3 flex items-center gap-2 ml-auto lg:ml-0">
+                <div class="order-2 lg:order-3 flex items-center gap-2 ml-auto">
                     <!-- Search Profile Bar (Desktop inline, Mobile icon + popover) -->
                     <div id="profile-search-wrap" class="relative flex items-center" onclick="event.stopPropagation()">
                         <button id="profile-search-mobile-btn" type="button" onclick="toggleProfileSearchMenu(event)" class="sm:hidden h-9 w-9 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 border border-slate-700/60 text-slate-300 hover:text-white flex items-center justify-center shadow-sm transition-all" title="Search Profile" aria-label="Search Profile">
@@ -185,7 +185,7 @@
         }
         if (window.lucide) lucide.createIcons();
     </script>
-    <script src="/static/js/core/app.js?v=12.24"></script>
-    <script src="/static/js/profile/heatmap.js?v=12.24"></script>
+    <script src="/static/js/core/app.js?v=12.42"></script>
+    <script src="/static/js/profile/heatmap.js?v=12.42"></script>
 </body>
 </html>

@@ -1823,7 +1823,7 @@ function renderCustomDatePickerBody() {
     const popover = document.getElementById("gp-date-picker-popover");
     if (!popover || !gpDatePickerState) return;
 
-    const { viewYear, viewMonth, selectedVal, todayStr } = gpDatePickerState;
+    const { viewYear, viewMonth, selectedVal, todayStr, maxDate } = gpDatePickerState;
     const monthNames = [
         "January", "February", "March", "April", "May", "June",
         "July", "August", "September", "October", "November", "December"
@@ -1858,14 +1858,24 @@ function renderCustomDatePickerBody() {
     const daysHtml = cells.map(c => {
         const isSelected = c.iso === selectedVal;
         const isToday = c.iso === todayStr;
+        const isDisabled = Boolean(maxDate && c.iso > maxDate);
         const cls = [
-            "gp-date-picker-day w-8 h-8 rounded-lg text-xs flex items-center justify-center transition-colors cursor-pointer",
+            "gp-date-picker-day w-8 h-8 rounded-lg text-xs flex items-center justify-center transition-colors",
+            isDisabled ? "opacity-30 cursor-not-allowed pointer-events-none" : "cursor-pointer",
             c.muted ? "gp-date-day-muted" : "",
             isToday ? "gp-date-day-today" : "",
             isSelected ? "gp-date-day-selected" : ""
         ].filter(Boolean).join(" ");
-        return `<button type="button" data-gp-date="${c.iso}" class="${cls}">${c.day}</button>`;
+        return `<button type="button" ${isDisabled ? "disabled" : ""} data-gp-date="${c.iso}" class="${cls}">${c.day}</button>`;
     }).join("");
+
+    let disableNextNav = false;
+    if (maxDate && /^\d{4}-\d{2}-\d{2}$/.test(maxDate)) {
+        const [my, mm] = maxDate.split("-").map(Number);
+        if (viewYear > my || (viewYear === my && viewMonth >= mm - 1)) {
+            disableNextNav = true;
+        }
+    }
 
     popover.innerHTML = `
         <div class="flex items-center justify-between px-1 pb-2.5">
@@ -1874,7 +1884,7 @@ function renderCustomDatePickerBody() {
                 <button type="button" data-gp-nav="-1" class="gp-date-picker-nav w-7 h-7 rounded-lg flex items-center justify-center transition-colors" title="Previous month">
                     <i data-lucide="chevron-left" class="w-4 h-4"></i>
                 </button>
-                <button type="button" data-gp-nav="1" class="gp-date-picker-nav w-7 h-7 rounded-lg flex items-center justify-center transition-colors" title="Next month">
+                <button type="button" ${disableNextNav ? "disabled" : ""} data-gp-nav="1" class="gp-date-picker-nav w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${disableNextNav ? "opacity-30 cursor-not-allowed pointer-events-none" : ""}" title="Next month">
                     <i data-lucide="chevron-right" class="w-4 h-4"></i>
                 </button>
             </div>
@@ -1947,7 +1957,7 @@ function renderCustomDatePickerBody() {
     }
 }
 
-function openCustomDatePicker({ anchorEl, value, onSelect, onClear }) {
+function openCustomDatePicker({ anchorEl, value, maxDate = null, onSelect, onClear }) {
     if (!anchorEl) return;
     if (gpDatePickerState && gpDatePickerState.anchorEl === anchorEl) {
         closeCustomDatePicker();
@@ -1969,6 +1979,7 @@ function openCustomDatePicker({ anchorEl, value, onSelect, onClear }) {
         anchorEl,
         selectedVal: value || "",
         todayStr,
+        maxDate,
         viewYear,
         viewMonth,
         onSelect,
@@ -2114,6 +2125,7 @@ const CUSTOM_SELECT_IDS = [
     "heatmap-year-select",
     "checklist-month-select",
     "checklist-year-select",
+    "checklist-add-grid-task",
     "checklist-add-month",
     "checklist-add-year",
     "checklist-move-month",
