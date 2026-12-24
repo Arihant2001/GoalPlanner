@@ -1,99 +1,69 @@
-# GoalPlanner 🚀
+# GoalPlanner - Daily Goal Matrix, Checklist & Habit Heatmap
 
-A modern, responsive, daily habit, goal, and task matrix application inspired by spreadsheet matrices (Google Sheets) and developer activity trackers (GitHub contribution heatmap).
-
----
-
-## ✨ Features
-
-1. **Monthly Grid Matrix (Spreadsheet Tracker)**
-   - Matrix layout with your tasks on the Y-axis and days of the month ($1$ to $31$) on the X-axis.
-   - Distinct weekend highlighting (warm amber) matching Google Sheets behavior.
-   - Today's date column automatically highlighted with an active glow.
-   - Smooth, optimistic checkmark toggling that saves immediately without page reload.
-   - Daily progress row showing completion fraction ($7/9$) and mini progress bars.
-   - Monthly total column calculating accomplishment totals and completion rates per task.
-
-2. **GitHub-Style Contribution Heatmap**
-   - 52-week activity grid tracking your consistency across the entire year.
-   - 5 intensity levels with classic GitHub green shading.
-   - Interactive hover tooltips showing date, completion percentage, and exact tasks accomplished.
-   - **Filter Mode**: View overall aggregate consistency or isolate an individual habit (e.g. *DSA* or *Exercise*).
-   - Streak counters: Current Active Streak 🔥, Longest Streak 🏆, Total Active Days 📅, and Total Check-offs 🎯.
-
-3. **Task Management Flow**
-   - Add new custom tasks with custom category, accent color, and target frequency.
-   - Edit, reorder, or archive tasks at any time while preserving historical data.
-   - Pre-seeded with core habits: *Goal, Office, DSA, System Design, Development, Content, Expenses, Exercise, Cleaning*.
-
-4. **Today's Quick Checklist & Mobile View (PWA)**
-   - Fast, mobile-first daily checklist view with an animated circular progress ring.
-   - Daily reflection note box for jotting down reflections or milestones.
-   - Progressive Web App (PWA) enabled: tap **"Add to Home Screen"** on iOS/Android for a native app feel.
-
-5. **Yearly Progress Archives**
-   - 12-month summary breakdown displaying month-over-month completion rates and best month badges.
-   - Switch back and forth between past months and years with full persistence.
-
-6. **Data Portability & Backups**
-   - Download full data backups in JSON format.
-   - Export spreadsheet-ready CSV files.
-   - One-click restore from JSON backups.
+A full-stack, multi-user productivity and habit-tracking web app built with **Flask, SQLite, Tailwind CSS, and Vanilla JavaScript**. GoalPlanner brings together daily/monthly habit grids, a fast 3-level nested checklist, and GitHub-style activity heatmaps with shareable `/<username>` public profiles.
 
 ---
 
-## 🛠️ Quick Local Setup
+## Key Engineering Highlights
 
-### Prerequisites
-* Python 3.10+ (Python 3.11 recommended)
+- **Removed UI lag from checklist actions**, making every click and keystroke feel instant while saving in the background, by updating the screen immediately with temporary IDs and automatically rolling back if a server request fails.
+- **Connected Checklist tasks directly to Daily Habit Grids**, keeping daily goals and parent habits automatically up to date, by letting users link 3-level checklist items (`parent → child → sub-child`) to Daily Grid tasks so completing them with a date ticks (or unticks) the Grid automatically.
+- **Protected every user's data from unauthorized access**, verified across **15+ automated multi-user & regression test scenarios**, by tying every database query to the logged-in user's `user_id` session, using parameterized SQL queries, `scrypt` password hashing, and secure session cookies.
+- **Improved keyboard and mobile usability**, cutting down multi-task cleanup to a single server call, by adding notepad-style keyboard shortcuts (`Enter` to split text, `Tab`/`Shift+Tab` to nest, `Ctrl/Cmd+Enter` to complete) and a one-tap bulk-delete mode.
 
-### Run Locally
-```bash
-# Clone or navigate to the directory
-cd GoalPlanner
+---
 
-# Install dependencies (Flask is included, gunicorn is optional for production)
-pip install -r requirements.txt
+## Core Features
 
-# Start the application
-python app.py
+### 1. Daily & Monthly Goal Matrices
+- **Daily Grid & Monthly Grid:** Track habits across days of the month or across all 12 months of the year, with automatic `Goal` and `Full Day` tracking rules.
+- **Subtasks & Automatic Parent Ticking:** Checking a subtask automatically checks its parent task and counts toward your monthly Goal target.
+- **Active Date Ranges & Archiving:** Set start/end months for any habit, archive habits for specific periods, or restore deleted items anytime.
+- **Duplicate Prevention:** Automatically blocks duplicate task names in the same category and duplicate subtask names under the same parent (ignoring uppercase/lowercase differences).
+
+### 2. Zero-Lag 3-Level Checklist
+- **3-Level Nesting:** Organize tasks into `Parent → Child → Sub-child` levels using `Tab` and `Shift+Tab`.
+- **Keyboard-First Editing:** Split a task at your cursor with `Enter`, move between lines with `↑`/`↓`, mark done with `Ctrl/Cmd+Enter`, edit dates with `Ctrl/Cmd+D`, move months with `Ctrl/Cmd+M`, and view all shortcuts with `?`.
+- **Daily Grid Linking:** Link checklist items (or their subtasks) to Daily Grid tasks—checking off an item and picking a completion date automatically ticks the Grid (while blocking future completion dates and keeping Grid ticks intact if you unlink later).
+- **On-Demand Sorting & Bulk Delete:** Keep task order steady when checking items off, or click **Sort** anytime (`Due dates first → Undated tasks in the middle → Completed tasks by date`) and delete multiple tasks at once.
+
+### 3. Analytics, Streaks & Public `/<username>` Profiles
+- **Activity Heatmap:** View rolling 1-year and yearly heatmaps with day-by-day details, Goal/Category filters, and drag-and-drop stat cards that save your preferred order.
+- **Live Streak Badges:** Header and profile streak counters that update as you hit your daily goals.
+- **Public Profiles & User Search:** Search for other users and open `/<username>` profiles to view their streaks and heatmap without exposing private task names.
+- **Account Backup & Restore:** Export and import your own account data as JSON.
+
+---
+
+## Architecture
+
+```text
+GoalPlanner/
+├── app.py                          # App entry point
+├── tests.py                        # Multi-user & regression test runner
+├── goalplanner-service/            # Backend (Flask + SQLite)
+│   ├── server.py                   # Flask app & route setup
+│   ├── db/database.py              # Parameterized SQLite queries & app logic
+│   ├── routes/                     # Modular API routes (auth, grid, checklist, profile)
+│   └── tests/test_app.py           # Automated multi-user & regression tests
+└── goalplanner-ui/                 # Frontend (Tailwind CSS + Vanilla JS)
+    ├── templates/                  # HTML templates & partials
+    └── static/
+        ├── css/                    # Shared component & dark/light theme styles
+        └── js/                     # Modular core, grid, checklist, and profile scripts
 ```
 
-Open your browser and navigate to:
-👉 **`http://localhost:8000`**
-
 ---
 
-## 🌐 Free Cloud Deployment (Deploy in ~3 Minutes)
+## Local Setup & Testing
 
-You can host GoalPlanner for free on platforms like **Render**, **Railway**, or **Fly.io**:
+```bash
+# 1. Install dependencies
+pip install flask werkzeug
 
-### Option 1: Deploy on Render
-1. Push this project to your GitHub account:
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial commit of GoalPlanner"
-   git remote add origin https://github.com/YOUR_USERNAME/GoalPlanner.git
-   git push -u origin main
-   ```
-2. Go to [render.com](https://render.com) and click **New + > Web Service**.
-3. Connect your GitHub repository.
-4. Set the settings:
-   - **Environment**: Python 3
-   - **Build Command**: `pip install -r requirements.txt`
-   - **Start Command**: `gunicorn app:app`
-5. Click **Create Web Service**. Render will deploy it and give you a permanent HTTPS URL!
+# 2. Run the application
+python app.py
 
-### Option 2: Deploy on Railway
-1. Go to [railway.app](https://railway.app) and click **New Project > Deploy from GitHub repo**.
-2. Select your GoalPlanner repository.
-3. Railway automatically detects Python, installs dependencies, and deploys.
-
----
-
-## 📱 Daily Workflow
-1. Bookmark your URL on your phone or desktop (or tap **"Add to Home Screen"** on mobile).
-2. The app automatically loads the current month and highlights today's date.
-3. Tap checkmarks for the habits you completed today.
-4. Your heatmap, current streaks, and monthly stats update instantly!
+# 3. Run the automated multi-user & regression test suite
+python tests.py
+```
