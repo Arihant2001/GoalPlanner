@@ -59,6 +59,30 @@ def init_db():
     user_cols = [col["name"] for col in cursor.fetchall()]
     if "display_name" not in user_cols:
         cursor.execute("ALTER TABLE users ADD COLUMN display_name TEXT DEFAULT NULL")
+    if "is_admin" not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0")
+    if "profile_views" not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN profile_views INTEGER NOT NULL DEFAULT 0")
+    if "last_seen_at" not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN last_seen_at TEXT DEFAULT NULL")
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS active_visitors (
+        visitor_key TEXT PRIMARY KEY,
+        user_id INTEGER DEFAULT NULL,
+        last_seen_at TEXT NOT NULL
+    )
+    """)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS profile_view_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        profile_user_id INTEGER NOT NULL,
+        viewer_key TEXT NOT NULL,
+        viewed_at TEXT NOT NULL,
+        FOREIGN KEY (profile_user_id) REFERENCES users (id) ON DELETE CASCADE
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_pve_profile_time ON profile_view_events(profile_user_id, viewed_at)")
 
     # Migrate legacy users: preserve original name in display_name and ensure valid URL-safe username
     cursor.execute("SELECT id, username, display_name FROM users")
@@ -399,6 +423,170 @@ def update_user_password(user_id, password_hash):
     conn.close()
     return True
 
+
+# ----------------- Analytics, Profile Views & Online Presence ----------------- #
+
+def is_user_admin(user_id: int) -> bool:
+    if not user_id:
+        return False
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT username, is_admin FROM users WHERE id = ?", (user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    if not row:
+        return False
+    if row["is_admin"]:
+        return True
+    env_admin = os.environ.get("GOALPLANNER_ADMIN_USERNAME", "").strip().lower()
+    if env_admin and (row["username"] or "").strip().lower() == env_admin:
+        return True
+    return False
+
+
+def set_user_admin(username: str, is_admin: bool = True) -> bool:
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE users SET is_admin = ? WHERE LOWER(username) = LOWER(?)", (1 if is_admin else 0, username.strip()))
+    changed = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return changed
+
+
+def record_visitor_heartbeat(visitor_key: str, user_id: int = None):
+    now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    prune_iso = (datetime.utcnow() - timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO active_visitors (visitor_key, user_id, last_seen_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(visitor_key) DO UPDATE SET
+            user_id = COALESCE(excluded.user_id, active_visitors.user_id),
+            last_seen_at = excluded.last_seen_at
+    """, (visitor_key, user_id, now_iso))
+    if user_id:
+        cursor.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (now_iso, user_id))
+    cursor.execute("DELETE FROM active_visitors WHERE last_seen_at < ?", (prune_iso,))
+    conn.commit()
+    conn.close()
+
+
+def record_profile_view(profile_user_id: int, viewer_key: str) -> int:
+    now_dt = datetime.utcnow()
+    now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    dedup_since = (now_dt - timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT 1 FROM profile_view_events
+        WHERE profile_user_id = ? AND viewer_key = ? AND viewed_at >= ?
+        LIMIT 1
+    """, (profile_user_id, viewer_key, dedup_since))
+    already_counted = cursor.fetchone() is not None
+    if not already_counted:
+        cursor.execute(
+            "INSERT INTO profile_view_events (profile_user_id, viewer_key, viewed_at) VALUES (?, ?, ?)",
+            (profile_user_id, viewer_key, now_iso)
+        )
+        cursor.execute(
+            "UPDATE users SET profile_views = COALESCE(profile_views, 0) + 1 WHERE id = ?",
+            (profile_user_id,)
+        )
+        conn.commit()
+    cursor.execute("SELECT COALESCE(profile_views, 0) AS views FROM users WHERE id = ?", (profile_user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return int(row["views"]) if row else 0
+
+
+def get_admin_analytics() -> dict:
+    now_dt = datetime.utcnow()
+    online_since = (now_dt - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
+    day_since = (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+    week_since = (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+    month_since = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM active_visitors WHERE last_seen_at >= ?", (online_since,))
+    online_visitors = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(DISTINCT user_id) AS cnt FROM active_visitors WHERE user_id IS NOT NULL AND last_seen_at >= ?", (online_since,))
+    online_users = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users")
+    total_users = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (day_since,))
+    dau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (week_since,))
+    wau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (month_since,))
+    mau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (week_since,))
+    new_users_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COALESCE(SUM(profile_views), 0) AS cnt FROM users")
+    total_profile_views = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM profile_view_events WHERE viewed_at >= ?", (week_since,))
+    profile_views_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM tasks WHERE is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')")
+    total_habits = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM completions WHERE completed = 1")
+    total_completions = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM checklist_items")
+    total_checklist_items = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM checklist_items WHERE is_completed = 1")
+    completed_checklist_items = cursor.fetchone()["cnt"]
+
+    cursor.execute("""
+        SELECT username, COALESCE(display_name, username) AS display_name,
+               COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
+        FROM users
+        ORDER BY COALESCE(profile_views, 0) DESC, id ASC
+        LIMIT 10
+    """)
+    top_profiles = [dict(r) for r in cursor.fetchall()]
+
+    cursor.execute("""
+        SELECT username, COALESCE(display_name, username) AS display_name,
+               COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
+        FROM users
+        ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC
+        LIMIT 10
+    """)
+    recent_users = [dict(r) for r in cursor.fetchall()]
+
+    conn.close()
+    return {
+        "online_visitors": online_visitors,
+        "online_users": online_users,
+        "total_users": total_users,
+        "dau": dau,
+        "wau": wau,
+        "mau": mau,
+        "new_users_7d": new_users_7d,
+        "total_profile_views": total_profile_views,
+        "profile_views_7d": profile_views_7d,
+        "total_habits": total_habits,
+        "total_completions": total_completions,
+        "total_checklist_items": total_checklist_items,
+        "completed_checklist_items": completed_checklist_items,
+        "top_profiles": top_profiles,
+        "recent_users": recent_users,
+    }
+
 def update_username(user_id, new_username):
     clean_name = validate_username(new_username)
         
@@ -582,6 +770,170 @@ def delete_category(user_id, cat_id):
     conn.commit()
     conn.close()
     return True
+
+
+# ----------------- Analytics, Profile Views & Online Presence ----------------- #
+
+def is_user_admin(user_id: int) -> bool:
+    if not user_id:
+        return False
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT username, is_admin FROM users WHERE id = ?", (user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    if not row:
+        return False
+    if row["is_admin"]:
+        return True
+    env_admin = os.environ.get("GOALPLANNER_ADMIN_USERNAME", "").strip().lower()
+    if env_admin and (row["username"] or "").strip().lower() == env_admin:
+        return True
+    return False
+
+
+def set_user_admin(username: str, is_admin: bool = True) -> bool:
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE users SET is_admin = ? WHERE LOWER(username) = LOWER(?)", (1 if is_admin else 0, username.strip()))
+    changed = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return changed
+
+
+def record_visitor_heartbeat(visitor_key: str, user_id: int = None):
+    now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    prune_iso = (datetime.utcnow() - timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO active_visitors (visitor_key, user_id, last_seen_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(visitor_key) DO UPDATE SET
+            user_id = COALESCE(excluded.user_id, active_visitors.user_id),
+            last_seen_at = excluded.last_seen_at
+    """, (visitor_key, user_id, now_iso))
+    if user_id:
+        cursor.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (now_iso, user_id))
+    cursor.execute("DELETE FROM active_visitors WHERE last_seen_at < ?", (prune_iso,))
+    conn.commit()
+    conn.close()
+
+
+def record_profile_view(profile_user_id: int, viewer_key: str) -> int:
+    now_dt = datetime.utcnow()
+    now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    dedup_since = (now_dt - timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT 1 FROM profile_view_events
+        WHERE profile_user_id = ? AND viewer_key = ? AND viewed_at >= ?
+        LIMIT 1
+    """, (profile_user_id, viewer_key, dedup_since))
+    already_counted = cursor.fetchone() is not None
+    if not already_counted:
+        cursor.execute(
+            "INSERT INTO profile_view_events (profile_user_id, viewer_key, viewed_at) VALUES (?, ?, ?)",
+            (profile_user_id, viewer_key, now_iso)
+        )
+        cursor.execute(
+            "UPDATE users SET profile_views = COALESCE(profile_views, 0) + 1 WHERE id = ?",
+            (profile_user_id,)
+        )
+        conn.commit()
+    cursor.execute("SELECT COALESCE(profile_views, 0) AS views FROM users WHERE id = ?", (profile_user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return int(row["views"]) if row else 0
+
+
+def get_admin_analytics() -> dict:
+    now_dt = datetime.utcnow()
+    online_since = (now_dt - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
+    day_since = (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+    week_since = (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+    month_since = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM active_visitors WHERE last_seen_at >= ?", (online_since,))
+    online_visitors = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(DISTINCT user_id) AS cnt FROM active_visitors WHERE user_id IS NOT NULL AND last_seen_at >= ?", (online_since,))
+    online_users = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users")
+    total_users = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (day_since,))
+    dau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (week_since,))
+    wau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (month_since,))
+    mau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (week_since,))
+    new_users_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COALESCE(SUM(profile_views), 0) AS cnt FROM users")
+    total_profile_views = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM profile_view_events WHERE viewed_at >= ?", (week_since,))
+    profile_views_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM tasks WHERE is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')")
+    total_habits = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM completions WHERE completed = 1")
+    total_completions = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM checklist_items")
+    total_checklist_items = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM checklist_items WHERE is_completed = 1")
+    completed_checklist_items = cursor.fetchone()["cnt"]
+
+    cursor.execute("""
+        SELECT username, COALESCE(display_name, username) AS display_name,
+               COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
+        FROM users
+        ORDER BY COALESCE(profile_views, 0) DESC, id ASC
+        LIMIT 10
+    """)
+    top_profiles = [dict(r) for r in cursor.fetchall()]
+
+    cursor.execute("""
+        SELECT username, COALESCE(display_name, username) AS display_name,
+               COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
+        FROM users
+        ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC
+        LIMIT 10
+    """)
+    recent_users = [dict(r) for r in cursor.fetchall()]
+
+    conn.close()
+    return {
+        "online_visitors": online_visitors,
+        "online_users": online_users,
+        "total_users": total_users,
+        "dau": dau,
+        "wau": wau,
+        "mau": mau,
+        "new_users_7d": new_users_7d,
+        "total_profile_views": total_profile_views,
+        "profile_views_7d": profile_views_7d,
+        "total_habits": total_habits,
+        "total_completions": total_completions,
+        "total_checklist_items": total_checklist_items,
+        "completed_checklist_items": completed_checklist_items,
+        "top_profiles": top_profiles,
+        "recent_users": recent_users,
+    }
 
 # ----------------- Settings API ----------------- #
 
@@ -1370,6 +1722,170 @@ def delete_task(user_id, task_id, hard_delete=False):
     conn.close()
     return True
 
+
+# ----------------- Analytics, Profile Views & Online Presence ----------------- #
+
+def is_user_admin(user_id: int) -> bool:
+    if not user_id:
+        return False
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT username, is_admin FROM users WHERE id = ?", (user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    if not row:
+        return False
+    if row["is_admin"]:
+        return True
+    env_admin = os.environ.get("GOALPLANNER_ADMIN_USERNAME", "").strip().lower()
+    if env_admin and (row["username"] or "").strip().lower() == env_admin:
+        return True
+    return False
+
+
+def set_user_admin(username: str, is_admin: bool = True) -> bool:
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE users SET is_admin = ? WHERE LOWER(username) = LOWER(?)", (1 if is_admin else 0, username.strip()))
+    changed = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return changed
+
+
+def record_visitor_heartbeat(visitor_key: str, user_id: int = None):
+    now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    prune_iso = (datetime.utcnow() - timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO active_visitors (visitor_key, user_id, last_seen_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(visitor_key) DO UPDATE SET
+            user_id = COALESCE(excluded.user_id, active_visitors.user_id),
+            last_seen_at = excluded.last_seen_at
+    """, (visitor_key, user_id, now_iso))
+    if user_id:
+        cursor.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (now_iso, user_id))
+    cursor.execute("DELETE FROM active_visitors WHERE last_seen_at < ?", (prune_iso,))
+    conn.commit()
+    conn.close()
+
+
+def record_profile_view(profile_user_id: int, viewer_key: str) -> int:
+    now_dt = datetime.utcnow()
+    now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    dedup_since = (now_dt - timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT 1 FROM profile_view_events
+        WHERE profile_user_id = ? AND viewer_key = ? AND viewed_at >= ?
+        LIMIT 1
+    """, (profile_user_id, viewer_key, dedup_since))
+    already_counted = cursor.fetchone() is not None
+    if not already_counted:
+        cursor.execute(
+            "INSERT INTO profile_view_events (profile_user_id, viewer_key, viewed_at) VALUES (?, ?, ?)",
+            (profile_user_id, viewer_key, now_iso)
+        )
+        cursor.execute(
+            "UPDATE users SET profile_views = COALESCE(profile_views, 0) + 1 WHERE id = ?",
+            (profile_user_id,)
+        )
+        conn.commit()
+    cursor.execute("SELECT COALESCE(profile_views, 0) AS views FROM users WHERE id = ?", (profile_user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return int(row["views"]) if row else 0
+
+
+def get_admin_analytics() -> dict:
+    now_dt = datetime.utcnow()
+    online_since = (now_dt - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
+    day_since = (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+    week_since = (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+    month_since = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM active_visitors WHERE last_seen_at >= ?", (online_since,))
+    online_visitors = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(DISTINCT user_id) AS cnt FROM active_visitors WHERE user_id IS NOT NULL AND last_seen_at >= ?", (online_since,))
+    online_users = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users")
+    total_users = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (day_since,))
+    dau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (week_since,))
+    wau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (month_since,))
+    mau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (week_since,))
+    new_users_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COALESCE(SUM(profile_views), 0) AS cnt FROM users")
+    total_profile_views = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM profile_view_events WHERE viewed_at >= ?", (week_since,))
+    profile_views_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM tasks WHERE is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')")
+    total_habits = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM completions WHERE completed = 1")
+    total_completions = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM checklist_items")
+    total_checklist_items = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM checklist_items WHERE is_completed = 1")
+    completed_checklist_items = cursor.fetchone()["cnt"]
+
+    cursor.execute("""
+        SELECT username, COALESCE(display_name, username) AS display_name,
+               COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
+        FROM users
+        ORDER BY COALESCE(profile_views, 0) DESC, id ASC
+        LIMIT 10
+    """)
+    top_profiles = [dict(r) for r in cursor.fetchall()]
+
+    cursor.execute("""
+        SELECT username, COALESCE(display_name, username) AS display_name,
+               COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
+        FROM users
+        ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC
+        LIMIT 10
+    """)
+    recent_users = [dict(r) for r in cursor.fetchall()]
+
+    conn.close()
+    return {
+        "online_visitors": online_visitors,
+        "online_users": online_users,
+        "total_users": total_users,
+        "dau": dau,
+        "wau": wau,
+        "mau": mau,
+        "new_users_7d": new_users_7d,
+        "total_profile_views": total_profile_views,
+        "profile_views_7d": profile_views_7d,
+        "total_habits": total_habits,
+        "total_completions": total_completions,
+        "total_checklist_items": total_checklist_items,
+        "completed_checklist_items": completed_checklist_items,
+        "top_profiles": top_profiles,
+        "recent_users": recent_users,
+    }
+
 def archive_task_period(user_id, task_id, start_month=None, end_month=None):
     sm, em = _validate_ym_range(start_month, end_month)
     conn = get_connection()
@@ -1566,6 +2082,170 @@ def reorder_tasks(user_id, task_ids):
     conn.commit()
     conn.close()
     return True
+
+
+# ----------------- Analytics, Profile Views & Online Presence ----------------- #
+
+def is_user_admin(user_id: int) -> bool:
+    if not user_id:
+        return False
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT username, is_admin FROM users WHERE id = ?", (user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    if not row:
+        return False
+    if row["is_admin"]:
+        return True
+    env_admin = os.environ.get("GOALPLANNER_ADMIN_USERNAME", "").strip().lower()
+    if env_admin and (row["username"] or "").strip().lower() == env_admin:
+        return True
+    return False
+
+
+def set_user_admin(username: str, is_admin: bool = True) -> bool:
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE users SET is_admin = ? WHERE LOWER(username) = LOWER(?)", (1 if is_admin else 0, username.strip()))
+    changed = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return changed
+
+
+def record_visitor_heartbeat(visitor_key: str, user_id: int = None):
+    now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    prune_iso = (datetime.utcnow() - timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO active_visitors (visitor_key, user_id, last_seen_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(visitor_key) DO UPDATE SET
+            user_id = COALESCE(excluded.user_id, active_visitors.user_id),
+            last_seen_at = excluded.last_seen_at
+    """, (visitor_key, user_id, now_iso))
+    if user_id:
+        cursor.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (now_iso, user_id))
+    cursor.execute("DELETE FROM active_visitors WHERE last_seen_at < ?", (prune_iso,))
+    conn.commit()
+    conn.close()
+
+
+def record_profile_view(profile_user_id: int, viewer_key: str) -> int:
+    now_dt = datetime.utcnow()
+    now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    dedup_since = (now_dt - timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT 1 FROM profile_view_events
+        WHERE profile_user_id = ? AND viewer_key = ? AND viewed_at >= ?
+        LIMIT 1
+    """, (profile_user_id, viewer_key, dedup_since))
+    already_counted = cursor.fetchone() is not None
+    if not already_counted:
+        cursor.execute(
+            "INSERT INTO profile_view_events (profile_user_id, viewer_key, viewed_at) VALUES (?, ?, ?)",
+            (profile_user_id, viewer_key, now_iso)
+        )
+        cursor.execute(
+            "UPDATE users SET profile_views = COALESCE(profile_views, 0) + 1 WHERE id = ?",
+            (profile_user_id,)
+        )
+        conn.commit()
+    cursor.execute("SELECT COALESCE(profile_views, 0) AS views FROM users WHERE id = ?", (profile_user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return int(row["views"]) if row else 0
+
+
+def get_admin_analytics() -> dict:
+    now_dt = datetime.utcnow()
+    online_since = (now_dt - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
+    day_since = (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+    week_since = (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+    month_since = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM active_visitors WHERE last_seen_at >= ?", (online_since,))
+    online_visitors = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(DISTINCT user_id) AS cnt FROM active_visitors WHERE user_id IS NOT NULL AND last_seen_at >= ?", (online_since,))
+    online_users = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users")
+    total_users = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (day_since,))
+    dau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (week_since,))
+    wau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (month_since,))
+    mau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (week_since,))
+    new_users_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COALESCE(SUM(profile_views), 0) AS cnt FROM users")
+    total_profile_views = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM profile_view_events WHERE viewed_at >= ?", (week_since,))
+    profile_views_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM tasks WHERE is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')")
+    total_habits = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM completions WHERE completed = 1")
+    total_completions = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM checklist_items")
+    total_checklist_items = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM checklist_items WHERE is_completed = 1")
+    completed_checklist_items = cursor.fetchone()["cnt"]
+
+    cursor.execute("""
+        SELECT username, COALESCE(display_name, username) AS display_name,
+               COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
+        FROM users
+        ORDER BY COALESCE(profile_views, 0) DESC, id ASC
+        LIMIT 10
+    """)
+    top_profiles = [dict(r) for r in cursor.fetchall()]
+
+    cursor.execute("""
+        SELECT username, COALESCE(display_name, username) AS display_name,
+               COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
+        FROM users
+        ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC
+        LIMIT 10
+    """)
+    recent_users = [dict(r) for r in cursor.fetchall()]
+
+    conn.close()
+    return {
+        "online_visitors": online_visitors,
+        "online_users": online_users,
+        "total_users": total_users,
+        "dau": dau,
+        "wau": wau,
+        "mau": mau,
+        "new_users_7d": new_users_7d,
+        "total_profile_views": total_profile_views,
+        "profile_views_7d": profile_views_7d,
+        "total_habits": total_habits,
+        "total_completions": total_completions,
+        "total_checklist_items": total_checklist_items,
+        "completed_checklist_items": completed_checklist_items,
+        "top_profiles": top_profiles,
+        "recent_users": recent_users,
+    }
 
 # ----------------- Completions & Matrix ----------------- #
 
@@ -3268,6 +3948,170 @@ def delete_checklist_item(user_id: int, item_id: int):
     return True
 
 
+# ----------------- Analytics, Profile Views & Online Presence ----------------- #
+
+def is_user_admin(user_id: int) -> bool:
+    if not user_id:
+        return False
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT username, is_admin FROM users WHERE id = ?", (user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    if not row:
+        return False
+    if row["is_admin"]:
+        return True
+    env_admin = os.environ.get("GOALPLANNER_ADMIN_USERNAME", "").strip().lower()
+    if env_admin and (row["username"] or "").strip().lower() == env_admin:
+        return True
+    return False
+
+
+def set_user_admin(username: str, is_admin: bool = True) -> bool:
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE users SET is_admin = ? WHERE LOWER(username) = LOWER(?)", (1 if is_admin else 0, username.strip()))
+    changed = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return changed
+
+
+def record_visitor_heartbeat(visitor_key: str, user_id: int = None):
+    now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    prune_iso = (datetime.utcnow() - timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO active_visitors (visitor_key, user_id, last_seen_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(visitor_key) DO UPDATE SET
+            user_id = COALESCE(excluded.user_id, active_visitors.user_id),
+            last_seen_at = excluded.last_seen_at
+    """, (visitor_key, user_id, now_iso))
+    if user_id:
+        cursor.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (now_iso, user_id))
+    cursor.execute("DELETE FROM active_visitors WHERE last_seen_at < ?", (prune_iso,))
+    conn.commit()
+    conn.close()
+
+
+def record_profile_view(profile_user_id: int, viewer_key: str) -> int:
+    now_dt = datetime.utcnow()
+    now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    dedup_since = (now_dt - timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT 1 FROM profile_view_events
+        WHERE profile_user_id = ? AND viewer_key = ? AND viewed_at >= ?
+        LIMIT 1
+    """, (profile_user_id, viewer_key, dedup_since))
+    already_counted = cursor.fetchone() is not None
+    if not already_counted:
+        cursor.execute(
+            "INSERT INTO profile_view_events (profile_user_id, viewer_key, viewed_at) VALUES (?, ?, ?)",
+            (profile_user_id, viewer_key, now_iso)
+        )
+        cursor.execute(
+            "UPDATE users SET profile_views = COALESCE(profile_views, 0) + 1 WHERE id = ?",
+            (profile_user_id,)
+        )
+        conn.commit()
+    cursor.execute("SELECT COALESCE(profile_views, 0) AS views FROM users WHERE id = ?", (profile_user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return int(row["views"]) if row else 0
+
+
+def get_admin_analytics() -> dict:
+    now_dt = datetime.utcnow()
+    online_since = (now_dt - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
+    day_since = (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+    week_since = (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+    month_since = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM active_visitors WHERE last_seen_at >= ?", (online_since,))
+    online_visitors = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(DISTINCT user_id) AS cnt FROM active_visitors WHERE user_id IS NOT NULL AND last_seen_at >= ?", (online_since,))
+    online_users = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users")
+    total_users = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (day_since,))
+    dau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (week_since,))
+    wau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (month_since,))
+    mau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (week_since,))
+    new_users_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COALESCE(SUM(profile_views), 0) AS cnt FROM users")
+    total_profile_views = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM profile_view_events WHERE viewed_at >= ?", (week_since,))
+    profile_views_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM tasks WHERE is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')")
+    total_habits = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM completions WHERE completed = 1")
+    total_completions = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM checklist_items")
+    total_checklist_items = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM checklist_items WHERE is_completed = 1")
+    completed_checklist_items = cursor.fetchone()["cnt"]
+
+    cursor.execute("""
+        SELECT username, COALESCE(display_name, username) AS display_name,
+               COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
+        FROM users
+        ORDER BY COALESCE(profile_views, 0) DESC, id ASC
+        LIMIT 10
+    """)
+    top_profiles = [dict(r) for r in cursor.fetchall()]
+
+    cursor.execute("""
+        SELECT username, COALESCE(display_name, username) AS display_name,
+               COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
+        FROM users
+        ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC
+        LIMIT 10
+    """)
+    recent_users = [dict(r) for r in cursor.fetchall()]
+
+    conn.close()
+    return {
+        "online_visitors": online_visitors,
+        "online_users": online_users,
+        "total_users": total_users,
+        "dau": dau,
+        "wau": wau,
+        "mau": mau,
+        "new_users_7d": new_users_7d,
+        "total_profile_views": total_profile_views,
+        "profile_views_7d": profile_views_7d,
+        "total_habits": total_habits,
+        "total_completions": total_completions,
+        "total_checklist_items": total_checklist_items,
+        "completed_checklist_items": completed_checklist_items,
+        "top_profiles": top_profiles,
+        "recent_users": recent_users,
+    }
+
+
 def delete_checklist_items_bulk(user_id: int, item_ids: list):
     clean_ids = []
     for raw_id in (item_ids or []):
@@ -3326,3 +4170,167 @@ def reorder_checklist_items(user_id: int, item_ids: list):
     conn.commit()
     conn.close()
     return True
+
+
+# ----------------- Analytics, Profile Views & Online Presence ----------------- #
+
+def is_user_admin(user_id: int) -> bool:
+    if not user_id:
+        return False
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT username, is_admin FROM users WHERE id = ?", (user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    if not row:
+        return False
+    if row["is_admin"]:
+        return True
+    env_admin = os.environ.get("GOALPLANNER_ADMIN_USERNAME", "").strip().lower()
+    if env_admin and (row["username"] or "").strip().lower() == env_admin:
+        return True
+    return False
+
+
+def set_user_admin(username: str, is_admin: bool = True) -> bool:
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE users SET is_admin = ? WHERE LOWER(username) = LOWER(?)", (1 if is_admin else 0, username.strip()))
+    changed = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return changed
+
+
+def record_visitor_heartbeat(visitor_key: str, user_id: int = None):
+    now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    prune_iso = (datetime.utcnow() - timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        INSERT INTO active_visitors (visitor_key, user_id, last_seen_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(visitor_key) DO UPDATE SET
+            user_id = COALESCE(excluded.user_id, active_visitors.user_id),
+            last_seen_at = excluded.last_seen_at
+    """, (visitor_key, user_id, now_iso))
+    if user_id:
+        cursor.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (now_iso, user_id))
+    cursor.execute("DELETE FROM active_visitors WHERE last_seen_at < ?", (prune_iso,))
+    conn.commit()
+    conn.close()
+
+
+def record_profile_view(profile_user_id: int, viewer_key: str) -> int:
+    now_dt = datetime.utcnow()
+    now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    dedup_since = (now_dt - timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT 1 FROM profile_view_events
+        WHERE profile_user_id = ? AND viewer_key = ? AND viewed_at >= ?
+        LIMIT 1
+    """, (profile_user_id, viewer_key, dedup_since))
+    already_counted = cursor.fetchone() is not None
+    if not already_counted:
+        cursor.execute(
+            "INSERT INTO profile_view_events (profile_user_id, viewer_key, viewed_at) VALUES (?, ?, ?)",
+            (profile_user_id, viewer_key, now_iso)
+        )
+        cursor.execute(
+            "UPDATE users SET profile_views = COALESCE(profile_views, 0) + 1 WHERE id = ?",
+            (profile_user_id,)
+        )
+        conn.commit()
+    cursor.execute("SELECT COALESCE(profile_views, 0) AS views FROM users WHERE id = ?", (profile_user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return int(row["views"]) if row else 0
+
+
+def get_admin_analytics() -> dict:
+    now_dt = datetime.utcnow()
+    online_since = (now_dt - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
+    day_since = (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+    week_since = (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+    month_since = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM active_visitors WHERE last_seen_at >= ?", (online_since,))
+    online_visitors = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(DISTINCT user_id) AS cnt FROM active_visitors WHERE user_id IS NOT NULL AND last_seen_at >= ?", (online_since,))
+    online_users = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users")
+    total_users = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (day_since,))
+    dau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (week_since,))
+    wau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (month_since,))
+    mau = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (week_since,))
+    new_users_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COALESCE(SUM(profile_views), 0) AS cnt FROM users")
+    total_profile_views = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM profile_view_events WHERE viewed_at >= ?", (week_since,))
+    profile_views_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM tasks WHERE is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')")
+    total_habits = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM completions WHERE completed = 1")
+    total_completions = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM checklist_items")
+    total_checklist_items = cursor.fetchone()["cnt"]
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM checklist_items WHERE is_completed = 1")
+    completed_checklist_items = cursor.fetchone()["cnt"]
+
+    cursor.execute("""
+        SELECT username, COALESCE(display_name, username) AS display_name,
+               COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
+        FROM users
+        ORDER BY COALESCE(profile_views, 0) DESC, id ASC
+        LIMIT 10
+    """)
+    top_profiles = [dict(r) for r in cursor.fetchall()]
+
+    cursor.execute("""
+        SELECT username, COALESCE(display_name, username) AS display_name,
+               COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
+        FROM users
+        ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC
+        LIMIT 10
+    """)
+    recent_users = [dict(r) for r in cursor.fetchall()]
+
+    conn.close()
+    return {
+        "online_visitors": online_visitors,
+        "online_users": online_users,
+        "total_users": total_users,
+        "dau": dau,
+        "wau": wau,
+        "mau": mau,
+        "new_users_7d": new_users_7d,
+        "total_profile_views": total_profile_views,
+        "profile_views_7d": profile_views_7d,
+        "total_habits": total_habits,
+        "total_completions": total_completions,
+        "total_checklist_items": total_checklist_items,
+        "completed_checklist_items": completed_checklist_items,
+        "top_profiles": top_profiles,
+        "recent_users": recent_users,
+    }

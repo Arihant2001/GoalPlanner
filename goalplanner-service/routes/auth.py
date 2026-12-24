@@ -9,7 +9,13 @@ auth_bp = Blueprint("auth", __name__)
 def _build_user_payload(user):
     bounds = database.get_user_year_bounds(user["id"])
     display_name = user.get("display_name") or user["username"]
-    return {"id": user["id"], "username": user["username"], "display_name": display_name, **bounds}
+    return {
+        "id": user["id"],
+        "username": user["username"],
+        "display_name": display_name,
+        "is_admin": database.is_user_admin(user["id"]),
+        **bounds
+    }
 
 
 @auth_bp.route("/api/auth/me", methods=["GET"])

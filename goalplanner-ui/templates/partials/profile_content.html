@@ -10,6 +10,12 @@
                         <span id="profile-username-handle" class="font-semibold text-blue-400 truncate">@{{ profile_user.username if profile_user else '' }}</span>
                         <span class="hidden sm:inline">•</span>
                         <span id="profile-member-since" class="truncate">Member since {{ profile_user.member_since if profile_user else '—' }}</span>
+                        <span>•</span>
+                        <span id="profile-views-wrap" class="inline-flex items-center gap-1 text-slate-400">
+                            <i data-lucide="eye" class="w-3.5 h-3.5 text-slate-400"></i>
+                            <span id="profile-views-count" class="font-semibold text-slate-300">{{ profile_user.profile_views if profile_user else 0 }}</span>
+                            <span>views</span>
+                        </span>
                     </div>
                 </div>
             </div>

@@ -32,8 +32,8 @@
     </script>
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
-    <link rel="stylesheet" href="/static/css/components.css?v=12.45">
-    <link rel="stylesheet" href="/static/css/style.css?v=12.45">
+    <link rel="stylesheet" href="/static/css/components.css?v=12.49">
+    <link rel="stylesheet" href="/static/css/style.css?v=12.49">
     <script>
         try {
             if (localStorage.getItem("goalplanner_grid_mode") === "yearly") {
@@ -75,6 +75,10 @@
                 <button id="view-tab-today" onclick="switchView('today')" class="view-tab flex-1 lg:flex-initial justify-center whitespace-normal sm:whitespace-nowrap text-center leading-tight px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-lg flex items-center gap-1.5 transition-all text-slate-400 hover:text-white">
                     <i data-lucide="check-square" class="w-4 h-4 flex-shrink-0"></i>
                     <span>Checklist</span>
+                </button>
+                <button id="view-tab-analytics" type="button" onclick="switchView('analytics')" class="hidden view-tab flex-1 lg:flex-initial justify-center whitespace-nowrap text-center leading-tight px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-lg items-center gap-1.5 transition-all text-slate-400 hover:text-white">
+                    <i data-lucide="bar-chart-3" class="w-4 h-4 flex-shrink-0"></i>
+                    <span>Analytics</span>
                 </button>
             </nav>
 
@@ -343,6 +347,23 @@
             {% set stats = None %}
             {% set is_owner = True %}
             {% include "partials/profile_content.html" %}
+        </section>
+
+        <!-- ================= VIEW 4: ADMIN ANALYTICS (CREATOR ONLY) ================= -->
+        <section id="view-analytics" class="hidden gp-section-stack pt-[0.625rem]">
+            <div class="gp-middle-bar">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="bar-chart-3" class="w-4 h-4 text-indigo-400"></i>
+                    <h2 class="text-sm font-bold text-white">App Analytics</h2>
+                </div>
+                <button type="button" onclick="loadAdminAnalytics()" class="h-8 sm:h-9 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700/70 flex items-center gap-1.5 transition-all active:scale-95">
+                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-blue-400"></i>
+                    <span>Refresh</span>
+                </button>
+            </div>
+            <div id="admin-analytics-body" class="space-y-4">
+                <div class="py-10 text-center text-xs text-slate-400">Loading analytics...</div>
+            </div>
         </section>
 
     </main>
@@ -898,10 +919,10 @@
             document.documentElement.classList.remove("checklist-view-init");
         }
     </script>
-    <script src="/static/js/core/app.js?v=12.45"></script>
-    <script src="/static/js/grid/matrix.js?v=12.45"></script>
-    <script src="/static/js/checklist/checklist.js?v=12.45"></script>
-    <script src="/static/js/profile/heatmap.js?v=12.45"></script>
+    <script src="/static/js/core/app.js?v=12.49"></script>
+    <script src="/static/js/grid/matrix.js?v=12.49"></script>
+    <script src="/static/js/checklist/checklist.js?v=12.49"></script>
+    <script src="/static/js/profile/heatmap.js?v=12.49"></script>
     <script>
         document.addEventListener("DOMContentLoaded", () => {
             lucide.createIcons();

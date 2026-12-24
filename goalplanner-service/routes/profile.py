@@ -1,7 +1,8 @@
+import uuid
 from datetime import datetime
-from flask import Blueprint, request, jsonify, render_template, session
+from flask import Blueprint, request, jsonify, render_template, session, make_response
 from db import database
-from routes import login_required
+from routes import login_required, admin_required
 
 profile_bp = Blueprint("profile", __name__)
 
@@ -85,6 +86,7 @@ def _get_viewer_user(owner_id=None, owner_streak=None, owner_today_met=None):
     return {
         "username": v_row["username"],
         "display_name": v_row.get("display_name") or v_row["username"],
+        "is_admin": database.is_user_admin(viewer_id),
         "streak": v_streak,
         "today_goal_met": v_today_met,
     }
@@ -103,6 +105,12 @@ def profile_overview_api(username):
     created_raw = str(user.get("created_at") or "")
     member_since = created_raw[:10] if len(created_raw) >= 10 else "—"
     is_owner = session.get("user_id") == user["id"]
+    vid = session.get("user_id")
+    viewer_key = f"u:{vid}" if vid else f"g:{request.cookies.get('gp_vid') or request.remote_addr or 'anon'}"
+    if not is_owner:
+        profile_views = database.record_profile_view(user["id"], viewer_key)
+    else:
+        profile_views = int(user.get("profile_views") or 0)
 
     return jsonify({
         "success": True,
@@ -111,6 +119,7 @@ def profile_overview_api(username):
             "username": user["username"],
             "display_name": user.get("display_name") or user["username"],
             "member_since": member_since,
+            "profile_views": profile_views,
             "start_year": bounds.get("start_year", datetime.now().year),
             "max_year": bounds.get("max_year", datetime.now().year + 1),
         },
@@ -165,12 +174,21 @@ def public_profile_page(username):
         if not d.get("is_future")
     ]
     is_owner = session.get("user_id") == user["id"]
+    vid = session.get("user_id")
+    cookie_vid = request.cookies.get("gp_vid")
+    viewer_key = f"u:{vid}" if vid else f"g:{cookie_vid or request.remote_addr or 'anon'}"
+    if not is_owner:
+        profile_views = database.record_profile_view(user["id"], viewer_key)
+    else:
+        profile_views = int(user.get("profile_views") or 0)
+    profile_user["profile_views"] = profile_views
+
     viewer_user = _get_viewer_user(
         owner_id=user["id"],
         owner_streak=stats["current_streak"],
         owner_today_met=heatmap.get("today_goal_met", False),
     )
-    return render_template(
+    resp = make_response(render_template(
         "profile.html",
         not_found=False,
         profile_user=profile_user,
@@ -178,4 +196,30 @@ def public_profile_page(username):
         public_days=public_days,
         is_owner=is_owner,
         viewer_user=viewer_user,
-    )
+    ))
+    if not cookie_vid:
+        resp.set_cookie("gp_vid", uuid.uuid4().hex, max_age=60 * 60 * 24 * 365, httponly=True, samesite="Lax")
+    return resp
+
+
+@profile_bp.route("/api/heartbeat", methods=["POST"])
+def visitor_heartbeat_endpoint():
+    user_id = session.get("user_id")
+    cookie_vid = request.cookies.get("gp_vid")
+    new_vid = None
+    if not cookie_vid:
+        new_vid = uuid.uuid4().hex
+        cookie_vid = new_vid
+    visitor_key = f"u:{user_id}" if user_id else f"g:{cookie_vid}"
+    database.record_visitor_heartbeat(visitor_key, user_id=user_id)
+    resp = make_response(jsonify({"success": True}))
+    if new_vid:
+        resp.set_cookie("gp_vid", new_vid, max_age=60 * 60 * 24 * 365, httponly=True, samesite="Lax")
+    return resp
+
+
+@profile_bp.route("/api/admin/analytics", methods=["GET"])
+@admin_required
+def admin_analytics_endpoint():
+    data = database.get_admin_analytics()
+    return jsonify({"success": True, "analytics": data})

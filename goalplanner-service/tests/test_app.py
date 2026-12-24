@@ -647,6 +647,32 @@ def run_tests():
     fresh_client.delete(f'/api/tasks/{g_parent["id"]}?hard=true')
     print("PASS: Checklist -> Daily Grid task linking and auto-tick on completion + date verified!")
 
+    # 22. Test Profile Views, Heartbeat & Admin-Only Analytics
+    assert app.test_client().get('/api/admin/analytics').status_code == 401
+    assert client2.get('/api/admin/analytics').status_code == 403, "Non-admin user must be blocked with 403"
+
+    hb_res = client2.post('/api/heartbeat')
+    assert hb_res.status_code == 200 and hb_res.get_json()['success']
+
+    # Non-owner viewing profile increments profile_views
+    u1_uname = client.get('/api/auth/me').get_json()['user']['username']
+    before_views = client.get(f'/api/profile/{u1_uname}').get_json()['profile_user']['profile_views']
+    after_views = client2.get(f'/api/profile/{u1_uname}').get_json()['profile_user']['profile_views']
+    assert after_views == before_views + 1, f"Expected profile views to increment by 1, got {before_views} -> {after_views}"
+
+    # Grant admin to User 1, verify analytics, then restore
+    database.set_user_admin(u1_uname, True)
+    try:
+        me_admin = client.get('/api/auth/me').get_json()['user']
+        assert me_admin['is_admin'] is True
+        an_res = client.get('/api/admin/analytics')
+        assert an_res.status_code == 200
+        an_data = an_res.get_json()['analytics']
+        assert an_data['online_visitors'] >= 1 and an_data['total_users'] >= 2
+    finally:
+        database.set_user_admin(u1_uname, False)
+    print("PASS: Profile views, online heartbeat & admin-only analytics verified!")
+
     print("\n=========================================")
     print(" ALL 15 MULTI-USER & REGRESSION TESTS PASSED 100%! ")
     print("=========================================\n")

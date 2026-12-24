@@ -875,10 +875,12 @@ async function openProfileView(username, pushHistory = true) {
         const nameEl = document.getElementById("profile-display-name");
         const handleEl = document.getElementById("profile-username-handle");
         const sinceEl = document.getElementById("profile-member-since");
+        const viewsEl = document.getElementById("profile-views-count");
         if (avatarEl) avatarEl.textContent = ((pu.display_name || pu.username || "U")[0] || "U").toUpperCase();
         if (nameEl) nameEl.textContent = pu.display_name || pu.username;
         if (handleEl) handleEl.textContent = `@${pu.username}`;
         if (sinceEl) sinceEl.textContent = `Member since ${pu.member_since || "—"}`;
+        if (viewsEl) viewsEl.textContent = String(pu.profile_views ?? 0);
 
         document.getElementById("profile-edit-btn-wrap")?.classList.toggle("hidden", !isOwner);
         document.getElementById("profile-other-streak-wrap")?.classList.toggle("hidden", isOwner);

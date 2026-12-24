@@ -68,6 +68,12 @@ function onAuthSuccess(user) {
         userSection.classList.add("flex");
     }
     if (nameDisplay) nameDisplay.textContent = user.username;
+    const isAdmin = Boolean(user && user.is_admin);
+    const adminAnalyticsTab = document.getElementById("view-tab-analytics");
+    if (adminAnalyticsTab) {
+        adminAnalyticsTab.classList.toggle("hidden", !isAdmin);
+        adminAnalyticsTab.classList.toggle("flex", isAdmin);
+    }
     
     hideAuthModal();
     const urlParams = new URLSearchParams(window.location.search);
@@ -93,7 +99,8 @@ function onAuthSuccess(user) {
     try {
         if (localStorage.getItem("goalplanner_active_view") === "today") savedView = "today";
     } catch (e) {}
-    const initialView = (reqView === "today" || reqView === "matrix") ? reqView : savedView;
+    const isAdminUser = Boolean(user && user.is_admin);
+    const initialView = (reqView === "today" || reqView === "matrix" || (reqView === "analytics" && isAdminUser)) ? reqView : savedView;
     loadCategories().then(() => {
         loadTasks();
     });
@@ -663,6 +670,8 @@ function switchView(viewName, profileUsername = null, pushHistory = true) {
     if (viewToday) viewToday.classList.toggle("hidden", viewName !== "today");
     const viewProfile = document.getElementById("view-profile");
     if (viewProfile) viewProfile.classList.toggle("hidden", viewName !== "profile");
+    const viewAnalytics = document.getElementById("view-analytics");
+    if (viewAnalytics) viewAnalytics.classList.toggle("hidden", viewName !== "analytics");
 
     if (viewName === "profile") {
         const targetUname = profileUsername || (state.user && state.user.username);
@@ -672,7 +681,7 @@ function switchView(viewName, profileUsername = null, pushHistory = true) {
         return;
     }
 
-    document.title = "GoalPlanner - Daily Goal Matrix";
+    document.title = viewName === "analytics" ? "GoalPlanner - App Analytics" : "GoalPlanner - Daily Goal Matrix";
     if (viewName === "matrix" || viewName === "today") {
         try { localStorage.setItem("goalplanner_active_view", viewName); } catch (e) {}
     }
@@ -684,6 +693,8 @@ function switchView(viewName, profileUsername = null, pushHistory = true) {
         if (window.loadMatrix) window.loadMatrix();
     } else if (viewName === "today") {
         if (window.loadMonthlyChecklist) loadMonthlyChecklist();
+    } else if (viewName === "analytics") {
+        loadAdminAnalytics();
     }
 }
 
@@ -3130,3 +3141,83 @@ window.closeAppearanceModal = closeAppearanceModal;
 window.onAppearanceToggleChange = onAppearanceToggleChange;
 window.setThemeMode = setThemeMode;
 window.syncCustomSelectUI = syncCustomSelectUI;
+
+function sendVisitorHeartbeat() {
+    fetch("/api/heartbeat", { method: "POST", keepalive: true }).catch(() => {});
+}
+
+if (!window._gpHeartbeatStarted) {
+    window._gpHeartbeatStarted = true;
+    setTimeout(sendVisitorHeartbeat, 400);
+    setInterval(() => {
+        if (document.visibilityState !== "hidden") sendVisitorHeartbeat();
+    }, 60000);
+}
+
+async function loadAdminAnalytics() {
+    const body = document.getElementById("admin-analytics-body");
+    if (!body) return;
+    body.innerHTML = `<div class="py-10 text-center text-xs text-slate-400">Loading analytics...</div>`;
+    try {
+        const res = await fetch("/api/admin/analytics");
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+            body.innerHTML = `<div class="py-8 text-center text-xs text-red-400">${escapeHtmlSafe(json.error || "Access denied")}</div>`;
+            return;
+        }
+        const a = json.analytics;
+        const statCard = (label, val, sub = "", accent = "text-white") => `
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg">
+                <div class="text-xs font-medium text-slate-400">${label}</div>
+                <div class="text-2xl font-extrabold mt-1 ${accent}">${val}</div>
+                ${sub ? `<div class="text-xs text-slate-500 mt-1">${sub}</div>` : ""}
+            </div>
+        `;
+        const topRows = (a.top_profiles || []).map(u => `
+            <tr class="border-t border-slate-800/80">
+                <td class="py-2 pr-3 font-medium text-white">@${escapeHtmlSafe(u.username)}</td>
+                <td class="py-2 pr-3 text-slate-400">${escapeHtmlSafe(u.display_name || "")}</td>
+                <td class="py-2 text-right font-bold text-blue-400">${u.profile_views || 0}</td>
+            </tr>
+        `).join("") || `<tr><td colspan="3" class="py-3 text-center text-slate-500">No profiles yet</td></tr>`;
+
+        const recentRows = (a.recent_users || []).map(u => `
+            <tr class="border-t border-slate-800/80">
+                <td class="py-2 pr-3 font-medium text-white">@${escapeHtmlSafe(u.username)}</td>
+                <td class="py-2 pr-3 text-slate-400">${escapeHtmlSafe((u.last_seen_at || "—").slice(0, 16))}</td>
+                <td class="py-2 text-right text-slate-400">${escapeHtmlSafe((u.created_at || "—").slice(0, 10))}</td>
+            </tr>
+        `).join("") || `<tr><td colspan="3" class="py-3 text-center text-slate-500">No users yet</td></tr>`;
+
+        body.innerHTML = `
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                ${statCard("Online Now (5m)", a.online_visitors, `${a.online_users} signed in`, "text-emerald-400")}
+                ${statCard("Total Users", a.total_users, `+${a.new_users_7d} in last 7d`)}
+                ${statCard("Active Users", `${a.dau} / ${a.wau} / ${a.mau}`, "24h / 7d / 30d", "text-blue-400")}
+                ${statCard("Profile Views", a.total_profile_views, `${a.profile_views_7d} in last 7d`, "text-indigo-400")}
+                ${statCard("Grid Check-offs", a.total_completions, `${a.total_habits} active habits`)}
+                ${statCard("Checklist Tasks", a.total_checklist_items, `${a.completed_checklist_items} completed`)}
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg">
+                    <h4 class="text-xs font-bold text-slate-300 mb-2.5">Top Viewed Profiles</h4>
+                    <table class="w-full text-xs">
+                        <thead><tr class="text-[11px] text-slate-500 text-left"><th class="pb-1.5">Username</th><th class="pb-1.5">Name</th><th class="pb-1.5 text-right">Views</th></tr></thead>
+                        <tbody>${topRows}</tbody>
+                    </table>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg">
+                    <h4 class="text-xs font-bold text-slate-300 mb-2.5">Recently Active Users</h4>
+                    <table class="w-full text-xs">
+                        <thead><tr class="text-[11px] text-slate-500 text-left"><th class="pb-1.5">Username</th><th class="pb-1.5">Last Seen (UTC)</th><th class="pb-1.5 text-right">Joined</th></tr></thead>
+                        <tbody>${recentRows}</tbody>
+                    </table>
+                </div>
+            </div>
+        `;
+    } catch (err) {
+        body.innerHTML = `<div class="py-8 text-center text-xs text-red-400">Failed to load analytics</div>`;
+    }
+}
+
+window.loadAdminAnalytics = loadAdminAnalytics;
