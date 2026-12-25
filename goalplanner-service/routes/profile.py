@@ -103,14 +103,27 @@ def profile_overview_api(username):
     heatmap = database.get_heatmap(user["id"])
     bounds = database.get_user_year_bounds(user["id"])
     created_raw = str(user.get("created_at") or "")
-    member_since = created_raw[:10] if len(created_raw) >= 10 else "—"
+    if len(created_raw) >= 10:
+        try:
+            member_since = datetime.strptime(created_raw[:10], "%Y-%m-%d").strftime("%d-%m-%Y")
+        except ValueError:
+            member_since = created_raw[:10]
+    else:
+        member_since = "—"
     is_owner = session.get("user_id") == user["id"]
     vid = session.get("user_id")
     viewer_key = f"u:{vid}" if vid else f"g:{request.cookies.get('gp_vid') or request.remote_addr or 'anon'}"
+    database.record_visitor_heartbeat(viewer_key, user_id=vid, watching_user_id=user["id"])
     if not is_owner:
         profile_views = database.record_profile_view(user["id"], viewer_key)
     else:
         profile_views = int(user.get("profile_views") or 0)
+    watching_count = database.get_profile_watching_count(user["id"])
+
+    show_joined = bool(user.get("show_joined", 1))
+    show_views = bool(user.get("show_views", 1))
+    show_watching = bool(user.get("show_watching", 1))
+    show_nationality = bool(user.get("show_nationality", 1))
 
     return jsonify({
         "success": True,
@@ -118,8 +131,17 @@ def profile_overview_api(username):
         "profile_user": {
             "username": user["username"],
             "display_name": user.get("display_name") or user["username"],
-            "member_since": member_since,
-            "profile_views": profile_views,
+            "member_since": member_since if (is_owner or show_joined) else None,
+            "profile_views": profile_views if (is_owner or show_views) else None,
+            "watching_count": watching_count if (is_owner or show_watching) else None,
+            "nationality": (user.get("nationality") or "") if (is_owner or show_nationality) else None,
+            "timezone": (user.get("timezone") or "") if (is_owner or show_nationality) else None,
+            "privacy": {
+                "show_joined": show_joined,
+                "show_views": show_views,
+                "show_watching": show_watching,
+                "show_nationality": show_nationality,
+            } if is_owner else None,
             "start_year": bounds.get("start_year", datetime.now().year),
             "max_year": bounds.get("max_year", datetime.now().year + 1),
         },
@@ -144,7 +166,13 @@ def public_profile_page(username):
     heatmap = database.get_heatmap(user["id"])
     bounds = database.get_user_year_bounds(user["id"])
     created_raw = str(user.get("created_at") or "")
-    member_since = created_raw[:10] if len(created_raw) >= 10 else "—"
+    if len(created_raw) >= 10:
+        try:
+            member_since = datetime.strptime(created_raw[:10], "%Y-%m-%d").strftime("%d-%m-%Y")
+        except ValueError:
+            member_since = created_raw[:10]
+    else:
+        member_since = "—"
 
     profile_user = {
         "username": user["username"],
@@ -177,11 +205,29 @@ def public_profile_page(username):
     vid = session.get("user_id")
     cookie_vid = request.cookies.get("gp_vid")
     viewer_key = f"u:{vid}" if vid else f"g:{cookie_vid or request.remote_addr or 'anon'}"
+    database.record_visitor_heartbeat(viewer_key, user_id=vid, watching_user_id=user["id"])
     if not is_owner:
         profile_views = database.record_profile_view(user["id"], viewer_key)
     else:
         profile_views = int(user.get("profile_views") or 0)
-    profile_user["profile_views"] = profile_views
+    watching_count = database.get_profile_watching_count(user["id"])
+
+    show_joined = bool(user.get("show_joined", 1))
+    show_views = bool(user.get("show_views", 1))
+    show_watching = bool(user.get("show_watching", 1))
+    show_nationality = bool(user.get("show_nationality", 1))
+
+    profile_user["member_since"] = member_since if (is_owner or show_joined) else None
+    profile_user["profile_views"] = profile_views if (is_owner or show_views) else None
+    profile_user["watching_count"] = watching_count if (is_owner or show_watching) else None
+    profile_user["nationality"] = (user.get("nationality") or "") if (is_owner or show_nationality) else None
+    profile_user["timezone"] = (user.get("timezone") or "") if (is_owner or show_nationality) else None
+    profile_user["privacy"] = {
+        "show_joined": show_joined,
+        "show_views": show_views,
+        "show_watching": show_watching,
+        "show_nationality": show_nationality,
+    } if is_owner else None
 
     viewer_user = _get_viewer_user(
         owner_id=user["id"],
@@ -211,7 +257,14 @@ def visitor_heartbeat_endpoint():
         new_vid = uuid.uuid4().hex
         cookie_vid = new_vid
     visitor_key = f"u:{user_id}" if user_id else f"g:{cookie_vid}"
-    database.record_visitor_heartbeat(visitor_key, user_id=user_id)
+    data = request.get_json(silent=True) or {}
+    watching_uname = (data.get("watching_username") or "").strip()
+    watching_uid = None
+    if watching_uname:
+        w_user = database.get_user_by_username(watching_uname)
+        if w_user:
+            watching_uid = w_user["id"]
+    database.record_visitor_heartbeat(visitor_key, user_id=user_id, watching_user_id=watching_uid)
     resp = make_response(jsonify({"success": True}))
     if new_vid:
         resp.set_cookie("gp_vid", new_vid, max_age=60 * 60 * 24 * 365, httponly=True, samesite="Lax")

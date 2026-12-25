@@ -32,8 +32,8 @@
     </script>
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
-    <link rel="stylesheet" href="/static/css/components.css?v=12.49">
-    <link rel="stylesheet" href="/static/css/style.css?v=12.49">
+    <link rel="stylesheet" href="/static/css/components.css?v=12.63">
+    <link rel="stylesheet" href="/static/css/style.css?v=12.63">
     <script>
         try {
             if (localStorage.getItem("goalplanner_grid_mode") === "yearly") {
@@ -652,21 +652,11 @@
         <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 sm:p-7 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-200">
             <!-- Brand Icon -->
             <div class="text-center space-y-1">
-                <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-300 text-slate-950 font-black shadow-lg shadow-amber-500/20 mb-1">
-                    <i data-lucide="crown" class="w-6 h-6"></i>
+                <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-indigo-600 text-white font-black shadow-lg shadow-amber-500/20 mb-1">
+                    <i data-lucide="target" class="w-6 h-6 text-amber-300"></i>
                 </div>
                 <h2 class="text-xl font-black text-white tracking-tight">GoalPlanner</h2>
-                <p class="text-xs text-slate-400">Daily habit matrix & goal consistency system</p>
-            </div>
-
-            <!-- Tab Switcher -->
-            <div class="flex items-center p-1 bg-slate-950 rounded-xl border border-slate-800">
-                <button id="auth-tab-login" type="button" onclick="switchAuthTab('login')" class="flex-1 py-1.5 text-xs font-bold rounded-lg text-white bg-blue-600 shadow transition-all">
-                    Sign In
-                </button>
-                <button id="auth-tab-register" type="button" onclick="switchAuthTab('register')" class="flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-400 hover:text-white transition-all">
-                    Create Account
-                </button>
+                <p class="text-xs text-slate-400">Daily Task Matrix and Goal Consistency System</p>
             </div>
 
             <!-- Error Box -->
@@ -676,53 +666,129 @@
             </div>
 
             <!-- Sign In Form -->
-            <form id="login-form" onsubmit="handleAuthLogin(event)" class="space-y-3.5">
+            <form id="login-form" novalidate onsubmit="handleAuthLogin(event)" class="space-y-3">
                 <div>
-                    <label class="block text-xs font-semibold text-slate-300 mb-1">Username</label>
-                    <input type="text" id="login-username" required placeholder="Enter your username" autocomplete="username" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <input type="text" id="login-username" required oninput="validateLoginField('username')" onblur="validateLoginField('username', true)" placeholder="Username or E-mail" aria-label="Username or E-mail" autocomplete="username" class="w-full h-[42px] bg-slate-950 border border-slate-800 rounded-xl px-3.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 focus:border-slate-400 transition-colors">
+                    <p id="login-username-error" class="hidden mt-1.5 pl-[15px] text-xs text-red-400 leading-snug"></p>
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-300 mb-1">Password</label>
-                    <input type="password" id="login-password" required placeholder="••••••••" autocomplete="current-password" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <div class="relative">
+                        <input type="password" id="login-password" required oninput="validateLoginField('password')" onblur="validateLoginField('password', true)" placeholder="Password" aria-label="Password" autocomplete="current-password" class="w-full h-[42px] bg-slate-950 border border-slate-800 rounded-xl pl-3.5 pr-10 text-sm text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 focus:border-slate-400 transition-colors">
+                        <button type="button" onclick="togglePasswordVisibility('login-password', this)" aria-label="Show password" class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-white transition-colors">
+                            <i data-lucide="eye" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                    <p id="login-password-error" class="hidden mt-1.5 pl-[15px] text-xs text-red-400 leading-snug"></p>
                 </div>
-                <div class="flex items-center justify-between text-xs text-slate-400">
+                <div class="flex items-center justify-between text-xs text-slate-400 pt-0.5">
                     <label class="flex items-center gap-2 cursor-pointer select-none">
-                        <input type="checkbox" id="login-remember" checked class="rounded border-slate-700 bg-slate-950 text-blue-600 focus:ring-blue-500">
+                        <input type="checkbox" id="login-remember" checked class="matrix-checkbox !w-4 !h-4">
                         <span>Remember me on this device</span>
                     </label>
+                    <button type="button" onclick="showForgotPasswordForm()" class="text-blue-400 hover:text-blue-300 font-medium transition-colors">
+                        Forgot password?
+                    </button>
                 </div>
-                <button type="submit" id="login-submit-btn" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-bold text-sm text-white shadow-lg shadow-blue-600/30 transition-all active:scale-[0.98]">
+                <button type="submit" id="login-submit-btn" class="w-full h-[42px] rounded-xl bg-blue-600 hover:bg-blue-500 font-bold text-sm text-white shadow-lg shadow-blue-600/30 transition-all active:scale-[0.98] flex items-center justify-center">
                     Sign In
+                </button>
+                <div class="flex items-center justify-between text-xs pt-0.5">
+                    <span class="text-slate-400">Don't have an account?</span>
+                    <button type="button" onclick="switchAuthTab('register')" class="text-blue-400 hover:text-blue-300 font-semibold transition-colors">Create Account</button>
+                </div>
+                <div class="pt-1 space-y-2.5 text-center">
+                    <div class="text-[11px] text-slate-400">or you can sign in with</div>
+                    <div>
+                        <a href="/api/auth/google/login" aria-label="Sign in with Google" title="Sign in with Google" class="w-full h-[42px] inline-flex items-center justify-center gap-2 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white transition-all active:scale-[0.98]">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                                <path fill="#EA4335" d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.2 0-5.9-2.7-5.9-6s2.7-6 5.9-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"/>
+                                <path fill="#34A853" d="M3.6 7.4l3.2 2.3C7.7 7.7 9.7 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 8.3 2.5 5.1 4.6 3.6 7.4z"/>
+                                <path fill="#FBBC05" d="M12 21.5c2.5 0 4.6-.8 6.2-2.3l-2.9-2.4c-.8.6-1.9 1.1-3.3 1.1-2.5 0-4.7-1.7-5.5-4l-3.2 2.5c1.5 3 4.7 5.1 8.7 5.1z"/>
+                                <path fill="#4285F4" d="M21.1 12.2c0-.6-.1-1.1-.2-1.6H12v3.9h5.4c-.3 1.3-1.1 2.4-2.1 3.1l2.9 2.4c1.7-1.6 2.9-4 2.9-7.8z"/>
+                            </svg>
+                            <span>Google</span>
+                        </a>
+                    </div>
+                </div>
+            </form>
+
+            <!-- Forgot Password Form -->
+            <form id="forgot-password-form" onsubmit="handleForgotPassword(event)" class="space-y-3.5 hidden">
+                <p class="text-xs text-slate-400">Enter your recovery email or username and we'll send you a password reset link.</p>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Email or Username *</label>
+                    <input type="text" id="forgot-identifier" required placeholder="you@example.com or username" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div id="forgot-success-box" class="hidden p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs"></div>
+                <button type="submit" id="forgot-submit-btn" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-bold text-sm text-white shadow-lg shadow-blue-600/30 transition-all active:scale-[0.98]">
+                    Send Reset Link
+                </button>
+                <button type="button" onclick="switchAuthTab('login')" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition-colors">
+                    Back to Sign In
+                </button>
+            </form>
+
+            <!-- Reset Password Form (when ?reset_token= is present) -->
+            <form id="reset-password-form" onsubmit="handleResetPassword(event)" class="space-y-3.5 hidden">
+                <input type="hidden" id="reset-token-input" value="">
+                <p class="text-xs text-slate-400">Enter your new password below.</p>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">New Password *</label>
+                    <input type="password" id="reset-new-password" required minlength="6" placeholder="at least 6 characters" autocomplete="new-password" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Confirm New Password *</label>
+                    <input type="password" id="reset-confirm-password" required minlength="6" placeholder="re-enter new password" autocomplete="new-password" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <button type="submit" id="reset-submit-btn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-bold text-sm text-white shadow-lg shadow-emerald-600/30 transition-all active:scale-[0.98]">
+                    Reset Password
+                </button>
+                <button type="button" onclick="switchAuthTab('login')" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition-colors">
+                    Back to Sign In
                 </button>
             </form>
 
             <!-- Register Form -->
-            <form id="register-form" onsubmit="handleAuthRegister(event)" class="space-y-3.5 hidden">
+            <form id="register-form" novalidate onsubmit="handleAuthRegister(event)" class="space-y-3 hidden">
                 <div>
-                    <label class="block text-xs font-semibold text-slate-300 mb-1">Name *</label>
-                    <input type="text" id="reg-display-name" required maxlength="60" placeholder="e.g., Arihant Jain" autocomplete="name" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-300 mb-1">Choose Username *</label>
-                    <input type="text" id="reg-username" required minlength="3" maxlength="50" pattern="[A-Za-z0-9._]+" placeholder="letters, numbers, . or _" autocomplete="username" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <input type="text" id="reg-username" required minlength="3" maxlength="30" oninput="validateRegField('username')" onblur="validateRegField('username', true)" placeholder="Username" aria-label="Username" autocomplete="username" class="w-full h-[42px] bg-slate-950 border border-slate-800 rounded-xl px-3.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 focus:border-slate-400 transition-colors">
+                    <p id="reg-username-error" class="hidden mt-1.5 pl-[15px] text-xs text-red-400 leading-snug"></p>
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-300 mb-1">Create Password *</label>
-                    <input type="password" id="reg-password" required placeholder="at least 6 characters" autocomplete="new-password" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <input type="email" id="reg-email" required maxlength="120" oninput="validateRegField('email')" onblur="validateRegField('email', true)" placeholder="E-mail address" aria-label="E-mail address" autocomplete="email" class="w-full h-[42px] bg-slate-950 border border-slate-800 rounded-xl px-3.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 focus:border-slate-400 transition-colors">
+                    <p id="reg-email-error" class="hidden mt-1.5 pl-[15px] text-xs text-red-400 leading-snug"></p>
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-300 mb-1">Confirm Password *</label>
-                    <input type="password" id="reg-password-confirm" required placeholder="re-enter password" autocomplete="new-password" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <div class="relative">
+                        <input type="password" id="reg-password" required minlength="8" oninput="validateRegField('password')" onblur="validateRegField('password', true)" placeholder="Password" aria-label="Password" autocomplete="new-password" class="w-full h-[42px] bg-slate-950 border border-slate-800 rounded-xl pl-3.5 pr-10 text-sm text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 focus:border-slate-400 transition-colors">
+                        <button type="button" onclick="togglePasswordVisibility('reg-password', this)" aria-label="Show password" class="absolute inset-y-0 right-0 px-3 flex items-center text-slate-400 hover:text-white transition-colors">
+                            <i data-lucide="eye" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                    <p id="reg-password-hint" class="mt-1.5 pl-[15px] text-xs text-slate-400 leading-snug">At least 8 characters, with letters and numbers.</p>
                 </div>
-                <div class="flex items-center justify-between text-xs text-slate-400">
-                    <label class="flex items-center gap-2 cursor-pointer select-none">
-                        <input type="checkbox" id="reg-remember" checked class="rounded border-slate-700 bg-slate-950 text-blue-600 focus:ring-blue-500">
-                        <span>Remember me on this device</span>
-                    </label>
-                </div>
-                <button type="submit" id="reg-submit-btn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-bold text-sm text-white shadow-lg shadow-emerald-600/30 transition-all active:scale-[0.98]">
-                    Create Account & Get Started
+                <input type="checkbox" id="reg-remember" checked class="hidden">
+                <button type="submit" id="reg-submit-btn" class="w-full h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-500 font-bold text-sm text-white shadow-lg shadow-emerald-600/30 transition-all active:scale-[0.98] flex items-center justify-center">
+                    Continue
                 </button>
+                <div class="flex items-center justify-between text-xs pt-0.5">
+                    <span class="text-slate-400">Have an account?</span>
+                    <button type="button" onclick="switchAuthTab('login')" class="text-blue-400 hover:text-blue-300 font-semibold transition-colors">Sign In</button>
+                </div>
+                <div class="pt-1 space-y-2.5 text-center">
+                    <div class="text-[11px] text-slate-400">or you can sign in with</div>
+                    <div>
+                        <a href="/api/auth/google/login" aria-label="Sign in with Google" title="Sign in with Google" class="w-full h-[42px] inline-flex items-center justify-center gap-2 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white transition-all active:scale-[0.98]">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                                <path fill="#EA4335" d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.2 0-5.9-2.7-5.9-6s2.7-6 5.9-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"/>
+                                <path fill="#34A853" d="M3.6 7.4l3.2 2.3C7.7 7.7 9.7 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 8.3 2.5 5.1 4.6 3.6 7.4z"/>
+                                <path fill="#FBBC05" d="M12 21.5c2.5 0 4.6-.8 6.2-2.3l-2.9-2.4c-.8.6-1.9 1.1-3.3 1.1-2.5 0-4.7-1.7-5.5-4l-3.2 2.5c1.5 3 4.7 5.1 8.7 5.1z"/>
+                                <path fill="#4285F4" d="M21.1 12.2c0-.6-.1-1.1-.2-1.6H12v3.9h5.4c-.3 1.3-1.1 2.4-2.1 3.1l2.9 2.4c1.7-1.6 2.9-4 2.9-7.8z"/>
+                            </svg>
+                            <span>Google</span>
+                        </a>
+                    </div>
+                </div>
             </form>
         </div>
     </div>
@@ -919,10 +985,10 @@
             document.documentElement.classList.remove("checklist-view-init");
         }
     </script>
-    <script src="/static/js/core/app.js?v=12.49"></script>
-    <script src="/static/js/grid/matrix.js?v=12.49"></script>
-    <script src="/static/js/checklist/checklist.js?v=12.49"></script>
-    <script src="/static/js/profile/heatmap.js?v=12.49"></script>
+    <script src="/static/js/core/app.js?v=12.63"></script>
+    <script src="/static/js/grid/matrix.js?v=12.63"></script>
+    <script src="/static/js/checklist/checklist.js?v=12.63"></script>
+    <script src="/static/js/profile/heatmap.js?v=12.63"></script>
     <script>
         document.addEventListener("DOMContentLoaded", () => {
             lucide.createIcons();

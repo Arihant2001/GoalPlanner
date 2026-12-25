@@ -95,6 +95,17 @@
             </div>
 
             <div class="space-y-4 overflow-y-auto custom-scrollbar pr-1 flex-1">
+                <!-- Recovery Email -->
+                <form onsubmit="handleSaveAccountEmail(event)" class="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2">
+                    <label for="account-email-input" class="block text-xs font-bold text-slate-300">Recovery Email (for password reset)</label>
+                    <div class="flex items-center gap-2">
+                        <input type="email" id="account-email-input" maxlength="120" placeholder="you@example.com" class="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <button type="submit" id="account-email-save-btn" class="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition-all">
+                            Save
+                        </button>
+                    </div>
+                </form>
+
                 <!-- Quick Actions: Change Password & Backup -->
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <button type="button" onclick="openChangePasswordModal()" class="p-3.5 rounded-2xl bg-slate-950/60 hover:bg-slate-800/80 border border-slate-800 text-left transition-all flex items-center gap-3 group">
@@ -131,7 +142,58 @@
                         <div class="text-center py-6 text-xs text-slate-500">Loading...</div>
                     </div>
                 </div>
+
+                <!-- Danger Zone: Delete Account -->
+                <div class="border-t border-slate-800 pt-4">
+                    <button type="button" onclick="openDeleteAccountModal()" class="w-full p-3.5 rounded-2xl bg-red-500/10 hover:bg-red-500/15 border border-red-500/25 text-left transition-all flex items-center justify-between gap-3 group">
+                        <div class="flex items-center gap-3">
+                            <div class="p-2 rounded-xl bg-red-500/15 text-red-400 border border-red-500/25">
+                                <i data-lucide="user-x" class="w-4 h-4"></i>
+                            </div>
+                            <div>
+                                <div class="text-xs font-bold text-red-300">Delete Account</div>
+                                <div class="text-[11px] text-red-300/70">Permanently erase your account and all data</div>
+                            </div>
+                        </div>
+                        <i data-lucide="chevron-right" class="w-4 h-4 text-red-400/70 group-hover:translate-x-0.5 transition-transform"></i>
+                    </button>
+                </div>
             </div>
+        </div>
+    </div>
+
+    <!-- Delete Account Confirmation Modal -->
+    <div id="delete-account-modal" class="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <div class="p-2 rounded-xl bg-red-500/10 text-red-400 border border-red-500/20">
+                        <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+                    </div>
+                    Delete Account
+                </h3>
+                <button type="button" onclick="closeDeleteAccountModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+                This will permanently delete your account, tasks, checklists, streaks, and heatmap history. <span class="text-red-400 font-semibold">This action cannot be undone.</span>
+            </p>
+            <div id="delete-account-error" class="hidden p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs"></div>
+            <form onsubmit="handleDeleteAccount(event)" class="space-y-3">
+                <div id="delete-account-password-wrap">
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Current Password *</label>
+                    <input type="password" id="delete-account-password" placeholder="Enter your password" autocomplete="current-password" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-red-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Type <code class="text-red-400 font-bold">DELETE</code> to confirm *</label>
+                    <input type="text" id="delete-account-confirm" required placeholder="DELETE" autocomplete="off" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-red-500">
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeDeleteAccountModal()" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">Cancel</button>
+                    <button type="submit" id="delete-account-submit-btn" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 font-bold text-xs text-white shadow-lg shadow-red-600/25 transition-all active:scale-95">Delete Forever</button>
+                </div>
+            </form>
         </div>
     </div>
 

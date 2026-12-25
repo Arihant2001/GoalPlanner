@@ -2,10 +2,22 @@ import sqlite3
 import os
 import re
 import calendar
+import hashlib
+import secrets
 from datetime import datetime, date, timedelta
 
-USERNAME_REGEX = re.compile(r"^[A-Za-z0-9._]{3,50}$")
-RESERVED_USERNAMES = {"api", "static", "favicon.ico", "manifest.json", "robots.txt", "sitemap.xml"}
+USERNAME_REGEX = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._-]{2,49}$")
+EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+RESERVED_USERNAMES = {"api", "static", "favicon.ico", "manifest.json", "robots.txt", "sitemap.xml", "privacy"}
+
+
+def validate_email(email: str) -> str:
+    clean = (email or "").strip().lower()
+    if not clean:
+        return ""
+    if len(clean) > 120 or not EMAIL_REGEX.match(clean):
+        raise ValueError("Please enter a valid email address.")
+    return clean
 
 def validate_username(username: str) -> str:
     clean = (username or "").strip()
@@ -14,7 +26,7 @@ def validate_username(username: str) -> str:
     if len(clean) > 50:
         raise ValueError("Username must be 50 characters or fewer.")
     if not USERNAME_REGEX.match(clean):
-        raise ValueError("Username can only contain letters, numbers, periods (.), and underscores (_).")
+        raise ValueError("Username can only contain letters, numbers, periods (.), hyphens (-), and underscores (_), and may not start with a hyphen.")
     if clean.lower() in RESERVED_USERNAMES:
         raise ValueError("This username is reserved. Please choose another.")
     return clean
@@ -65,14 +77,60 @@ def init_db():
         cursor.execute("ALTER TABLE users ADD COLUMN profile_views INTEGER NOT NULL DEFAULT 0")
     if "last_seen_at" not in user_cols:
         cursor.execute("ALTER TABLE users ADD COLUMN last_seen_at TEXT DEFAULT NULL")
+    if "nationality" not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN nationality TEXT DEFAULT ''")
+    if "timezone" not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN timezone TEXT DEFAULT ''")
+    if "show_joined" not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN show_joined INTEGER NOT NULL DEFAULT 1")
+    if "show_views" not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN show_views INTEGER NOT NULL DEFAULT 1")
+    if "show_watching" not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN show_watching INTEGER NOT NULL DEFAULT 1")
+    if "show_nationality" not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN show_nationality INTEGER NOT NULL DEFAULT 1")
+    if "email" not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN email TEXT DEFAULT NULL")
+    if "google_sub" not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN google_sub TEXT DEFAULT NULL")
+    if "has_password" not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN has_password INTEGER NOT NULL DEFAULT 1")
+
+    cursor.execute("""
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique
+    ON users(LOWER(email))
+    WHERE email IS NOT NULL AND email != ''
+    """)
+    cursor.execute("""
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub_unique
+    ON users(google_sub)
+    WHERE google_sub IS NOT NULL AND google_sub != ''
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        expires_at TEXT NOT NULL,
+        used INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+    )
+    """)
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS active_visitors (
         visitor_key TEXT PRIMARY KEY,
         user_id INTEGER DEFAULT NULL,
+        watching_user_id INTEGER DEFAULT NULL,
         last_seen_at TEXT NOT NULL
     )
     """)
+    cursor.execute("PRAGMA table_info(active_visitors)")
+    av_cols = [col["name"] for col in cursor.fetchall()]
+    if "watching_user_id" not in av_cols:
+        cursor.execute("ALTER TABLE active_visitors ADD COLUMN watching_user_id INTEGER DEFAULT NULL")
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS profile_view_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -317,11 +375,12 @@ def init_db():
 
 # ----------------- User Management & Authentication ----------------- #
 
-def create_user(username, password_hash, display_name=None):
+def create_user(username, password_hash, display_name=None, email=None):
     username = validate_username(username)
     clean_display_name = (display_name or "").strip() or username
     if len(clean_display_name) > 60:
         raise ValueError("Name must be 60 characters or fewer.")
+    clean_email = validate_email(email) if email else None
         
     conn = get_connection()
     cursor = conn.cursor()
@@ -330,10 +389,16 @@ def create_user(username, password_hash, display_name=None):
     if cursor.fetchone():
         conn.close()
         raise ValueError(f"Username '{username}' is already taken. Please choose another.")
+
+    if clean_email:
+        cursor.execute("SELECT id FROM users WHERE LOWER(email) = LOWER(?)", (clean_email,))
+        if cursor.fetchone():
+            conn.close()
+            raise ValueError("An account with this email already exists.")
         
     cursor.execute(
-        "INSERT INTO users (username, display_name, password_hash) VALUES (?, ?, ?)",
-        (username, clean_display_name, password_hash)
+        "INSERT INTO users (username, display_name, password_hash, email) VALUES (?, ?, ?, ?)",
+        (username, clean_display_name, password_hash, clean_email)
     )
     user_id = cursor.lastrowid
     conn.commit()
@@ -351,10 +416,84 @@ def create_user(username, password_hash, display_name=None):
     # Ensure this user has their initial Goal & Full Day tasks, categories, and settings
     seed_user_defaults(user_id, conn=conn)
     
-    cursor.execute("SELECT id, username, display_name, created_at FROM users WHERE id = ?", (user_id,))
+    cursor.execute("SELECT id, username, display_name, email, created_at FROM users WHERE id = ?", (user_id,))
     user = dict(cursor.fetchone())
     conn.close()
     return user
+
+
+def get_user_by_email(email: str):
+    clean = (email or "").strip().lower()
+    if not clean:
+        return None
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM users WHERE LOWER(email) = LOWER(?)", (clean,))
+    row = cursor.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def update_user_email(user_id: int, email: str):
+    clean_email = validate_email(email)
+    conn = get_connection()
+    cursor = conn.cursor()
+    if clean_email:
+        cursor.execute("SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND id != ?", (clean_email, user_id))
+        if cursor.fetchone():
+            conn.close()
+            raise ValueError("This email is already linked to another account.")
+    cursor.execute("UPDATE users SET email = ? WHERE id = ?", (clean_email or None, user_id))
+    conn.commit()
+    cursor.execute("SELECT id, username, display_name, email, created_at FROM users WHERE id = ?", (user_id,))
+    user = dict(cursor.fetchone())
+    conn.close()
+    return user
+
+
+def create_password_reset_token(user_id: int, ttl_minutes: int = 30) -> str:
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    now_dt = datetime.utcnow()
+    now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    exp_iso = (now_dt + timedelta(minutes=ttl_minutes)).strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE password_reset_tokens SET used = 1 WHERE user_id = ? AND used = 0", (user_id,))
+    cursor.execute("""
+        INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, used, created_at)
+        VALUES (?, ?, ?, 0, ?)
+    """, (user_id, token_hash, exp_iso, now_iso))
+    conn.commit()
+    conn.close()
+    return raw_token
+
+
+def verify_and_consume_password_reset_token(raw_token: str, new_password_hash: str):
+    clean = (raw_token or "").strip()
+    if not clean:
+        return None
+    token_hash = hashlib.sha256(clean.encode("utf-8")).hexdigest()
+    now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT id, user_id FROM password_reset_tokens
+        WHERE token_hash = ? AND used = 0 AND expires_at >= ?
+        LIMIT 1
+    """, (token_hash, now_iso))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        return None
+
+    cursor.execute("UPDATE users SET password_hash = ?, has_password = 1 WHERE id = ?", (new_password_hash, row["user_id"]))
+    cursor.execute("UPDATE password_reset_tokens SET used = 1 WHERE id = ?", (row["id"],))
+    conn.commit()
+    conn.close()
+    return row["user_id"]
 
 def get_user_by_username(username):
     conn = get_connection()
@@ -418,10 +557,112 @@ def get_user_password_hash(user_id):
 def update_user_password(user_id, password_hash):
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
+    cursor.execute("UPDATE users SET password_hash = ?, has_password = 1 WHERE id = ?", (password_hash, user_id))
     conn.commit()
     conn.close()
     return True
+
+
+def delete_user_account(user_id: int) -> bool:
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM password_reset_tokens WHERE user_id = ?", (user_id,))
+    cursor.execute("DELETE FROM active_visitors WHERE user_id = ? OR watching_user_id = ?", (user_id, user_id))
+    cursor.execute("DELETE FROM profile_view_events WHERE profile_user_id = ?", (user_id,))
+    cursor.execute("DELETE FROM checklist_items WHERE user_id = ?", (user_id,))
+    cursor.execute("DELETE FROM task_archives WHERE user_id = ?", (user_id,))
+    cursor.execute("DELETE FROM completions WHERE user_id = ?", (user_id,))
+    cursor.execute("DELETE FROM daily_summaries WHERE user_id = ?", (user_id,))
+    cursor.execute("DELETE FROM tasks WHERE user_id = ?", (user_id,))
+    cursor.execute("DELETE FROM categories WHERE user_id = ?", (user_id,))
+    cursor.execute("DELETE FROM settings WHERE user_id = ?", (user_id,))
+    cursor.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    deleted = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return deleted
+
+
+def get_user_by_google_sub(google_sub: str):
+    clean = (google_sub or "").strip()
+    if not clean:
+        return None
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM users WHERE google_sub = ?", (clean,))
+    row = cursor.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def _generate_unique_username(cursor, base_hint: str) -> str:
+    raw = re.sub(r"[^A-Za-z0-9._]", "", (base_hint or "").strip())
+    raw = re.sub(r"\.{2,}", ".", raw).strip(".")
+    if len(raw) < 3:
+        raw = f"{raw}user" if raw else "user"
+    base = raw[:40]
+    candidate = base
+    suffix = 1
+    while True:
+        if candidate.lower() not in RESERVED_USERNAMES:
+            cursor.execute("SELECT id FROM users WHERE LOWER(username) = LOWER(?)", (candidate,))
+            if not cursor.fetchone():
+                return candidate
+        candidate = f"{base[:36]}_{suffix}"
+        suffix += 1
+
+
+def find_or_create_google_user(google_sub: str, email: str, display_name: str, unusable_password_hash: str):
+    clean_sub = (google_sub or "").strip()
+    clean_email = validate_email(email)
+    if not clean_sub or not clean_email:
+        raise ValueError("Google account did not provide a valid verified email.")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT * FROM users WHERE google_sub = ?", (clean_sub,))
+    row = cursor.fetchone()
+    if row:
+        user = dict(row)
+        conn.close()
+        return user
+
+    cursor.execute("SELECT * FROM users WHERE LOWER(email) = LOWER(?)", (clean_email,))
+    row = cursor.fetchone()
+    if row:
+        cursor.execute("UPDATE users SET google_sub = ? WHERE id = ?", (clean_sub, row["id"]))
+        conn.commit()
+        cursor.execute("SELECT * FROM users WHERE id = ?", (row["id"],))
+        user = dict(cursor.fetchone())
+        conn.close()
+        return user
+
+    email_prefix = clean_email.split("@")[0]
+    username = _generate_unique_username(cursor, email_prefix)
+    clean_display = (display_name or "").strip()[:60] or username
+
+    cursor.execute("""
+        INSERT INTO users (username, display_name, password_hash, email, google_sub, has_password)
+        VALUES (?, ?, ?, ?, ?, 0)
+    """, (username, clean_display, unusable_password_hash, clean_email, clean_sub))
+    user_id = cursor.lastrowid
+    conn.commit()
+
+    cursor.execute("SELECT COUNT(*) AS cnt FROM users")
+    if cursor.fetchone()["cnt"] == 1:
+        cursor.execute("UPDATE tasks SET user_id = ? WHERE user_id IS NULL", (user_id,))
+        cursor.execute("UPDATE completions SET user_id = ? WHERE user_id IS NULL", (user_id,))
+        cursor.execute("UPDATE categories SET user_id = ? WHERE user_id IS NULL", (user_id,))
+        cursor.execute("UPDATE settings SET user_id = ? WHERE user_id IS NULL", (user_id,))
+        cursor.execute("UPDATE daily_summaries SET user_id = ? WHERE user_id IS NULL", (user_id,))
+        conn.commit()
+
+    seed_user_defaults(user_id, conn=conn)
+    cursor.execute("SELECT * FROM users WHERE id = ?", (user_id,))
+    user = dict(cursor.fetchone())
+    conn.close()
+    return user
 
 
 # ----------------- Analytics, Profile Views & Online Presence ----------------- #
@@ -454,23 +695,37 @@ def set_user_admin(username: str, is_admin: bool = True) -> bool:
     return changed
 
 
-def record_visitor_heartbeat(visitor_key: str, user_id: int = None):
+def record_visitor_heartbeat(visitor_key: str, user_id: int = None, watching_user_id: int = None):
     now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
     prune_iso = (datetime.utcnow() - timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("""
-        INSERT INTO active_visitors (visitor_key, user_id, last_seen_at)
-        VALUES (?, ?, ?)
+        INSERT INTO active_visitors (visitor_key, user_id, watching_user_id, last_seen_at)
+        VALUES (?, ?, ?, ?)
         ON CONFLICT(visitor_key) DO UPDATE SET
             user_id = COALESCE(excluded.user_id, active_visitors.user_id),
+            watching_user_id = excluded.watching_user_id,
             last_seen_at = excluded.last_seen_at
-    """, (visitor_key, user_id, now_iso))
+    """, (visitor_key, user_id, watching_user_id, now_iso))
     if user_id:
         cursor.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (now_iso, user_id))
     cursor.execute("DELETE FROM active_visitors WHERE last_seen_at < ?", (prune_iso,))
     conn.commit()
     conn.close()
+
+
+def get_profile_watching_count(profile_user_id: int, window_minutes: int = 5) -> int:
+    online_since = (datetime.utcnow() - timedelta(minutes=window_minutes)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT COUNT(*) AS cnt FROM active_visitors WHERE watching_user_id = ? AND last_seen_at >= ?",
+        (profile_user_id, online_since)
+    )
+    cnt = cursor.fetchone()["cnt"]
+    conn.close()
+    return int(cnt)
 
 
 def record_profile_view(profile_user_id: int, viewer_key: str) -> int:
@@ -599,12 +854,114 @@ def update_username(user_id, new_username):
         
     cursor.execute("UPDATE users SET username = ? WHERE id = ?", (clean_name, user_id))
     conn.commit()
-    cursor.execute("SELECT id, username, display_name, created_at FROM users WHERE id = ?", (user_id,))
+    cursor.execute("SELECT id, username, display_name, email, created_at FROM users WHERE id = ?", (user_id,))
     user = dict(cursor.fetchone())
     conn.close()
     return user
 
-def update_profile(user_id, display_name, new_username):
+
+def get_user_by_email(email: str):
+    clean = (email or "").strip().lower()
+    if not clean:
+        return None
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM users WHERE LOWER(email) = LOWER(?)", (clean,))
+    row = cursor.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def update_user_email(user_id: int, email: str):
+    clean_email = validate_email(email)
+    conn = get_connection()
+    cursor = conn.cursor()
+    if clean_email:
+        cursor.execute("SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND id != ?", (clean_email, user_id))
+        if cursor.fetchone():
+            conn.close()
+            raise ValueError("This email is already linked to another account.")
+    cursor.execute("UPDATE users SET email = ? WHERE id = ?", (clean_email or None, user_id))
+    conn.commit()
+    cursor.execute("SELECT id, username, display_name, email, created_at FROM users WHERE id = ?", (user_id,))
+    user = dict(cursor.fetchone())
+    conn.close()
+    return user
+
+
+def create_password_reset_token(user_id: int, ttl_minutes: int = 30) -> str:
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    now_dt = datetime.utcnow()
+    now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    exp_iso = (now_dt + timedelta(minutes=ttl_minutes)).strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE password_reset_tokens SET used = 1 WHERE user_id = ? AND used = 0", (user_id,))
+    cursor.execute("""
+        INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, used, created_at)
+        VALUES (?, ?, ?, 0, ?)
+    """, (user_id, token_hash, exp_iso, now_iso))
+    conn.commit()
+    conn.close()
+    return raw_token
+
+
+def verify_and_consume_password_reset_token(raw_token: str, new_password_hash: str):
+    clean = (raw_token or "").strip()
+    if not clean:
+        return None
+    token_hash = hashlib.sha256(clean.encode("utf-8")).hexdigest()
+    now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT id, user_id FROM password_reset_tokens
+        WHERE token_hash = ? AND used = 0 AND expires_at >= ?
+        LIMIT 1
+    """, (token_hash, now_iso))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        return None
+
+    cursor.execute("UPDATE users SET password_hash = ?, has_password = 1 WHERE id = ?", (new_password_hash, row["user_id"]))
+    cursor.execute("UPDATE password_reset_tokens SET used = 1 WHERE id = ?", (row["id"],))
+    conn.commit()
+    conn.close()
+    return row["user_id"]
+
+NATIONALITY_TIMEZONE_MAP = {
+    "India": "IST (UTC+5:30)",
+    "United States": "EST (UTC-5)",
+    "United Kingdom": "GMT (UTC+0)",
+    "Canada": "EST (UTC-5)",
+    "Germany": "CET (UTC+1)",
+    "France": "CET (UTC+1)",
+    "Netherlands": "CET (UTC+1)",
+    "Switzerland": "CET (UTC+1)",
+    "UAE": "GST (UTC+4)",
+    "Singapore": "SGT (UTC+8)",
+    "Japan": "JST (UTC+9)",
+    "Australia": "AEST (UTC+10)",
+    "Brazil": "BRT (UTC-3)",
+    "Other": "UTC (UTC+0)",
+}
+
+
+def update_profile(
+    user_id,
+    display_name,
+    new_username,
+    nationality=None,
+    timezone=None,
+    show_joined=None,
+    show_views=None,
+    show_watching=None,
+    show_nationality=None,
+):
     clean_display = (display_name or "").strip()
     if not clean_display:
         raise ValueError("Name cannot be empty.")
@@ -619,12 +976,40 @@ def update_profile(user_id, display_name, new_username):
         conn.close()
         raise ValueError("Username is already taken.")
 
-    cursor.execute(
-        "UPDATE users SET display_name = ?, username = ? WHERE id = ?",
-        (clean_display, clean_username, user_id)
-    )
+    updates = ["display_name = ?", "username = ?"]
+    params = [clean_display, clean_username]
+
+    if nationality is not None:
+        clean_nat = str(nationality).strip()[:60]
+        updates.append("nationality = ?")
+        params.append(clean_nat)
+        if timezone is None:
+            tz_val = NATIONALITY_TIMEZONE_MAP.get(clean_nat, "UTC (UTC+0)" if clean_nat else "")
+            updates.append("timezone = ?")
+            params.append(tz_val)
+
+    if timezone is not None:
+        updates.append("timezone = ?")
+        params.append(str(timezone).strip()[:60])
+
+    for col_name, flag_val in (
+        ("show_joined", show_joined),
+        ("show_views", show_views),
+        ("show_watching", show_watching),
+        ("show_nationality", show_nationality),
+    ):
+        if flag_val is not None:
+            updates.append(f"{col_name} = ?")
+            params.append(1 if flag_val else 0)
+
+    params.append(user_id)
+    cursor.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = ?", params)
     conn.commit()
-    cursor.execute("SELECT id, username, display_name, created_at FROM users WHERE id = ?", (user_id,))
+    cursor.execute("""
+        SELECT id, username, display_name, created_at, nationality, timezone,
+               show_joined, show_views, show_watching, show_nationality
+        FROM users WHERE id = ?
+    """, (user_id,))
     user = dict(cursor.fetchone())
     conn.close()
     return user
@@ -802,23 +1187,37 @@ def set_user_admin(username: str, is_admin: bool = True) -> bool:
     return changed
 
 
-def record_visitor_heartbeat(visitor_key: str, user_id: int = None):
+def record_visitor_heartbeat(visitor_key: str, user_id: int = None, watching_user_id: int = None):
     now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
     prune_iso = (datetime.utcnow() - timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("""
-        INSERT INTO active_visitors (visitor_key, user_id, last_seen_at)
-        VALUES (?, ?, ?)
+        INSERT INTO active_visitors (visitor_key, user_id, watching_user_id, last_seen_at)
+        VALUES (?, ?, ?, ?)
         ON CONFLICT(visitor_key) DO UPDATE SET
             user_id = COALESCE(excluded.user_id, active_visitors.user_id),
+            watching_user_id = excluded.watching_user_id,
             last_seen_at = excluded.last_seen_at
-    """, (visitor_key, user_id, now_iso))
+    """, (visitor_key, user_id, watching_user_id, now_iso))
     if user_id:
         cursor.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (now_iso, user_id))
     cursor.execute("DELETE FROM active_visitors WHERE last_seen_at < ?", (prune_iso,))
     conn.commit()
     conn.close()
+
+
+def get_profile_watching_count(profile_user_id: int, window_minutes: int = 5) -> int:
+    online_since = (datetime.utcnow() - timedelta(minutes=window_minutes)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT COUNT(*) AS cnt FROM active_visitors WHERE watching_user_id = ? AND last_seen_at >= ?",
+        (profile_user_id, online_since)
+    )
+    cnt = cursor.fetchone()["cnt"]
+    conn.close()
+    return int(cnt)
 
 
 def record_profile_view(profile_user_id: int, viewer_key: str) -> int:
@@ -1753,23 +2152,37 @@ def set_user_admin(username: str, is_admin: bool = True) -> bool:
     return changed
 
 
-def record_visitor_heartbeat(visitor_key: str, user_id: int = None):
+def record_visitor_heartbeat(visitor_key: str, user_id: int = None, watching_user_id: int = None):
     now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
     prune_iso = (datetime.utcnow() - timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("""
-        INSERT INTO active_visitors (visitor_key, user_id, last_seen_at)
-        VALUES (?, ?, ?)
+        INSERT INTO active_visitors (visitor_key, user_id, watching_user_id, last_seen_at)
+        VALUES (?, ?, ?, ?)
         ON CONFLICT(visitor_key) DO UPDATE SET
             user_id = COALESCE(excluded.user_id, active_visitors.user_id),
+            watching_user_id = excluded.watching_user_id,
             last_seen_at = excluded.last_seen_at
-    """, (visitor_key, user_id, now_iso))
+    """, (visitor_key, user_id, watching_user_id, now_iso))
     if user_id:
         cursor.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (now_iso, user_id))
     cursor.execute("DELETE FROM active_visitors WHERE last_seen_at < ?", (prune_iso,))
     conn.commit()
     conn.close()
+
+
+def get_profile_watching_count(profile_user_id: int, window_minutes: int = 5) -> int:
+    online_since = (datetime.utcnow() - timedelta(minutes=window_minutes)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT COUNT(*) AS cnt FROM active_visitors WHERE watching_user_id = ? AND last_seen_at >= ?",
+        (profile_user_id, online_since)
+    )
+    cnt = cursor.fetchone()["cnt"]
+    conn.close()
+    return int(cnt)
 
 
 def record_profile_view(profile_user_id: int, viewer_key: str) -> int:
@@ -2114,23 +2527,37 @@ def set_user_admin(username: str, is_admin: bool = True) -> bool:
     return changed
 
 
-def record_visitor_heartbeat(visitor_key: str, user_id: int = None):
+def record_visitor_heartbeat(visitor_key: str, user_id: int = None, watching_user_id: int = None):
     now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
     prune_iso = (datetime.utcnow() - timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("""
-        INSERT INTO active_visitors (visitor_key, user_id, last_seen_at)
-        VALUES (?, ?, ?)
+        INSERT INTO active_visitors (visitor_key, user_id, watching_user_id, last_seen_at)
+        VALUES (?, ?, ?, ?)
         ON CONFLICT(visitor_key) DO UPDATE SET
             user_id = COALESCE(excluded.user_id, active_visitors.user_id),
+            watching_user_id = excluded.watching_user_id,
             last_seen_at = excluded.last_seen_at
-    """, (visitor_key, user_id, now_iso))
+    """, (visitor_key, user_id, watching_user_id, now_iso))
     if user_id:
         cursor.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (now_iso, user_id))
     cursor.execute("DELETE FROM active_visitors WHERE last_seen_at < ?", (prune_iso,))
     conn.commit()
     conn.close()
+
+
+def get_profile_watching_count(profile_user_id: int, window_minutes: int = 5) -> int:
+    online_since = (datetime.utcnow() - timedelta(minutes=window_minutes)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT COUNT(*) AS cnt FROM active_visitors WHERE watching_user_id = ? AND last_seen_at >= ?",
+        (profile_user_id, online_since)
+    )
+    cnt = cursor.fetchone()["cnt"]
+    conn.close()
+    return int(cnt)
 
 
 def record_profile_view(profile_user_id: int, viewer_key: str) -> int:
@@ -3978,23 +4405,37 @@ def set_user_admin(username: str, is_admin: bool = True) -> bool:
     return changed
 
 
-def record_visitor_heartbeat(visitor_key: str, user_id: int = None):
+def record_visitor_heartbeat(visitor_key: str, user_id: int = None, watching_user_id: int = None):
     now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
     prune_iso = (datetime.utcnow() - timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("""
-        INSERT INTO active_visitors (visitor_key, user_id, last_seen_at)
-        VALUES (?, ?, ?)
+        INSERT INTO active_visitors (visitor_key, user_id, watching_user_id, last_seen_at)
+        VALUES (?, ?, ?, ?)
         ON CONFLICT(visitor_key) DO UPDATE SET
             user_id = COALESCE(excluded.user_id, active_visitors.user_id),
+            watching_user_id = excluded.watching_user_id,
             last_seen_at = excluded.last_seen_at
-    """, (visitor_key, user_id, now_iso))
+    """, (visitor_key, user_id, watching_user_id, now_iso))
     if user_id:
         cursor.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (now_iso, user_id))
     cursor.execute("DELETE FROM active_visitors WHERE last_seen_at < ?", (prune_iso,))
     conn.commit()
     conn.close()
+
+
+def get_profile_watching_count(profile_user_id: int, window_minutes: int = 5) -> int:
+    online_since = (datetime.utcnow() - timedelta(minutes=window_minutes)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT COUNT(*) AS cnt FROM active_visitors WHERE watching_user_id = ? AND last_seen_at >= ?",
+        (profile_user_id, online_since)
+    )
+    cnt = cursor.fetchone()["cnt"]
+    conn.close()
+    return int(cnt)
 
 
 def record_profile_view(profile_user_id: int, viewer_key: str) -> int:
@@ -4202,23 +4643,37 @@ def set_user_admin(username: str, is_admin: bool = True) -> bool:
     return changed
 
 
-def record_visitor_heartbeat(visitor_key: str, user_id: int = None):
+def record_visitor_heartbeat(visitor_key: str, user_id: int = None, watching_user_id: int = None):
     now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
     prune_iso = (datetime.utcnow() - timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("""
-        INSERT INTO active_visitors (visitor_key, user_id, last_seen_at)
-        VALUES (?, ?, ?)
+        INSERT INTO active_visitors (visitor_key, user_id, watching_user_id, last_seen_at)
+        VALUES (?, ?, ?, ?)
         ON CONFLICT(visitor_key) DO UPDATE SET
             user_id = COALESCE(excluded.user_id, active_visitors.user_id),
+            watching_user_id = excluded.watching_user_id,
             last_seen_at = excluded.last_seen_at
-    """, (visitor_key, user_id, now_iso))
+    """, (visitor_key, user_id, watching_user_id, now_iso))
     if user_id:
         cursor.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (now_iso, user_id))
     cursor.execute("DELETE FROM active_visitors WHERE last_seen_at < ?", (prune_iso,))
     conn.commit()
     conn.close()
+
+
+def get_profile_watching_count(profile_user_id: int, window_minutes: int = 5) -> int:
+    online_since = (datetime.utcnow() - timedelta(minutes=window_minutes)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT COUNT(*) AS cnt FROM active_visitors WHERE watching_user_id = ? AND last_seen_at >= ?",
+        (profile_user_id, online_since)
+    )
+    cnt = cursor.fetchone()["cnt"]
+    conn.close()
+    return int(cnt)
 
 
 def record_profile_view(profile_user_id: int, viewer_key: str) -> int:

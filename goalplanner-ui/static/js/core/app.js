@@ -40,6 +40,22 @@ document.addEventListener("DOMContentLoaded", () => {
 // ----------------- Authentication Management ----------------- //
 
 async function checkAuth() {
+    const params = new URLSearchParams(window.location.search);
+    const resetTok = params.get("reset_token");
+    if (resetTok) {
+        showAuthModal();
+        showResetPasswordForm(resetTok);
+        return;
+    }
+    const authError = params.get("auth_error");
+    if (authError) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("auth_error");
+        window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+        showAuthModal();
+        setAuthError(authError);
+        return;
+    }
     let json = null;
     try {
         const res = await fetch("/api/auth/me", { cache: "no-store", credentials: "same-origin" });
@@ -138,18 +154,126 @@ function switchAuthTab(tab) {
     const regTab = document.getElementById("auth-tab-register");
     const loginForm = document.getElementById("login-form");
     const regForm = document.getElementById("register-form");
+    const forgotForm = document.getElementById("forgot-password-form");
+    const resetForm = document.getElementById("reset-password-form");
+    const forgotSuccess = document.getElementById("forgot-success-box");
     clearAuthErrors();
+    if (forgotForm) forgotForm.classList.add("hidden");
+    if (resetForm) resetForm.classList.add("hidden");
+    if (forgotSuccess) forgotSuccess.classList.add("hidden");
 
     if (tab === "login") {
-        loginTab.className = "flex-1 py-1.5 text-xs font-bold rounded-lg text-white bg-blue-600 shadow transition-all";
-        regTab.className = "flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-400 hover:text-white transition-all";
-        loginForm.classList.remove("hidden");
-        regForm.classList.add("hidden");
+        if (loginTab) loginTab.className = "flex-1 py-1.5 text-xs font-bold rounded-lg text-white bg-blue-600 shadow transition-all";
+        if (regTab) regTab.className = "flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-400 hover:text-white transition-all";
+        if (loginForm) loginForm.classList.remove("hidden");
+        if (regForm) regForm.classList.add("hidden");
     } else {
-        loginTab.className = "flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-400 hover:text-white transition-all";
-        regTab.className = "flex-1 py-1.5 text-xs font-bold rounded-lg text-white bg-emerald-600 shadow transition-all";
-        loginForm.classList.add("hidden");
-        regForm.classList.remove("hidden");
+        if (loginTab) loginTab.className = "flex-1 py-1.5 text-xs font-semibold rounded-lg text-slate-400 hover:text-white transition-all";
+        if (regTab) regTab.className = "flex-1 py-1.5 text-xs font-bold rounded-lg text-white bg-emerald-600 shadow transition-all";
+        if (loginForm) loginForm.classList.add("hidden");
+        if (regForm) regForm.classList.remove("hidden");
+    }
+}
+
+function showForgotPasswordForm() {
+    clearAuthErrors();
+    document.getElementById("login-form")?.classList.add("hidden");
+    document.getElementById("register-form")?.classList.add("hidden");
+    document.getElementById("reset-password-form")?.classList.add("hidden");
+    document.getElementById("forgot-success-box")?.classList.add("hidden");
+    document.getElementById("forgot-password-form")?.classList.remove("hidden");
+    document.getElementById("forgot-identifier")?.focus();
+}
+
+function showResetPasswordForm(token) {
+    clearAuthErrors();
+    document.getElementById("login-form")?.classList.add("hidden");
+    document.getElementById("register-form")?.classList.add("hidden");
+    document.getElementById("forgot-password-form")?.classList.add("hidden");
+    const tokInp = document.getElementById("reset-token-input");
+    if (tokInp) tokInp.value = token || "";
+    document.getElementById("reset-password-form")?.classList.remove("hidden");
+    document.getElementById("reset-new-password")?.focus();
+}
+
+async function handleForgotPassword(event) {
+    event.preventDefault();
+    clearAuthErrors();
+    const identifier = (document.getElementById("forgot-identifier")?.value || "").trim();
+    const btn = document.getElementById("forgot-submit-btn");
+    const okBox = document.getElementById("forgot-success-box");
+    if (okBox) okBox.classList.add("hidden");
+    if (!identifier) {
+        setAuthError("Please enter your email or username.");
+        return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch("/api/auth/forgot-password", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ identifier })
+        });
+        const rawText = await res.text();
+        let json = null;
+        try {
+            json = rawText ? JSON.parse(rawText) : null;
+        } catch (parseErr) {
+            json = null;
+        }
+        if (json && json.success) {
+            if (okBox) {
+                okBox.textContent = json.message || "Reset link sent!";
+                okBox.classList.remove("hidden");
+            }
+        } else if (json && json.error) {
+            setAuthError(json.error);
+        } else {
+            setAuthError(`Server error (HTTP ${res.status}). Make sure the backend server is restarted.`);
+        }
+    } catch (err) {
+        setAuthError("Network error. Please try again.");
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function handleResetPassword(event) {
+    event.preventDefault();
+    clearAuthErrors();
+    const token = (document.getElementById("reset-token-input")?.value || "").trim();
+    const newPassword = (document.getElementById("reset-new-password")?.value || "").trim();
+    const confirmPassword = (document.getElementById("reset-confirm-password")?.value || "").trim();
+    const btn = document.getElementById("reset-submit-btn");
+    if (newPassword.length < 6) {
+        setAuthError("New password must be at least 6 characters long.");
+        return;
+    }
+    if (newPassword !== confirmPassword) {
+        setAuthError("Passwords do not match.");
+        return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch("/api/auth/reset-password", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ token, new_password: newPassword, confirm_password: confirmPassword })
+        });
+        const json = await res.json();
+        if (json.success) {
+            showToast("Password reset! Please sign in.", "success");
+            if (window.history && window.history.replaceState) {
+                window.history.replaceState({}, "", "/");
+            }
+            switchAuthTab("login");
+        } else {
+            setAuthError(json.error || "Failed to reset password.");
+        }
+    } catch (err) {
+        setAuthError("Network error. Please try again.");
+    } finally {
+        if (btn) btn.disabled = false;
     }
 }
 
@@ -165,6 +289,46 @@ function setAuthError(msg) {
 function clearAuthErrors() {
     const box = document.getElementById("auth-error-box");
     if (box) box.classList.add("hidden");
+    ["login-username-error", "login-password-error", "reg-username-error", "reg-email-error"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add("hidden");
+    });
+    const hint = document.getElementById("reg-password-hint");
+    if (hint) {
+        hint.classList.remove("text-red-400");
+        hint.classList.add("text-slate-400");
+    }
+}
+
+function togglePasswordVisibility(inputId, btn) {
+    const inp = document.getElementById(inputId);
+    if (!inp) return;
+    const show = inp.type === "password";
+    inp.type = show ? "text" : "password";
+    if (btn) {
+        btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+        btn.innerHTML = `<i data-lucide="${show ? "eye-off" : "eye"}" class="w-4 h-4"></i>`;
+        if (window.lucide) lucide.createIcons();
+    }
+}
+
+function validateLoginField(field, forceShow = false) {
+    const inp = document.getElementById(`login-${field}`);
+    const errEl = document.getElementById(`login-${field}-error`);
+    if (!inp) return true;
+    if (forceShow) inp.dataset.touched = "1";
+    const val = inp.value.trim();
+    const shouldShow = forceShow || inp.dataset.touched === "1";
+    const ok = val.length > 0;
+    if (errEl) {
+        if (!ok && shouldShow) {
+            errEl.textContent = field === "username" ? "Username or email is required." : "Password is required.";
+            errEl.classList.remove("hidden");
+        } else {
+            errEl.classList.add("hidden");
+        }
+    }
+    return ok;
 }
 
 async function handleAuthLogin(event) {
@@ -175,8 +339,9 @@ async function handleAuthLogin(event) {
     const password = document.getElementById("login-password").value.trim();
     const remember = document.getElementById("login-remember").checked;
 
-    if (!username || !password) {
-        setAuthError("Please enter both username and password.");
+    const uOk = validateLoginField("username", true);
+    const pOk = validateLoginField("password", true);
+    if (!uOk || !pOk) {
         return;
     }
 
@@ -202,33 +367,76 @@ async function handleAuthLogin(event) {
     }
 }
 
+function validateRegField(field, forceShow = false) {
+    const inp = document.getElementById(`reg-${field}`);
+    if (!inp) return true;
+    if (forceShow) inp.dataset.touched = "1";
+    const val = inp.value.trim();
+    const shouldShow = forceShow || inp.dataset.touched === "1" || val.length > 0;
+
+    if (field === "username") {
+        const errEl = document.getElementById("reg-username-error");
+        const ok = /^[A-Za-z0-9_][A-Za-z0-9_-]{2,29}$/.test(val);
+        if (errEl) {
+            if (!ok && shouldShow) {
+                errEl.textContent = "The username must be between 3 and 30 characters in length, may contain only letters, numbers, hyphens and underscores, and may not start with a hyphen.";
+                errEl.classList.remove("hidden");
+            } else {
+                errEl.classList.add("hidden");
+            }
+        }
+        return ok;
+    }
+
+    if (field === "email") {
+        const errEl = document.getElementById("reg-email-error");
+        const ok = val.length > 0 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val);
+        if (errEl) {
+            if (!ok && shouldShow) {
+                errEl.textContent = "Please enter a valid email address.";
+                errEl.classList.remove("hidden");
+            } else {
+                errEl.classList.add("hidden");
+            }
+        }
+        return ok;
+    }
+
+    if (field === "password") {
+        const hintEl = document.getElementById("reg-password-hint");
+        const ok = val.length >= 8 && /[A-Za-z]/.test(val) && /[0-9]/.test(val);
+        if (hintEl) {
+            const isErr = !ok && shouldShow;
+            hintEl.classList.toggle("text-red-400", isErr);
+            hintEl.classList.toggle("text-slate-400", !isErr);
+        }
+        return ok;
+    }
+
+    return true;
+}
+
 async function handleAuthRegister(event) {
     event.preventDefault();
     clearAuthErrors();
     const btn = document.getElementById("reg-submit-btn");
-    const displayName = (document.getElementById("reg-display-name")?.value || "").trim();
     const username = document.getElementById("reg-username").value.trim();
+    const displayName = (document.getElementById("reg-display-name")?.value || "").trim() || username;
+    const email = (document.getElementById("reg-email")?.value || "").trim();
     const password = document.getElementById("reg-password").value.trim();
-    const passwordConfirm = document.getElementById("reg-password-confirm").value.trim();
-    const remember = document.getElementById("reg-remember").checked;
+    const confirmEl = document.getElementById("reg-password-confirm");
+    const passwordConfirm = confirmEl ? confirmEl.value.trim() : password;
+    const remember = document.getElementById("reg-remember")?.checked ?? true;
 
-    if (!displayName) {
-        setAuthError("Please enter your name.");
+    const uOk = validateRegField("username", true);
+    const eOk = validateRegField("email", true);
+    const pOk = validateRegField("password", true);
+    if (!uOk || !eOk || !pOk) {
         return;
     }
 
-    if (!/^[A-Za-z0-9._]{3,50}$/.test(username)) {
-        setAuthError("Username must be 3-50 characters and contain only letters, numbers, periods (.), and underscores (_).");
-        return;
-    }
-
-    if (password !== passwordConfirm) {
+    if (confirmEl && password !== passwordConfirm) {
         setAuthError("Passwords do not match.");
-        return;
-    }
-
-    if (password.length < 6) {
-        setAuthError("Password must be at least 6 characters long.");
         return;
     }
 
@@ -238,7 +446,7 @@ async function handleAuthRegister(event) {
         const res = await fetch("/api/auth/register", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ display_name: displayName, username, password, remember })
+            body: JSON.stringify({ display_name: displayName, username, email, password, remember })
         });
         const json = await res.json();
         if (json.success && json.user) {
@@ -2142,6 +2350,7 @@ const CUSTOM_SELECT_IDS = [
     "checklist-move-month",
     "checklist-move-year",
     "settings-start-year-select",
+    "public-edit-nationality",
     ...RANGE_SELECT_IDS
 ];
 
@@ -2181,7 +2390,7 @@ function initCustomSelects() {
         select.classList.add("hidden");
 
         const isCompact = selectId === "goal-threshold-select";
-        const isRangeSelect = RANGE_SELECT_IDS.includes(selectId) || selectId === "settings-start-year-select" || ["checklist-add-month", "checklist-add-year", "checklist-move-month", "checklist-move-year"].includes(selectId);
+        const isRangeSelect = RANGE_SELECT_IDS.includes(selectId) || selectId === "settings-start-year-select" || selectId === "public-edit-nationality" || ["checklist-add-month", "checklist-add-year", "checklist-move-month", "checklist-move-year"].includes(selectId);
         const isFixedMenu = isCompact || isRangeSelect;
         const oldMenu = document.getElementById(`${selectId}-menu`);
         if (oldMenu) oldMenu.remove();
@@ -2780,9 +2989,100 @@ function openAccountModal() {
     if (createdLabel) {
         createdLabel.textContent = formatCreatedDateLabel(state.user && state.user.created_at, state.createdYear);
     }
+    const emailInp = document.getElementById("account-email-input");
+    if (emailInp) emailInp.value = (state.user && state.user.email) ? state.user.email : "";
     modal.classList.remove("hidden");
     if (window.lucide) lucide.createIcons();
     loadDeletedTasks();
+}
+
+function openDeleteAccountModal() {
+    const modal = document.getElementById("delete-account-modal");
+    if (!modal) return;
+    const errBox = document.getElementById("delete-account-error");
+    if (errBox) errBox.classList.add("hidden");
+    const pwInp = document.getElementById("delete-account-password");
+    const cfInp = document.getElementById("delete-account-confirm");
+    if (pwInp) pwInp.value = "";
+    if (cfInp) cfInp.value = "";
+    const pwWrap = document.getElementById("delete-account-password-wrap");
+    const hasPw = !(state.user && state.user.has_password === false);
+    if (pwWrap) pwWrap.classList.toggle("hidden", !hasPw);
+    if (pwInp) pwInp.required = hasPw;
+    modal.classList.remove("hidden");
+    if (window.lucide) lucide.createIcons();
+}
+
+function closeDeleteAccountModal() {
+    document.getElementById("delete-account-modal")?.classList.add("hidden");
+}
+
+async function handleDeleteAccount(event) {
+    event.preventDefault();
+    const errBox = document.getElementById("delete-account-error");
+    const btn = document.getElementById("delete-account-submit-btn");
+    const confirmText = (document.getElementById("delete-account-confirm")?.value || "").trim();
+    const password = (document.getElementById("delete-account-password")?.value || "").trim();
+    if (errBox) errBox.classList.add("hidden");
+
+    if (confirmText !== "DELETE") {
+        if (errBox) {
+            errBox.textContent = "Please type DELETE to confirm.";
+            errBox.classList.remove("hidden");
+        }
+        return;
+    }
+
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch("/api/auth/delete-account", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ confirm_text: confirmText, password })
+        });
+        const json = await res.json();
+        if (json.success) {
+            closeDeleteAccountModal();
+            closeAccountModal();
+            showToast("Account deleted permanently.", "info");
+            window.location.href = "/";
+        } else if (errBox) {
+            errBox.textContent = json.error || "Failed to delete account.";
+            errBox.classList.remove("hidden");
+        }
+    } catch (e) {
+        if (errBox) {
+            errBox.textContent = "Network error. Please try again.";
+            errBox.classList.remove("hidden");
+        }
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function handleSaveAccountEmail(event) {
+    event.preventDefault();
+    const email = (document.getElementById("account-email-input")?.value || "").trim();
+    const btn = document.getElementById("account-email-save-btn");
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch("/api/auth/email", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email })
+        });
+        const json = await res.json();
+        if (json.success && json.user) {
+            state.user = json.user;
+            showToast("Recovery email saved!", "success");
+        } else {
+            showToast(json.error || "Failed to save email", "error");
+        }
+    } catch (err) {
+        showToast("Network error saving email", "error");
+    } finally {
+        if (btn) btn.disabled = false;
+    }
 }
 
 function closeAccountModal() {
@@ -3143,7 +3443,14 @@ window.setThemeMode = setThemeMode;
 window.syncCustomSelectUI = syncCustomSelectUI;
 
 function sendVisitorHeartbeat() {
-    fetch("/api/heartbeat", { method: "POST", keepalive: true }).catch(() => {});
+    const isProfilePage = Boolean(window.PROFILE_PAGE_CONFIG && (state.activeView === "profile" || !document.getElementById("view-matrix")));
+    const payload = isProfilePage ? { watching_username: window.PROFILE_PAGE_CONFIG.username } : {};
+    fetch("/api/heartbeat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        keepalive: true
+    }).catch(() => {});
 }
 
 if (!window._gpHeartbeatStarted) {
@@ -3221,3 +3528,8 @@ async function loadAdminAnalytics() {
 }
 
 window.loadAdminAnalytics = loadAdminAnalytics;
+window.showForgotPasswordForm = showForgotPasswordForm;
+window.showResetPasswordForm = showResetPasswordForm;
+window.handleForgotPassword = handleForgotPassword;
+window.handleResetPassword = handleResetPassword;
+window.handleSaveAccountEmail = handleSaveAccountEmail;

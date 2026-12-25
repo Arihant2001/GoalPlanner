@@ -868,7 +868,15 @@ async function openProfileView(username, pushHistory = true) {
             username: pu.username,
             isOwner,
             startYear: pu.start_year,
-            maxYear: pu.max_year
+            maxYear: pu.max_year,
+            nationality: pu.nationality || "",
+            timezone: pu.timezone || "",
+            privacy: pu.privacy || {
+                show_joined: true,
+                show_views: true,
+                show_watching: true,
+                show_nationality: true
+            }
         };
 
         const avatarEl = document.getElementById("profile-avatar-initial");
@@ -876,13 +884,50 @@ async function openProfileView(username, pushHistory = true) {
         const handleEl = document.getElementById("profile-username-handle");
         const sinceEl = document.getElementById("profile-member-since");
         const viewsEl = document.getElementById("profile-views-count");
+        const watchingEl = document.getElementById("profile-watching-count");
+        const natTextEl = document.getElementById("profile-nationality-text");
         if (avatarEl) avatarEl.textContent = ((pu.display_name || pu.username || "U")[0] || "U").toUpperCase();
         if (nameEl) nameEl.textContent = pu.display_name || pu.username;
         if (handleEl) handleEl.textContent = `@${pu.username}`;
-        if (sinceEl) sinceEl.textContent = `Member since ${pu.member_since || "—"}`;
+
+        const joinedRow = document.getElementById("profile-joined-row");
+        if (joinedRow) joinedRow.classList.toggle("hidden", pu.member_since === null || pu.member_since === undefined);
+        if (sinceEl) sinceEl.textContent = pu.member_since || "—";
+
+        const viewsRow = document.getElementById("profile-views-row");
+        if (viewsRow) viewsRow.classList.toggle("hidden", pu.profile_views === null || pu.profile_views === undefined);
         if (viewsEl) viewsEl.textContent = String(pu.profile_views ?? 0);
 
-        document.getElementById("profile-edit-btn-wrap")?.classList.toggle("hidden", !isOwner);
+        const watchingRow = document.getElementById("profile-watching-row");
+        if (watchingRow) watchingRow.classList.toggle("hidden", pu.watching_count === null || pu.watching_count === undefined);
+        if (watchingEl) watchingEl.textContent = String(pu.watching_count ?? 0);
+
+        const natRow = document.getElementById("profile-nationality-row");
+        const natVal = (pu.nationality || "").trim();
+        const tzVal = (pu.timezone || "").trim();
+        if (natRow) natRow.classList.toggle("hidden", !isOwner && !natVal);
+        if (natTextEl) {
+            natTextEl.textContent = natVal ? (tzVal ? `${natVal} · ${tzVal}` : natVal) : "Not set";
+            natTextEl.classList.toggle("text-white", Boolean(natVal));
+            natTextEl.classList.toggle("text-slate-500", !natVal);
+        }
+
+        const priv = pu.privacy || {};
+        document.getElementById("profile-joined-lock")?.classList.toggle("hidden", !(isOwner && priv.show_joined === false));
+        document.getElementById("profile-views-lock")?.classList.toggle("hidden", !(isOwner && priv.show_views === false));
+        document.getElementById("profile-watching-lock")?.classList.toggle("hidden", !(isOwner && priv.show_watching === false));
+        document.getElementById("profile-nationality-lock")?.classList.toggle("hidden", !(isOwner && priv.show_nationality === false));
+
+        document.getElementById("profile-edit-btn")?.classList.toggle("hidden", !isOwner);
+        const shareBtn = document.getElementById("profile-share-btn");
+        const shareLabel = document.getElementById("profile-share-label");
+        if (shareBtn) {
+            shareBtn.classList.toggle("w-9", isOwner);
+            shareBtn.classList.toggle("px-0", isOwner);
+            shareBtn.classList.toggle("flex-1", !isOwner);
+            shareBtn.classList.toggle("px-3", !isOwner);
+        }
+        if (shareLabel) shareLabel.classList.toggle("hidden", isOwner);
         document.getElementById("profile-other-streak-wrap")?.classList.toggle("hidden", isOwner);
         document.getElementById("heatmap-controls-bar")?.classList.toggle("hidden", !isOwner);
         document.getElementById("heatmap-day-details-card")?.classList.toggle("hidden", !isOwner);
@@ -920,15 +965,80 @@ async function openProfileView(username, pushHistory = true) {
     }
 }
 
+const PROFILE_NATIONALITY_TZ_MAP = {
+    "India": "IST (UTC+5:30)",
+    "United States": "EST (UTC-5)",
+    "United Kingdom": "GMT (UTC+0)",
+    "Canada": "EST (UTC-5)",
+    "Germany": "CET (UTC+1)",
+    "France": "CET (UTC+1)",
+    "Netherlands": "CET (UTC+1)",
+    "Switzerland": "CET (UTC+1)",
+    "UAE": "GST (UTC+4)",
+    "Singapore": "SGT (UTC+8)",
+    "Japan": "JST (UTC+9)",
+    "Australia": "AEST (UTC+10)",
+    "Brazil": "BRT (UTC-3)",
+    "Other": "UTC (UTC+0)"
+};
+
+function onPublicNationalityChange(nat) {
+    const preview = document.getElementById("public-edit-timezone-preview");
+    if (!preview) return;
+    const tz = nat ? (PROFILE_NATIONALITY_TZ_MAP[nat] || "UTC (UTC+0)") : "—";
+    preview.textContent = tz;
+}
+
+async function shareUserProfile() {
+    const uname = (window.PROFILE_PAGE_CONFIG && window.PROFILE_PAGE_CONFIG.username)
+        || (document.getElementById("profile-username-handle")?.textContent || "").replace(/^@/, "").trim();
+    if (!uname) return;
+    const url = `${window.location.origin}/${encodeURIComponent(uname)}`;
+    try {
+        await navigator.clipboard.writeText(url);
+        if (window.showToast) showToast("Profile link copied!", "success");
+    } catch (e) {
+        const ta = document.createElement("textarea");
+        ta.value = url;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+            document.execCommand("copy");
+            if (window.showToast) showToast("Profile link copied!", "success");
+        } catch (err) {
+            if (window.showToast) showToast(url, "info");
+        }
+        document.body.removeChild(ta);
+    }
+}
+
 function openPublicEditProfileModal() {
     const err = document.getElementById("public-profile-error-box");
     if (err) err.classList.add("hidden");
     if (window.PROFILE_PAGE_CONFIG) {
+        const cfg = window.PROFILE_PAGE_CONFIG;
         const nameEl = document.getElementById("profile-display-name");
         const nameInp = document.getElementById("public-edit-name");
         const unameInp = document.getElementById("public-edit-username");
+        const natSel = document.getElementById("public-edit-nationality");
         if (nameInp && nameEl) nameInp.value = nameEl.textContent.trim();
-        if (unameInp) unameInp.value = window.PROFILE_PAGE_CONFIG.username || "";
+        if (unameInp) unameInp.value = cfg.username || "";
+        if (natSel) {
+            natSel.value = cfg.nationality || "";
+            if (typeof syncCustomSelectUI === "function") syncCustomSelectUI("public-edit-nationality");
+        }
+        onPublicNationalityChange(cfg.nationality || "");
+        const priv = cfg.privacy || {};
+        const setChk = (id, val) => {
+            const el = document.getElementById(id);
+            if (el) el.checked = val !== false;
+        };
+        setChk("public-edit-show-joined", priv.show_joined);
+        setChk("public-edit-show-views", priv.show_views);
+        setChk("public-edit-show-watching", priv.show_watching);
+        setChk("public-edit-show-nationality", priv.show_nationality);
     }
     document.getElementById("public-edit-profile-modal")?.classList.remove("hidden");
     if (window.lucide) lucide.createIcons();
@@ -942,6 +1052,12 @@ async function submitPublicEditProfile(e) {
     e.preventDefault();
     const displayName = (document.getElementById("public-edit-name")?.value || "").trim();
     const username = (document.getElementById("public-edit-username")?.value || "").trim();
+    const nationality = document.getElementById("public-edit-nationality")?.value || "";
+    const timezone = nationality ? (PROFILE_NATIONALITY_TZ_MAP[nationality] || "UTC (UTC+0)") : "";
+    const showJoined = Boolean(document.getElementById("public-edit-show-joined")?.checked);
+    const showViews = Boolean(document.getElementById("public-edit-show-views")?.checked);
+    const showWatching = Boolean(document.getElementById("public-edit-show-watching")?.checked);
+    const showNationality = Boolean(document.getElementById("public-edit-show-nationality")?.checked);
     const errBox = document.getElementById("public-profile-error-box");
     const btn = document.getElementById("public-edit-save-btn");
     if (errBox) errBox.classList.add("hidden");
@@ -959,7 +1075,16 @@ async function submitPublicEditProfile(e) {
         const res = await fetch("/api/auth/profile", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ display_name: displayName, username })
+            body: JSON.stringify({
+                display_name: displayName,
+                username,
+                nationality,
+                timezone,
+                show_joined: showJoined,
+                show_views: showViews,
+                show_watching: showWatching,
+                show_nationality: showNationality
+            })
         });
         const json = await res.json();
         if (json.success && json.user) {
@@ -992,6 +1117,8 @@ window.openProfileView = openProfileView;
 window.openPublicEditProfileModal = openPublicEditProfileModal;
 window.closePublicEditProfileModal = closePublicEditProfileModal;
 window.submitPublicEditProfile = submitPublicEditProfile;
+window.onPublicNationalityChange = onPublicNationalityChange;
+window.shareUserProfile = shareUserProfile;
 window.onHeatmapFilterModeChange = onHeatmapFilterModeChange;
 window.populateHeatmapTaskFilter = populateHeatmapTaskFilter;
 window.loadHeatmap = loadHeatmap;

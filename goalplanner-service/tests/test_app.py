@@ -6,6 +6,7 @@ SERVICE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if SERVICE_DIR not in sys.path:
     sys.path.insert(0, SERVICE_DIR)
 
+from werkzeug.security import generate_password_hash
 from server import app
 from db import database
 
@@ -657,8 +658,44 @@ def run_tests():
     # Non-owner viewing profile increments profile_views
     u1_uname = client.get('/api/auth/me').get_json()['user']['username']
     before_views = client.get(f'/api/profile/{u1_uname}').get_json()['profile_user']['profile_views']
-    after_views = client2.get(f'/api/profile/{u1_uname}').get_json()['profile_user']['profile_views']
+    guest_client = app.test_client()
+    guest_client.set_cookie('gp_vid', f'test_{_uuid_mod.uuid4().hex}')
+    after_resp = guest_client.get(f'/api/profile/{u1_uname}').get_json()['profile_user']
+    after_views = after_resp['profile_views']
     assert after_views == before_views + 1, f"Expected profile views to increment by 1, got {before_views} -> {after_views}"
+    assert after_resp['watching_count'] >= 1, "Viewer watching profile should be counted"
+
+    # Profile nationality + timezone & public/private visibility toggles
+    u1_dname = client.get('/api/auth/me').get_json()['user']['display_name']
+    prof_upd = client.post('/api/auth/profile', json={
+        'display_name': u1_dname,
+        'username': u1_uname,
+        'nationality': 'India',
+        'show_joined': False,
+        'show_views': False,
+        'show_watching': False,
+        'show_nationality': False
+    }).get_json()
+    assert prof_upd['success'] and prof_upd['profile_details']['timezone'] == 'IST (UTC+5:30)'
+
+    hidden_view = client2.get(f'/api/profile/{u1_uname}').get_json()['profile_user']
+    assert hidden_view['member_since'] is None
+    assert hidden_view['profile_views'] is None
+    assert hidden_view['watching_count'] is None
+    assert hidden_view['nationality'] is None
+
+    owner_view = client.get(f'/api/profile/{u1_uname}').get_json()['profile_user']
+    assert owner_view['member_since'] is not None and owner_view['nationality'] == 'India'
+
+    client.post('/api/auth/profile', json={
+        'display_name': u1_dname,
+        'username': u1_uname,
+        'nationality': '',
+        'show_joined': True,
+        'show_views': True,
+        'show_watching': True,
+        'show_nationality': True
+    })
 
     # Grant admin to User 1, verify analytics, then restore
     database.set_user_admin(u1_uname, True)
@@ -672,6 +709,82 @@ def run_tests():
     finally:
         database.set_user_admin(u1_uname, False)
     print("PASS: Profile views, online heartbeat & admin-only analytics verified!")
+
+    # 23. Test Recovery Email & Password Reset Token Flow
+    em_res = client.post('/api/auth/email', json={'email': 'arihant_test@example.com'})
+    assert em_res.status_code == 200 and em_res.get_json()['user']['email'] == 'arihant_test@example.com'
+
+    raw_tok = database.create_password_reset_token(u1_id, ttl_minutes=30)
+    bad_tok = client.post('/api/auth/reset-password', json={
+        'token': 'invalid-token-xyz',
+        'new_password': 'NewResetPass123',
+        'confirm_password': 'NewResetPass123'
+    })
+    assert bad_tok.status_code == 400
+
+    ok_reset = client.post('/api/auth/reset-password', json={
+        'token': raw_tok,
+        'new_password': 'NewResetPass123',
+        'confirm_password': 'NewResetPass123'
+    })
+    assert ok_reset.status_code == 200
+
+    # Token must be single-use
+    reuse_tok = client.post('/api/auth/reset-password', json={
+        'token': raw_tok,
+        'new_password': 'AnotherPass123',
+        'confirm_password': 'AnotherPass123'
+    })
+    assert reuse_tok.status_code == 400
+
+    # Login with reset password, then restore original password
+    relogin = app.test_client().post('/api/auth/login', json={'username': u1_uname, 'password': 'NewResetPass123'})
+    assert relogin.status_code == 200
+    database.update_user_password(u1_id, generate_password_hash('password123'))
+    client.post('/api/auth/email', json={'email': ''})
+    print("PASS: Recovery email & single-use password reset token flow verified!")
+
+    # 24. Google OAuth user creation, email linking, and passwordless login guard
+    g_res = app.test_client().get('/api/auth/google/login')
+    assert g_res.status_code == 302
+    g_user = database.find_or_create_google_user(
+        google_sub='google_sub_test_999',
+        email='google_only_test@example.com',
+        display_name='Google Tester',
+        unusable_password_hash=generate_password_hash('random_unusable_secret_999')
+    )
+    assert g_user['google_sub'] == 'google_sub_test_999'
+    assert g_user['has_password'] == 0
+    g_pw_login = app.test_client().post('/api/auth/login', json={
+        'username': g_user['username'],
+        'password': 'random_unusable_secret_999'
+    })
+    assert g_pw_login.status_code == 401
+    assert 'Google Sign-In' in g_pw_login.get_json()['error']
+    priv_res = app.test_client().get('/privacy')
+    assert priv_res.status_code == 200
+    print("PASS: Google OAuth user creation, passwordless login guard & /privacy verified!")
+
+    # 25. Delete account endpoint & confirmation guard
+    del_client = app.test_client()
+    del_unauth = del_client.post('/api/auth/delete-account', json={'confirm_text': 'DELETE', 'password': 'TestPass123'})
+    assert del_unauth.status_code == 401
+    reg_del = del_client.post('/api/auth/register', json={
+        'username': 'temp_del_user1',
+        'display_name': 'Temp Delete',
+        'email': 'temp_del_user1@example.com',
+        'password': 'TempPass123'
+    })
+    assert reg_del.status_code == 201
+    bad_cf = del_client.post('/api/auth/delete-account', json={'confirm_text': 'nope', 'password': 'TempPass123'})
+    assert bad_cf.status_code == 400
+    bad_pw = del_client.post('/api/auth/delete-account', json={'confirm_text': 'DELETE', 'password': 'WrongPass1'})
+    assert bad_pw.status_code == 400
+    ok_del = del_client.post('/api/auth/delete-account', json={'confirm_text': 'DELETE', 'password': 'TempPass123'})
+    assert ok_del.status_code == 200
+    relogin_del = app.test_client().post('/api/auth/login', json={'username': 'temp_del_user1', 'password': 'TempPass123'})
+    assert relogin_del.status_code == 401
+    print("PASS: Account deletion with confirmation & password guard verified!")
 
     print("\n=========================================")
     print(" ALL 15 MULTI-USER & REGRESSION TESTS PASSED 100%! ")

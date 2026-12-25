@@ -9,6 +9,26 @@ UI_DIR = os.path.join(ROOT_DIR, "goalplanner-ui")
 if SERVICE_DIR not in sys.path:
     sys.path.insert(0, SERVICE_DIR)
 
+
+def _load_local_env():
+    """Load key=value pairs from ROOT_DIR/.env without overriding existing env vars."""
+    env_path = os.path.join(ROOT_DIR, ".env")
+    if not os.path.isfile(env_path):
+        return
+    with open(env_path, "r", encoding="utf-8") as fh:
+        for raw_line in fh:
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key:
+                os.environ.setdefault(key, val)
+
+
+_load_local_env()
+
 from db import database
 from routes.auth import auth_bp
 from routes.grid import grid_bp
@@ -37,6 +57,11 @@ def index():
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     resp.headers["Pragma"] = "no-cache"
     return resp
+
+
+@app.route("/privacy")
+def privacy_page():
+    return render_template("privacy.html")
 
 
 @app.route("/favicon.ico")

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Privacy Policy - GoalPlanner</title>
+    <link rel="icon" type="image/svg+xml" href="/static/icons/favicon.svg">
+    <link rel="alternate icon" type="image/png" href="/static/icons/favicon.png">
+    <link rel="shortcut icon" href="/static/icons/favicon.ico">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { darkMode: 'class' };
+        try {
+            if (localStorage.getItem("goalplanner_theme") === "light") {
+                document.documentElement.classList.remove("dark");
+            }
+        } catch (e) {}
+    </script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" href="/static/css/components.css?v=12.62">
+    <link rel="stylesheet" href="/static/css/style.css?v=12.62">
+</head>
+<body class="bg-slate-950 text-slate-200 min-h-screen flex flex-col font-sans antialiased">
+    <div id="top-sticky-chrome" class="gp-top-chrome">
+        <header class="relative z-20 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-3 py-2.5 sm:px-6 sm:py-3">
+            <div class="relative max-w-[1550px] mx-auto flex items-center justify-between gap-3">
+                <a href="/" class="flex items-center gap-2.5 sm:gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-amber-500/20 text-white font-bold flex-shrink-0">
+                        <i data-lucide="target" class="w-5 h-5 text-amber-300"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">GoalPlanner</h1>
+                    </div>
+                </a>
+                <a href="/" class="h-9 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white flex items-center gap-1.5 transition-all">
+                    <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                    <span>Back to App</span>
+                </a>
+            </div>
+        </header>
+    </div>
+
+    <main class="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-8">
+        <div class="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6">
+            <div class="space-y-1.5 border-b border-slate-800 pb-4">
+                <h2 class="text-2xl font-extrabold text-white tracking-tight">Privacy Policy</h2>
+                <p class="text-xs text-slate-400">GoalPlanner — Daily Task Matrix and Goal Consistency System</p>
+            </div>
+
+            <section class="space-y-2 text-sm text-slate-300 leading-relaxed">
+                <h3 class="text-base font-bold text-white">1. Information We Collect</h3>
+                <ul class="list-disc pl-5 space-y-1.5 text-slate-300">
+                    <li><strong>Account Details:</strong> Your chosen username, display name, email address (used for password recovery and account sign-in), and securely hashed password (via scrypt).</li>
+                    <li><strong>Google Sign-In:</strong> If you choose to sign in with Google, we receive your verified email address, name, and Google account identifier (<code class="text-slate-200">sub</code>) solely to authenticate your session and link or create your GoalPlanner account.</li>
+                    <li><strong>Planner Data:</strong> The habits, tasks, checklists, categories, completion dates, and profile preferences you create in the app.</li>
+                </ul>
+            </section>
+
+            <section class="space-y-2 text-sm text-slate-300 leading-relaxed">
+                <h3 class="text-base font-bold text-white">2. How We Use Your Data</h3>
+                <p>Your data is used strictly to operate GoalPlanner: syncing your daily/monthly grids, checklists, streaks, heatmaps, public profile visibility settings you choose, and sending password-reset links when requested.</p>
+            </section>
+
+            <section class="space-y-2 text-sm text-slate-300 leading-relaxed">
+                <h3 class="text-base font-bold text-white">3. Data Isolation &amp; Security</h3>
+                <p>Every account's tasks, completions, categories, and settings are isolated per user on the server. Session cookies use <code class="text-slate-200">HttpOnly</code> and <code class="text-slate-200">SameSite=Lax</code> flags. We never sell, rent, or share your personal data with third-party advertisers.</p>
+            </section>
+
+            <section class="space-y-2 text-sm text-slate-300 leading-relaxed">
+                <h3 class="text-base font-bold text-white">4. Public Profiles</h3>
+                <p>Your public profile (<code class="text-slate-200">/&lt;username&gt;</code>) displays activity statistics and only the profile fields (such as joined date, country/timezone, profile views, or online status) that you keep enabled in your <strong>Edit Profile</strong> visibility settings.</p>
+            </section>
+        </div>
+    </main>
+
+    <script>
+        if (window.lucide) lucide.createIcons();
+    </script>
+</body>
+</html>
