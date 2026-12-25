@@ -32,8 +32,8 @@
     </script>
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
-    <link rel="stylesheet" href="/static/css/components.css?v=12.63">
-    <link rel="stylesheet" href="/static/css/style.css?v=12.63">
+    <link rel="stylesheet" href="/static/css/components.css?v=13.1">
+    <link rel="stylesheet" href="/static/css/style.css?v=13.1">
     <script>
         try {
             if (localStorage.getItem("goalplanner_grid_mode") === "yearly") {
@@ -91,7 +91,7 @@
                     </button>
                     <div class="hidden sm:flex relative items-center">
                         <i data-lucide="search" class="w-3.5 h-3.5 text-blue-400 absolute left-3 pointer-events-none"></i>
-                        <input type="text" id="profile-search-input" autocomplete="off" placeholder="Search profile..." onfocus="openProfileSearchSuggestions()" oninput="onProfileSearchInput(this.value)" onkeydown="onProfileSearchKeydown(event)" class="h-9 w-48 xl:w-64 2xl:w-72 bg-slate-800/70 hover:bg-slate-800 border border-slate-700/60 rounded-xl pl-8 pr-3 text-xs font-medium text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                        <input type="text" id="profile-search-input" autocomplete="off" placeholder="Search profile" onfocus="openProfileSearchSuggestions()" oninput="onProfileSearchInput(this.value)" onkeydown="onProfileSearchKeydown(event)" class="h-9 w-48 xl:w-64 2xl:w-72 bg-slate-800/70 hover:bg-slate-800 border border-slate-700/60 rounded-xl pl-8 pr-3 text-xs font-medium text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
                     </div>
                     <div id="profile-search-popover" class="hidden fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 w-[calc(100vw-24px)] sm:w-72 max-w-xs rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-2.5 sm:p-2 z-50">
                         <div class="sm:hidden relative mb-2">
@@ -351,17 +351,20 @@
 
         <!-- ================= VIEW 4: ADMIN ANALYTICS (CREATOR ONLY) ================= -->
         <section id="view-analytics" class="hidden gp-section-stack pt-[0.625rem]">
-            <div class="gp-middle-bar">
-                <div class="flex items-center gap-2">
-                    <i data-lucide="bar-chart-3" class="w-4 h-4 text-indigo-400"></i>
-                    <h2 class="text-sm font-bold text-white">App Analytics</h2>
+            <div class="gp-middle-bar flex-wrap gap-2">
+                <div id="analytics-online-pill" class="hidden h-7 px-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-xs flex items-center gap-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 flex-shrink-0"></span>
+                    <span class="text-slate-300 font-medium">Online Now (5m):</span>
+                    <span id="analytics-online-visitors" class="text-emerald-400 font-bold">0</span>
+                    <span class="text-slate-500">·</span>
+                    <span id="analytics-online-users" class="text-slate-400">0 signed in</span>
                 </div>
-                <button type="button" onclick="loadAdminAnalytics()" class="h-8 sm:h-9 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700/70 flex items-center gap-1.5 transition-all active:scale-95">
+                <button type="button" onclick="loadAdminAnalytics()" class="ml-auto h-8 sm:h-9 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700/70 flex items-center gap-1.5 transition-all active:scale-95">
                     <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-blue-400"></i>
                     <span>Refresh</span>
                 </button>
             </div>
-            <div id="admin-analytics-body" class="space-y-4">
+            <div id="admin-analytics-body" class="space-y-2.5">
                 <div class="py-10 text-center text-xs text-slate-400">Loading analytics...</div>
             </div>
         </section>
@@ -985,10 +988,10 @@
             document.documentElement.classList.remove("checklist-view-init");
         }
     </script>
-    <script src="/static/js/core/app.js?v=12.63"></script>
-    <script src="/static/js/grid/matrix.js?v=12.63"></script>
-    <script src="/static/js/checklist/checklist.js?v=12.63"></script>
-    <script src="/static/js/profile/heatmap.js?v=12.63"></script>
+    <script src="/static/js/core/app.js?v=13.1"></script>
+    <script src="/static/js/grid/matrix.js?v=13.1"></script>
+    <script src="/static/js/checklist/checklist.js?v=13.1"></script>
+    <script src="/static/js/profile/heatmap.js?v=13.1"></script>
     <script>
         document.addEventListener("DOMContentLoaded", () => {
             lucide.createIcons();

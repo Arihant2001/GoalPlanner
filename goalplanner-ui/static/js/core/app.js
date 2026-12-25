@@ -112,10 +112,13 @@ function onAuthSuccess(user) {
     }
     const reqOpenModal = urlParams.get("open");
     let savedView = "matrix";
-    try {
-        if (localStorage.getItem("goalplanner_active_view") === "today") savedView = "today";
-    } catch (e) {}
     const isAdminUser = Boolean(user && user.is_admin);
+    try {
+        const storedView = localStorage.getItem("goalplanner_active_view");
+        if (storedView === "today" || (storedView === "analytics" && isAdminUser)) {
+            savedView = storedView;
+        }
+    } catch (e) {}
     const initialView = (reqView === "today" || reqView === "matrix" || (reqView === "analytics" && isAdminUser)) ? reqView : savedView;
     loadCategories().then(() => {
         loadTasks();
@@ -890,7 +893,7 @@ function switchView(viewName, profileUsername = null, pushHistory = true) {
     }
 
     document.title = viewName === "analytics" ? "GoalPlanner - App Analytics" : "GoalPlanner - Daily Goal Matrix";
-    if (viewName === "matrix" || viewName === "today") {
+    if (viewName === "matrix" || viewName === "today" || viewName === "analytics") {
         try { localStorage.setItem("goalplanner_active_view", viewName); } catch (e) {}
     }
     if (pushHistory && window.location.pathname !== "/" && window.history && window.history.pushState) {
@@ -3461,6 +3464,519 @@ if (!window._gpHeartbeatStarted) {
     }, 60000);
 }
 
+let _cachedAdminAnalytics = null;
+let _analyticsChartRanges = {
+    views: "1M",
+    active: "1M",
+    newUsers: "1M"
+};
+
+function buildAnalyticsDailySeries(dailyList, rangeKey, valField = "value") {
+    const map = {};
+    (dailyList || []).forEach(d => {
+        if (d && d.date) map[d.date] = Number(d[valField] ?? d.views ?? d.value ?? 0);
+    });
+    const now = new Date();
+    const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const todayLocal = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    const endDt = todayLocal > todayUtc ? todayLocal : todayUtc;
+    const launchDt = new Date(Date.UTC(2026, 10, 24)); // 24/11/2026 app launch date
+    const fmtIso = (dt) => dt.toISOString().slice(0, 10);
+
+    let startDt = new Date(endDt);
+    if (rangeKey === "1D") {
+        startDt = new Date(endDt);
+    } else if (rangeKey === "5D") {
+        startDt.setUTCDate(startDt.getUTCDate() - 4);
+    } else if (rangeKey === "1M") {
+        startDt.setUTCDate(startDt.getUTCDate() - 29);
+    } else if (rangeKey === "6M") {
+        startDt.setUTCDate(startDt.getUTCDate() - 179);
+    } else if (rangeKey === "YTD") {
+        startDt = new Date(Date.UTC(endDt.getUTCFullYear(), 0, 1));
+    } else if (rangeKey === "1Y") {
+        startDt.setUTCDate(startDt.getUTCDate() - 364);
+    } else {
+        startDt = new Date(launchDt);
+    }
+
+    if (startDt < launchDt) {
+        startDt = new Date(launchDt);
+    }
+
+    const out = [];
+    const cur = new Date(startDt);
+    while (cur <= endDt) {
+        const iso = fmtIso(cur);
+        out.push({ date: iso, value: map[iso] || 0 });
+        cur.setUTCDate(cur.getUTCDate() + 1);
+    }
+    if (out.length === 1) {
+        const prev = new Date(startDt);
+        prev.setUTCDate(prev.getUTCDate() - 1);
+        out.unshift({ date: fmtIso(prev), value: map[fmtIso(prev)] || 0 });
+    }
+    return out;
+}
+
+function formatChartDateLabel(iso) {
+    const parts = (iso || "").split("-").map(Number);
+    if (parts.length !== 3) return iso;
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return `${String(parts[2]).padStart(2, "0")} ${months[parts[1] - 1]} '${String(parts[0]).slice(-2)}`;
+}
+
+function setAnalyticsChartRange(chartKey, rangeKey) {
+    _analyticsChartRanges[chartKey] = rangeKey;
+    renderAllAnalyticsCharts();
+}
+
+function setAnalyticsViewsRange(rangeKey) {
+    setAnalyticsChartRange("views", rangeKey);
+}
+
+function renderAnalyticsLineChart({ chartKey, cardId, title, readoutLabel, headlineValue, headlineClass, subTextFn, lineColor, dotClass, gradId, dailyList, valField }) {
+    const wrap = document.getElementById(cardId);
+    if (!wrap) return;
+
+    const rangeKey = _analyticsChartRanges[chartKey] || "1M";
+    const series = buildAnalyticsDailySeries(dailyList || [], rangeKey, valField);
+    const rangeTotal = series.reduce((acc, p) => acc + p.value, 0);
+    const rangePeak = Math.max(0, ...series.map(p => p.value));
+    const maxVal = Math.max(4, rangePeak);
+    const yTop = Math.ceil(maxVal / 4) * 4;
+
+    const pts = series.map((p, idx) => {
+        const xPct = series.length === 1 ? 50 : (idx / (series.length - 1)) * 100;
+        const yPct = 100 - (p.value / yTop) * 100;
+        return { x: xPct, y: yPct, date: p.date, value: p.value };
+    });
+
+    const linePath = pts.map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(2)},${pt.y.toFixed(2)}`).join(" ");
+    const areaPath = `${linePath} L${pts[pts.length - 1].x.toFixed(2)},100 L${pts[0].x.toFixed(2)},100 Z`;
+
+    const yTickValues = [1, 0.75, 0.5, 0.25, 0].map(frac => Math.round(yTop * frac));
+    const yTickLabelsHtml = yTickValues.map(val => `<span class="leading-none">${val}</span>`).join("");
+    const gridLinesSvg = [0, 25, 50, 75, 100].map(y =>
+        `<line x1="0" y1="${y}" x2="100" y2="${y}" stroke="currentColor" class="text-slate-800/80" stroke-width="1" vector-effect="non-scaling-stroke" />`
+    ).join("");
+
+    const xTickCount = Math.min(4, pts.length);
+    const xTicksHtml = Array.from({ length: xTickCount }, (_, i) => {
+        const idx = xTickCount === 1 ? 0 : Math.round((i / (xTickCount - 1)) * (pts.length - 1));
+        return `<span class="whitespace-nowrap">${formatChartDateLabel(pts[idx].date)}</span>`;
+    }).join("");
+
+    const ranges = ["5D", "1M", "6M", "YTD", "1Y", "MAX"];
+    const rangePills = ranges.map(r => {
+        const active = r === rangeKey;
+        return `<button type="button" onclick="setAnalyticsChartRange('${chartKey}', '${r}')" class="px-2.5 py-1 rounded-lg text-xs font-bold leading-4 transition-all ${active ? "bg-slate-800 text-white border border-slate-700 shadow-sm" : "text-slate-400 hover:text-white hover:bg-slate-800/50"}">${r}</button>`;
+    }).join("");
+
+    const subText = subTextFn ? subTextFn(rangeTotal, rangeKey, rangePeak) : `+${rangeTotal} in ${rangeKey}`;
+    const pfx = `${chartKey}-chart`;
+
+    wrap.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div>
+                <div class="text-xs font-bold text-slate-300">${title}</div>
+                <div class="flex items-baseline gap-2 mt-0.5">
+                    <span class="text-2xl font-extrabold ${headlineClass}">${headlineValue}</span>
+                    <span class="text-xs text-slate-400">${subText}</span>
+                </div>
+            </div>
+            <div id="${pfx}-readout" class="hidden px-2.5 py-1 rounded-xl bg-slate-950/80 border border-slate-800 text-xs text-slate-300 font-medium"></div>
+        </div>
+        <div class="flex h-[145px] gap-2 select-none">
+            <div class="flex flex-col justify-between text-right text-xs text-slate-400 font-medium pr-1 py-0 flex-shrink-0">
+                ${yTickLabelsHtml}
+            </div>
+            <div id="${pfx}-plot" class="relative flex-1 h-full cursor-crosshair">
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="absolute inset-0 w-full h-full block overflow-visible">
+                    <defs>
+                        <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="${lineColor}" stop-opacity="0.32" />
+                            <stop offset="100%" stop-color="${lineColor}" stop-opacity="0.0" />
+                        </linearGradient>
+                    </defs>
+                    ${gridLinesSvg}
+                    <path d="${areaPath}" fill="url(#${gradId})" />
+                    <path d="${linePath}" fill="none" stroke="${lineColor}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+                </svg>
+                <div id="${pfx}-crosshair" class="hidden pointer-events-none absolute top-0 bottom-0 border-l border-dashed border-slate-400"></div>
+                <div id="${pfx}-dot" class="hidden pointer-events-none absolute w-2.5 h-2.5 rounded-full ${dotClass} border-2 border-slate-900 -translate-x-1/2 -translate-y-1/2 shadow"></div>
+                <div id="${pfx}-pill" class="hidden pointer-events-none absolute -bottom-1 -translate-x-1/2 translate-y-full px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-[11px] font-semibold text-white shadow-md whitespace-nowrap z-10"></div>
+            </div>
+        </div>
+        <div class="flex items-center justify-between text-xs text-slate-400 pl-8 pt-2">
+            ${xTicksHtml}
+        </div>
+        <div class="flex flex-wrap items-center gap-1 pt-2 mt-2 border-t border-slate-800/80">
+            ${rangePills}
+        </div>
+    `;
+
+    const plotArea = document.getElementById(`${pfx}-plot`);
+    const crosshair = document.getElementById(`${pfx}-crosshair`);
+    const dot = document.getElementById(`${pfx}-dot`);
+    const readout = document.getElementById(`${pfx}-readout`);
+    const datePill = document.getElementById(`${pfx}-pill`);
+    if (!plotArea) return;
+
+    const updateHover = (clientX) => {
+        const rect = plotArea.getBoundingClientRect();
+        if (!rect.width) return;
+        const pctX = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+        let nearest = pts[0];
+        let minDist = Infinity;
+        for (const pt of pts) {
+            const d = Math.abs(pt.x - pctX);
+            if (d < minDist) {
+                minDist = d;
+                nearest = pt;
+            }
+        }
+        if (crosshair) {
+            crosshair.style.left = `${nearest.x}%`;
+            crosshair.classList.remove("hidden");
+        }
+        if (dot) {
+            dot.style.left = `${nearest.x}%`;
+            dot.style.top = `${nearest.y}%`;
+            dot.classList.remove("hidden");
+        }
+        if (readout) {
+            readout.innerHTML = `<span class="text-slate-400">${readoutLabel}:</span> <span class="font-bold text-white">${nearest.value}</span> <span class="text-slate-500">•</span> <span class="text-slate-200">${formatChartDateLabel(nearest.date)}</span>`;
+            readout.classList.remove("hidden");
+        }
+        if (datePill) {
+            const clampedLeft = Math.max(10, Math.min(90, nearest.x));
+            datePill.style.left = `${clampedLeft}%`;
+            datePill.textContent = formatChartDateLabel(nearest.date);
+            datePill.classList.remove("hidden");
+        }
+    };
+
+    const clearHover = () => {
+        crosshair?.classList.add("hidden");
+        dot?.classList.add("hidden");
+        datePill?.classList.add("hidden");
+        readout?.classList.add("hidden");
+    };
+
+    plotArea.addEventListener("mousemove", (e) => updateHover(e.clientX));
+    plotArea.addEventListener("touchmove", (e) => {
+        if (e.touches && e.touches[0]) updateHover(e.touches[0].clientX);
+    }, { passive: true });
+    plotArea.addEventListener("mouseleave", clearHover);
+}
+
+function renderAllAnalyticsCharts() {
+    const a = _cachedAdminAnalytics;
+    if (!a) return;
+    renderAnalyticsLineChart({
+        chartKey: "views",
+        cardId: "profile-views-chart-card",
+        title: "Profile Views",
+        readoutLabel: "Views",
+        headlineValue: a.total_profile_views ?? 0,
+        headlineClass: "text-indigo-400",
+        subTextFn: (total, rk) => `+${total} in ${rk}`,
+        lineColor: "#10b981",
+        dotClass: "bg-emerald-500",
+        gradId: "pvAreaGrad",
+        dailyList: a.profile_views_daily || [],
+        valField: "views"
+    });
+    renderAnalyticsLineChart({
+        chartKey: "active",
+        cardId: "active-users-chart-card",
+        title: "Active Users",
+        readoutLabel: "Active",
+        headlineValue: a.dau ?? 0,
+        headlineClass: "text-blue-400",
+        subTextFn: (_total, rk, peak) => `Peak ${peak}/day in ${rk}`,
+        lineColor: "#3b82f6",
+        dotClass: "bg-blue-500",
+        gradId: "auAreaGrad",
+        dailyList: a.active_users_daily || [],
+        valField: "value"
+    });
+    renderAnalyticsLineChart({
+        chartKey: "newUsers",
+        cardId: "new-users-chart-card",
+        title: "New Users",
+        readoutLabel: "New",
+        headlineValue: a.total_users ?? 0,
+        headlineClass: "text-violet-400",
+        subTextFn: (total, rk) => `+${total} in ${rk}`,
+        lineColor: "#8b5cf6",
+        dotClass: "bg-violet-500",
+        gradId: "nuAreaGrad",
+        dailyList: a.new_users_daily || [],
+        valField: "value"
+    });
+}
+
+function renderProfileViewsChart() {
+    renderAllAnalyticsCharts();
+}
+
+function formatUtcToIst(utcStr) {
+    if (!utcStr) return "—";
+    const s = String(utcStr).trim().replace(" ", "T");
+    const dt = new Date(s.endsWith("Z") ? s : `${s}Z`);
+    if (isNaN(dt.getTime())) return String(utcStr).slice(0, 16);
+    const ist = new Date(dt.getTime() + 5.5 * 60 * 60 * 1000);
+    const dd = String(ist.getUTCDate()).padStart(2, "0");
+    const mm = String(ist.getUTCMonth() + 1).padStart(2, "0");
+    const yy = String(ist.getUTCFullYear()).slice(-2);
+    const hh = String(ist.getUTCHours()).padStart(2, "0");
+    const mi = String(ist.getUTCMinutes()).padStart(2, "0");
+    return `${dd}-${mm}-${yy} ${hh}:${mi}`;
+}
+
+function formatDateDmy(dateStr) {
+    if (!dateStr) return "—";
+    const raw = String(dateStr).slice(0, 10);
+    const parts = raw.split("-");
+    if (parts.length !== 3) return raw;
+    return `${parts[2]}-${parts[1]}-${parts[0].slice(-2)}`;
+}
+
+function renderTopProfilesRows(query = "") {
+    const tbody = document.getElementById("top-profiles-tbody");
+    const a = _cachedAdminAnalytics;
+    if (!tbody || !a) return;
+    const q = (query || "").trim().toLowerCase();
+    const list = (a.top_profiles || []).filter(u => {
+        if (!q) return true;
+        return (u.username || "").toLowerCase().includes(q) || (u.display_name || "").toLowerCase().includes(q);
+    }).slice(0, 5);
+    tbody.innerHTML = list.map(u => {
+        const uname = String(u.username || "");
+        const safeHref = `/${encodeURIComponent(uname)}`;
+        const safeAttr = escapeHtmlSafe(uname).replace(/'/g, "\\'");
+        return `
+        <tr class="border-t border-slate-800/80">
+            <td class="py-2 pr-3 font-medium text-white truncate">${escapeHtmlSafe(u.display_name || uname)}</td>
+            <td class="py-2 pr-3 text-slate-400 truncate"><a href="${safeHref}" onclick="if (!event.metaKey && !event.ctrlKey && !event.shiftKey) { event.preventDefault(); switchView('profile', '${safeAttr}', true); }" class="hover:text-blue-400 hover:underline transition-colors">@${escapeHtmlSafe(uname)}</a></td>
+            <td class="py-2 text-right font-bold text-blue-400">${u.profile_views || 0}</td>
+        </tr>
+    `;
+    }).join("") || `<tr><td colspan="3" class="py-3 text-center text-slate-500">No matching profiles</td></tr>`;
+}
+
+function renderRecentUsersRows(query = "") {
+    const tbody = document.getElementById("recent-users-tbody");
+    const a = _cachedAdminAnalytics;
+    if (!tbody || !a) return;
+    const q = (query || "").trim().toLowerCase();
+    const list = (a.recent_users || []).filter(u => {
+        if (!q) return true;
+        return (u.username || "").toLowerCase().includes(q) || (u.display_name || "").toLowerCase().includes(q);
+    }).slice(0, 5);
+    tbody.innerHTML = list.map(u => {
+        const uname = String(u.username || "");
+        const safeHref = `/${encodeURIComponent(uname)}`;
+        const safeAttr = escapeHtmlSafe(uname).replace(/'/g, "\\'");
+        return `
+        <tr class="border-t border-slate-800/80">
+            <td class="py-2 pr-2 font-medium text-white truncate">${escapeHtmlSafe(u.display_name || uname)}</td>
+            <td class="py-2 pr-2 text-slate-400 truncate"><a href="${safeHref}" onclick="if (!event.metaKey && !event.ctrlKey && !event.shiftKey) { event.preventDefault(); switchView('profile', '${safeAttr}', true); }" class="hover:text-blue-400 hover:underline transition-colors">@${escapeHtmlSafe(uname)}</a></td>
+            <td class="py-2 pr-2 text-slate-400 whitespace-nowrap">${escapeHtmlSafe(formatUtcToIst(u.last_seen_at))}</td>
+            <td class="py-2 text-right text-slate-400 whitespace-nowrap">${escapeHtmlSafe(formatDateDmy(u.created_at))}</td>
+        </tr>
+    `;
+    }).join("") || `<tr><td colspan="4" class="py-3 text-center text-slate-500">No matching users</td></tr>`;
+}
+
+function filterTopProfiles(q) {
+    renderTopProfilesRows(q);
+}
+
+function filterRecentUsers(q) {
+    renderRecentUsersRows(q);
+}
+
+const ANALYTICS_CARD_ORDER_KEY = "goalplanner_analytics_card_order";
+let draggedAnalyticsCardId = null;
+
+function applySavedAnalyticsCardOrder() {
+    const grid = document.getElementById("analytics-charts-grid");
+    if (!grid) return;
+    try {
+        const saved = JSON.parse(localStorage.getItem(ANALYTICS_CARD_ORDER_KEY) || "[]");
+        if (!Array.isArray(saved) || saved.length === 0) return;
+        const cardsById = {};
+        Array.from(grid.children).forEach(card => {
+            const cid = card.dataset.cardId;
+            if (cid) cardsById[cid] = card;
+        });
+        saved.forEach(cid => {
+            if (cardsById[cid]) {
+                grid.appendChild(cardsById[cid]);
+                delete cardsById[cid];
+            }
+        });
+        Object.values(cardsById).forEach(card => grid.appendChild(card));
+    } catch (e) {}
+}
+
+function saveAnalyticsCardOrder() {
+    const grid = document.getElementById("analytics-charts-grid");
+    if (!grid) return;
+    const order = Array.from(grid.children).map(el => el.dataset.cardId).filter(Boolean);
+    try {
+        localStorage.setItem(ANALYTICS_CARD_ORDER_KEY, JSON.stringify(order));
+    } catch (e) {}
+}
+
+function onAnalyticsCardDragStart(event) {
+    const card = event.currentTarget;
+    draggedAnalyticsCardId = card.dataset.cardId;
+    setTimeout(() => card.classList.add("dragging"), 0);
+    if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", draggedAnalyticsCardId || "");
+        const rect = card.getBoundingClientRect();
+        event.dataTransfer.setDragImage(card, rect.width / 2, rect.height / 2);
+    }
+}
+
+function onAnalyticsCardDragOver(event) {
+    event.preventDefault();
+    const targetCard = event.currentTarget;
+    const grid = document.getElementById("analytics-charts-grid");
+    if (!grid || !draggedAnalyticsCardId || targetCard.dataset.cardId === draggedAnalyticsCardId) return;
+    const draggedCard = grid.querySelector(`[data-card-id="${draggedAnalyticsCardId}"]`);
+    if (!draggedCard) return;
+    const children = Array.from(grid.children);
+    const draggedIdx = children.indexOf(draggedCard);
+    const targetIdx = children.indexOf(targetCard);
+    if (draggedIdx < targetIdx) {
+        grid.insertBefore(draggedCard, targetCard.nextSibling);
+    } else {
+        grid.insertBefore(draggedCard, targetCard);
+    }
+}
+
+function onAnalyticsCardDragLeave(event) {
+    event.currentTarget.classList.remove("drag-over");
+}
+
+function onAnalyticsCardDrop(event) {
+    event.preventDefault();
+    event.currentTarget.classList.remove("drag-over");
+    saveAnalyticsCardOrder();
+}
+
+function onAnalyticsCardDragEnd(event) {
+    event.currentTarget.classList.remove("dragging");
+    document.querySelectorAll("#analytics-charts-grid .analytics-chart-card.drag-over").forEach(el => {
+        el.classList.remove("drag-over");
+    });
+    saveAnalyticsCardOrder();
+    draggedAnalyticsCardId = null;
+}
+
+function renderAdminAnalytics() {
+    const body = document.getElementById("admin-analytics-body");
+    const a = _cachedAdminAnalytics;
+    if (!body || !a) return;
+
+    const newByRange = a.new_users_by_range || {};
+    const activeByRange = a.active_users_by_range || {};
+    const periods = [
+        { key: "1d", label: "1d", newVal: newByRange["1d"] ?? 0, activeVal: activeByRange["1d"] ?? a.dau ?? 0 },
+        { key: "7d", label: "1w", newVal: newByRange["7d"] ?? a.new_users_7d ?? 0, activeVal: activeByRange["7d"] ?? a.wau ?? 0 },
+        { key: "1m", label: "1m", newVal: newByRange["1m"] ?? 0, activeVal: activeByRange["1m"] ?? a.mau ?? 0 },
+        { key: "3m", label: "3m", newVal: newByRange["3m"] ?? 0, activeVal: activeByRange["3m"] ?? 0 },
+        { key: "6m", label: "6m", newVal: newByRange["6m"] ?? 0, activeVal: activeByRange["6m"] ?? 0 },
+        { key: "1y", label: "1y", newVal: newByRange["1y"] ?? 0, activeVal: activeByRange["1y"] ?? 0 },
+        { key: "all", label: "All Time", newVal: newByRange["all"] ?? a.total_users ?? 0, activeVal: activeByRange["all"] ?? a.total_users ?? 0 }
+    ];
+
+    const statCard = (label, val, sub = "", accent = "text-white") => `
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg">
+            <div class="text-xs font-medium text-slate-400">${label}</div>
+            <div class="text-2xl font-extrabold mt-1 ${accent}">${val}</div>
+            ${sub ? `<div class="text-xs text-slate-500 mt-1">${sub}</div>` : ""}
+        </div>
+    `;
+    const periodRows = periods.map(p => `
+        <tr class="border-t border-slate-800/80">
+            <td class="py-2 pr-3 font-medium text-white">${p.label}</td>
+            <td class="py-2 pr-3 text-right font-bold text-emerald-400">${p.newVal}</td>
+            <td class="py-2 text-right font-bold text-blue-400">${p.activeVal}</td>
+        </tr>
+    `).join("");
+
+    const topRows = (a.top_profiles || []).map(u => `
+        <tr class="border-t border-slate-800/80">
+            <td class="py-2 pr-3 font-medium text-white">@${escapeHtmlSafe(u.username)}</td>
+            <td class="py-2 pr-3 text-slate-400">${escapeHtmlSafe(u.display_name || "")}</td>
+            <td class="py-2 text-right font-bold text-blue-400">${u.profile_views || 0}</td>
+        </tr>
+    `).join("") || `<tr><td colspan="3" class="py-3 text-center text-slate-500">No profiles yet</td></tr>`;
+
+    const recentRows = (a.recent_users || []).map(u => `
+        <tr class="border-t border-slate-800/80">
+            <td class="py-2 pr-3 font-medium text-white">@${escapeHtmlSafe(u.username)}</td>
+            <td class="py-2 pr-3 text-slate-400">${escapeHtmlSafe((u.last_seen_at || "—").slice(0, 16))}</td>
+            <td class="py-2 text-right text-slate-400">${escapeHtmlSafe((u.created_at || "—").slice(0, 10))}</td>
+        </tr>
+    `).join("") || `<tr><td colspan="3" class="py-3 text-center text-slate-500">No users yet</td></tr>`;
+
+    const onlinePill = document.getElementById("analytics-online-pill");
+    const onlineVisEl = document.getElementById("analytics-online-visitors");
+    const onlineUsrEl = document.getElementById("analytics-online-users");
+    if (onlineVisEl) onlineVisEl.textContent = String(a.online_visitors ?? 0);
+    if (onlineUsrEl) onlineUsrEl.textContent = `${a.online_users ?? 0} signed in`;
+    if (onlinePill) onlinePill.classList.remove("hidden");
+
+    body.innerHTML = `
+        <div id="analytics-charts-grid" class="grid grid-cols-1 lg:grid-cols-3 gap-2.5 items-start">
+            <div id="profile-views-chart-card" data-card-id="profile-views" draggable="true" ondragstart="onAnalyticsCardDragStart(event)" ondragover="onAnalyticsCardDragOver(event)" ondragleave="onAnalyticsCardDragLeave(event)" ondrop="onAnalyticsCardDrop(event)" ondragend="onAnalyticsCardDragEnd(event)" class="analytics-chart-card bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg flex flex-col cursor-grab active:cursor-grabbing"></div>
+            <div id="active-users-chart-card" data-card-id="active-users" draggable="true" ondragstart="onAnalyticsCardDragStart(event)" ondragover="onAnalyticsCardDragOver(event)" ondragleave="onAnalyticsCardDragLeave(event)" ondrop="onAnalyticsCardDrop(event)" ondragend="onAnalyticsCardDragEnd(event)" class="analytics-chart-card bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg flex flex-col cursor-grab active:cursor-grabbing"></div>
+            <div id="new-users-chart-card" data-card-id="new-users" draggable="true" ondragstart="onAnalyticsCardDragStart(event)" ondragover="onAnalyticsCardDragOver(event)" ondragleave="onAnalyticsCardDragLeave(event)" ondrop="onAnalyticsCardDrop(event)" ondragend="onAnalyticsCardDragEnd(event)" class="analytics-chart-card bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg flex flex-col cursor-grab active:cursor-grabbing"></div>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-2.5 items-start">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h4 class="text-xs font-bold text-slate-300">Top Viewed Profiles</h4>
+                    <div class="relative w-44 sm:w-52">
+                        <i data-lucide="search" class="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                        <input id="top-profiles-search" type="text" oninput="filterTopProfiles(this.value)" placeholder="Search user" class="w-full h-8 bg-slate-950 border border-slate-800 rounded-xl pl-8 pr-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500">
+                    </div>
+                </div>
+                <table class="w-full table-fixed text-xs">
+                    <thead><tr class="text-[11px] text-slate-500 text-left"><th class="pb-1.5 w-[42%]">Name</th><th class="pb-1.5 w-[42%]">Username</th><th class="pb-1.5 w-[16%] text-right">Views</th></tr></thead>
+                    <tbody id="top-profiles-tbody"></tbody>
+                </table>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h4 class="text-xs font-bold text-slate-300">Recently Active Users</h4>
+                    <div class="relative w-44 sm:w-52">
+                        <i data-lucide="search" class="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                        <input id="recent-users-search" type="text" oninput="filterRecentUsers(this.value)" placeholder="Search user" class="w-full h-8 bg-slate-950 border border-slate-800 rounded-xl pl-8 pr-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500">
+                    </div>
+                </div>
+                <table class="w-full table-fixed text-xs">
+                    <thead><tr class="text-[11px] text-slate-500 text-left"><th class="pb-1.5 w-[26%]">Name</th><th class="pb-1.5 w-[26%]">Username</th><th class="pb-1.5 w-[28%]">Last Seen (IST)</th><th class="pb-1.5 w-[20%] text-right">Joined</th></tr></thead>
+                    <tbody id="recent-users-tbody"></tbody>
+                </table>
+            </div>
+        </div>
+    `;
+    renderTopProfilesRows("");
+    renderRecentUsersRows("");
+    applySavedAnalyticsCardOrder();
+    if (window.lucide) lucide.createIcons();
+    renderProfileViewsChart();
+}
+
 async function loadAdminAnalytics() {
     const body = document.getElementById("admin-analytics-body");
     if (!body) return;
@@ -3472,62 +3988,24 @@ async function loadAdminAnalytics() {
             body.innerHTML = `<div class="py-8 text-center text-xs text-red-400">${escapeHtmlSafe(json.error || "Access denied")}</div>`;
             return;
         }
-        const a = json.analytics;
-        const statCard = (label, val, sub = "", accent = "text-white") => `
-            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg">
-                <div class="text-xs font-medium text-slate-400">${label}</div>
-                <div class="text-2xl font-extrabold mt-1 ${accent}">${val}</div>
-                ${sub ? `<div class="text-xs text-slate-500 mt-1">${sub}</div>` : ""}
-            </div>
-        `;
-        const topRows = (a.top_profiles || []).map(u => `
-            <tr class="border-t border-slate-800/80">
-                <td class="py-2 pr-3 font-medium text-white">@${escapeHtmlSafe(u.username)}</td>
-                <td class="py-2 pr-3 text-slate-400">${escapeHtmlSafe(u.display_name || "")}</td>
-                <td class="py-2 text-right font-bold text-blue-400">${u.profile_views || 0}</td>
-            </tr>
-        `).join("") || `<tr><td colspan="3" class="py-3 text-center text-slate-500">No profiles yet</td></tr>`;
-
-        const recentRows = (a.recent_users || []).map(u => `
-            <tr class="border-t border-slate-800/80">
-                <td class="py-2 pr-3 font-medium text-white">@${escapeHtmlSafe(u.username)}</td>
-                <td class="py-2 pr-3 text-slate-400">${escapeHtmlSafe((u.last_seen_at || "—").slice(0, 16))}</td>
-                <td class="py-2 text-right text-slate-400">${escapeHtmlSafe((u.created_at || "—").slice(0, 10))}</td>
-            </tr>
-        `).join("") || `<tr><td colspan="3" class="py-3 text-center text-slate-500">No users yet</td></tr>`;
-
-        body.innerHTML = `
-            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                ${statCard("Online Now (5m)", a.online_visitors, `${a.online_users} signed in`, "text-emerald-400")}
-                ${statCard("Total Users", a.total_users, `+${a.new_users_7d} in last 7d`)}
-                ${statCard("Active Users", `${a.dau} / ${a.wau} / ${a.mau}`, "24h / 7d / 30d", "text-blue-400")}
-                ${statCard("Profile Views", a.total_profile_views, `${a.profile_views_7d} in last 7d`, "text-indigo-400")}
-                ${statCard("Grid Check-offs", a.total_completions, `${a.total_habits} active habits`)}
-                ${statCard("Checklist Tasks", a.total_checklist_items, `${a.completed_checklist_items} completed`)}
-            </div>
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg">
-                    <h4 class="text-xs font-bold text-slate-300 mb-2.5">Top Viewed Profiles</h4>
-                    <table class="w-full text-xs">
-                        <thead><tr class="text-[11px] text-slate-500 text-left"><th class="pb-1.5">Username</th><th class="pb-1.5">Name</th><th class="pb-1.5 text-right">Views</th></tr></thead>
-                        <tbody>${topRows}</tbody>
-                    </table>
-                </div>
-                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg">
-                    <h4 class="text-xs font-bold text-slate-300 mb-2.5">Recently Active Users</h4>
-                    <table class="w-full text-xs">
-                        <thead><tr class="text-[11px] text-slate-500 text-left"><th class="pb-1.5">Username</th><th class="pb-1.5">Last Seen (UTC)</th><th class="pb-1.5 text-right">Joined</th></tr></thead>
-                        <tbody>${recentRows}</tbody>
-                    </table>
-                </div>
-            </div>
-        `;
+        _cachedAdminAnalytics = json.analytics;
+        renderAdminAnalytics();
     } catch (err) {
         body.innerHTML = `<div class="py-8 text-center text-xs text-red-400">Failed to load analytics</div>`;
     }
 }
 
 window.loadAdminAnalytics = loadAdminAnalytics;
+window.renderAdminAnalytics = renderAdminAnalytics;
+window.setAnalyticsViewsRange = setAnalyticsViewsRange;
+window.setAnalyticsChartRange = setAnalyticsChartRange;
+window.filterTopProfiles = filterTopProfiles;
+window.filterRecentUsers = filterRecentUsers;
+window.onAnalyticsCardDragStart = onAnalyticsCardDragStart;
+window.onAnalyticsCardDragOver = onAnalyticsCardDragOver;
+window.onAnalyticsCardDragLeave = onAnalyticsCardDragLeave;
+window.onAnalyticsCardDrop = onAnalyticsCardDrop;
+window.onAnalyticsCardDragEnd = onAnalyticsCardDragEnd;
 window.showForgotPasswordForm = showForgotPasswordForm;
 window.showResetPasswordForm = showResetPasswordForm;
 window.handleForgotPassword = handleForgotPassword;

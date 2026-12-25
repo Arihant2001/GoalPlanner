@@ -760,8 +760,15 @@ def get_admin_analytics() -> dict:
     now_dt = datetime.utcnow()
     online_since = (now_dt - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
     day_since = (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
-    week_since = (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
-    month_since = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+    range_cutoffs = {
+        "1d": (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"),
+        "7d": (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S"),
+        "1m": (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S"),
+        "3m": (now_dt - timedelta(days=90)).strftime("%Y-%m-%d %H:%M:%S"),
+        "6m": (now_dt - timedelta(days=180)).strftime("%Y-%m-%d %H:%M:%S"),
+        "1y": (now_dt - timedelta(days=365)).strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    week_since = range_cutoffs["7d"]
 
     conn = get_connection()
     cursor = conn.cursor()
@@ -778,20 +785,52 @@ def get_admin_analytics() -> dict:
     cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (day_since,))
     dau = cursor.fetchone()["cnt"]
 
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (week_since,))
-    wau = cursor.fetchone()["cnt"]
+    active_users_by_range = {"24h": dau, "all": total_users}
+    new_users_by_range = {"all": total_users}
+    for key, cutoff in range_cutoffs.items():
+        cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (cutoff,))
+        active_users_by_range[key] = cursor.fetchone()["cnt"]
+        cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (cutoff,))
+        new_users_by_range[key] = cursor.fetchone()["cnt"]
 
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (month_since,))
-    mau = cursor.fetchone()["cnt"]
-
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (week_since,))
-    new_users_7d = cursor.fetchone()["cnt"]
+    wau = active_users_by_range["7d"]
+    mau = active_users_by_range["1m"]
+    new_users_7d = new_users_by_range["7d"]
 
     cursor.execute("SELECT COALESCE(SUM(profile_views), 0) AS cnt FROM users")
     total_profile_views = cursor.fetchone()["cnt"]
 
     cursor.execute("SELECT COUNT(*) AS cnt FROM profile_view_events WHERE viewed_at >= ?", (week_since,))
     profile_views_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("""
+        SELECT DATE(viewed_at) AS day, COUNT(*) AS cnt
+        FROM profile_view_events
+        WHERE viewed_at >= '2026-11-24 00:00:00'
+        GROUP BY DATE(viewed_at)
+        ORDER BY day ASC
+    """)
+    profile_views_daily = [{"date": r["day"], "views": r["cnt"]} for r in cursor.fetchall() if r["day"]]
+
+    cursor.execute("""
+        SELECT DATE(created_at) AS day, COUNT(*) AS cnt
+        FROM users
+        WHERE created_at >= '2026-11-24 00:00:00'
+        GROUP BY DATE(created_at)
+        ORDER BY day ASC
+    """)
+    new_users_daily = [{"date": r["day"], "value": r["cnt"]} for r in cursor.fetchall() if r["day"]]
+
+    cursor.execute("""
+        SELECT day, COUNT(DISTINCT user_id) AS cnt FROM (
+            SELECT date AS day, user_id FROM completions WHERE completed = 1 AND date >= '2026-11-24'
+            UNION
+            SELECT DATE(last_seen_at) AS day, id AS user_id FROM users WHERE last_seen_at IS NOT NULL AND last_seen_at >= '2026-11-24 00:00:00'
+        )
+        GROUP BY day
+        ORDER BY day ASC
+    """)
+    active_users_daily = [{"date": r["day"], "value": r["cnt"]} for r in cursor.fetchall() if r["day"]]
 
     cursor.execute("SELECT COUNT(*) AS cnt FROM tasks WHERE is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')")
     total_habits = cursor.fetchone()["cnt"]
@@ -810,7 +849,7 @@ def get_admin_analytics() -> dict:
                COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
         FROM users
         ORDER BY COALESCE(profile_views, 0) DESC, id ASC
-        LIMIT 10
+        LIMIT 100
     """)
     top_profiles = [dict(r) for r in cursor.fetchall()]
 
@@ -819,7 +858,7 @@ def get_admin_analytics() -> dict:
                COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
         FROM users
         ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC
-        LIMIT 10
+        LIMIT 100
     """)
     recent_users = [dict(r) for r in cursor.fetchall()]
 
@@ -832,8 +871,13 @@ def get_admin_analytics() -> dict:
         "wau": wau,
         "mau": mau,
         "new_users_7d": new_users_7d,
+        "new_users_by_range": new_users_by_range,
+        "active_users_by_range": active_users_by_range,
         "total_profile_views": total_profile_views,
         "profile_views_7d": profile_views_7d,
+        "profile_views_daily": profile_views_daily,
+        "new_users_daily": new_users_daily,
+        "active_users_daily": active_users_daily,
         "total_habits": total_habits,
         "total_completions": total_completions,
         "total_checklist_items": total_checklist_items,
@@ -1252,8 +1296,15 @@ def get_admin_analytics() -> dict:
     now_dt = datetime.utcnow()
     online_since = (now_dt - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
     day_since = (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
-    week_since = (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
-    month_since = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+    range_cutoffs = {
+        "1d": (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"),
+        "7d": (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S"),
+        "1m": (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S"),
+        "3m": (now_dt - timedelta(days=90)).strftime("%Y-%m-%d %H:%M:%S"),
+        "6m": (now_dt - timedelta(days=180)).strftime("%Y-%m-%d %H:%M:%S"),
+        "1y": (now_dt - timedelta(days=365)).strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    week_since = range_cutoffs["7d"]
 
     conn = get_connection()
     cursor = conn.cursor()
@@ -1270,20 +1321,52 @@ def get_admin_analytics() -> dict:
     cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (day_since,))
     dau = cursor.fetchone()["cnt"]
 
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (week_since,))
-    wau = cursor.fetchone()["cnt"]
+    active_users_by_range = {"24h": dau, "all": total_users}
+    new_users_by_range = {"all": total_users}
+    for key, cutoff in range_cutoffs.items():
+        cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (cutoff,))
+        active_users_by_range[key] = cursor.fetchone()["cnt"]
+        cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (cutoff,))
+        new_users_by_range[key] = cursor.fetchone()["cnt"]
 
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (month_since,))
-    mau = cursor.fetchone()["cnt"]
-
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (week_since,))
-    new_users_7d = cursor.fetchone()["cnt"]
+    wau = active_users_by_range["7d"]
+    mau = active_users_by_range["1m"]
+    new_users_7d = new_users_by_range["7d"]
 
     cursor.execute("SELECT COALESCE(SUM(profile_views), 0) AS cnt FROM users")
     total_profile_views = cursor.fetchone()["cnt"]
 
     cursor.execute("SELECT COUNT(*) AS cnt FROM profile_view_events WHERE viewed_at >= ?", (week_since,))
     profile_views_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("""
+        SELECT DATE(viewed_at) AS day, COUNT(*) AS cnt
+        FROM profile_view_events
+        WHERE viewed_at >= '2026-11-24 00:00:00'
+        GROUP BY DATE(viewed_at)
+        ORDER BY day ASC
+    """)
+    profile_views_daily = [{"date": r["day"], "views": r["cnt"]} for r in cursor.fetchall() if r["day"]]
+
+    cursor.execute("""
+        SELECT DATE(created_at) AS day, COUNT(*) AS cnt
+        FROM users
+        WHERE created_at >= '2026-11-24 00:00:00'
+        GROUP BY DATE(created_at)
+        ORDER BY day ASC
+    """)
+    new_users_daily = [{"date": r["day"], "value": r["cnt"]} for r in cursor.fetchall() if r["day"]]
+
+    cursor.execute("""
+        SELECT day, COUNT(DISTINCT user_id) AS cnt FROM (
+            SELECT date AS day, user_id FROM completions WHERE completed = 1 AND date >= '2026-11-24'
+            UNION
+            SELECT DATE(last_seen_at) AS day, id AS user_id FROM users WHERE last_seen_at IS NOT NULL AND last_seen_at >= '2026-11-24 00:00:00'
+        )
+        GROUP BY day
+        ORDER BY day ASC
+    """)
+    active_users_daily = [{"date": r["day"], "value": r["cnt"]} for r in cursor.fetchall() if r["day"]]
 
     cursor.execute("SELECT COUNT(*) AS cnt FROM tasks WHERE is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')")
     total_habits = cursor.fetchone()["cnt"]
@@ -1302,7 +1385,7 @@ def get_admin_analytics() -> dict:
                COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
         FROM users
         ORDER BY COALESCE(profile_views, 0) DESC, id ASC
-        LIMIT 10
+        LIMIT 100
     """)
     top_profiles = [dict(r) for r in cursor.fetchall()]
 
@@ -1311,7 +1394,7 @@ def get_admin_analytics() -> dict:
                COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
         FROM users
         ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC
-        LIMIT 10
+        LIMIT 100
     """)
     recent_users = [dict(r) for r in cursor.fetchall()]
 
@@ -1324,8 +1407,13 @@ def get_admin_analytics() -> dict:
         "wau": wau,
         "mau": mau,
         "new_users_7d": new_users_7d,
+        "new_users_by_range": new_users_by_range,
+        "active_users_by_range": active_users_by_range,
         "total_profile_views": total_profile_views,
         "profile_views_7d": profile_views_7d,
+        "profile_views_daily": profile_views_daily,
+        "new_users_daily": new_users_daily,
+        "active_users_daily": active_users_daily,
         "total_habits": total_habits,
         "total_completions": total_completions,
         "total_checklist_items": total_checklist_items,
@@ -2217,8 +2305,15 @@ def get_admin_analytics() -> dict:
     now_dt = datetime.utcnow()
     online_since = (now_dt - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
     day_since = (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
-    week_since = (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
-    month_since = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+    range_cutoffs = {
+        "1d": (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"),
+        "7d": (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S"),
+        "1m": (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S"),
+        "3m": (now_dt - timedelta(days=90)).strftime("%Y-%m-%d %H:%M:%S"),
+        "6m": (now_dt - timedelta(days=180)).strftime("%Y-%m-%d %H:%M:%S"),
+        "1y": (now_dt - timedelta(days=365)).strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    week_since = range_cutoffs["7d"]
 
     conn = get_connection()
     cursor = conn.cursor()
@@ -2235,20 +2330,52 @@ def get_admin_analytics() -> dict:
     cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (day_since,))
     dau = cursor.fetchone()["cnt"]
 
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (week_since,))
-    wau = cursor.fetchone()["cnt"]
+    active_users_by_range = {"24h": dau, "all": total_users}
+    new_users_by_range = {"all": total_users}
+    for key, cutoff in range_cutoffs.items():
+        cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (cutoff,))
+        active_users_by_range[key] = cursor.fetchone()["cnt"]
+        cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (cutoff,))
+        new_users_by_range[key] = cursor.fetchone()["cnt"]
 
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (month_since,))
-    mau = cursor.fetchone()["cnt"]
-
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (week_since,))
-    new_users_7d = cursor.fetchone()["cnt"]
+    wau = active_users_by_range["7d"]
+    mau = active_users_by_range["1m"]
+    new_users_7d = new_users_by_range["7d"]
 
     cursor.execute("SELECT COALESCE(SUM(profile_views), 0) AS cnt FROM users")
     total_profile_views = cursor.fetchone()["cnt"]
 
     cursor.execute("SELECT COUNT(*) AS cnt FROM profile_view_events WHERE viewed_at >= ?", (week_since,))
     profile_views_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("""
+        SELECT DATE(viewed_at) AS day, COUNT(*) AS cnt
+        FROM profile_view_events
+        WHERE viewed_at >= '2026-11-24 00:00:00'
+        GROUP BY DATE(viewed_at)
+        ORDER BY day ASC
+    """)
+    profile_views_daily = [{"date": r["day"], "views": r["cnt"]} for r in cursor.fetchall() if r["day"]]
+
+    cursor.execute("""
+        SELECT DATE(created_at) AS day, COUNT(*) AS cnt
+        FROM users
+        WHERE created_at >= '2026-11-24 00:00:00'
+        GROUP BY DATE(created_at)
+        ORDER BY day ASC
+    """)
+    new_users_daily = [{"date": r["day"], "value": r["cnt"]} for r in cursor.fetchall() if r["day"]]
+
+    cursor.execute("""
+        SELECT day, COUNT(DISTINCT user_id) AS cnt FROM (
+            SELECT date AS day, user_id FROM completions WHERE completed = 1 AND date >= '2026-11-24'
+            UNION
+            SELECT DATE(last_seen_at) AS day, id AS user_id FROM users WHERE last_seen_at IS NOT NULL AND last_seen_at >= '2026-11-24 00:00:00'
+        )
+        GROUP BY day
+        ORDER BY day ASC
+    """)
+    active_users_daily = [{"date": r["day"], "value": r["cnt"]} for r in cursor.fetchall() if r["day"]]
 
     cursor.execute("SELECT COUNT(*) AS cnt FROM tasks WHERE is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')")
     total_habits = cursor.fetchone()["cnt"]
@@ -2267,7 +2394,7 @@ def get_admin_analytics() -> dict:
                COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
         FROM users
         ORDER BY COALESCE(profile_views, 0) DESC, id ASC
-        LIMIT 10
+        LIMIT 100
     """)
     top_profiles = [dict(r) for r in cursor.fetchall()]
 
@@ -2276,7 +2403,7 @@ def get_admin_analytics() -> dict:
                COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
         FROM users
         ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC
-        LIMIT 10
+        LIMIT 100
     """)
     recent_users = [dict(r) for r in cursor.fetchall()]
 
@@ -2289,8 +2416,13 @@ def get_admin_analytics() -> dict:
         "wau": wau,
         "mau": mau,
         "new_users_7d": new_users_7d,
+        "new_users_by_range": new_users_by_range,
+        "active_users_by_range": active_users_by_range,
         "total_profile_views": total_profile_views,
         "profile_views_7d": profile_views_7d,
+        "profile_views_daily": profile_views_daily,
+        "new_users_daily": new_users_daily,
+        "active_users_daily": active_users_daily,
         "total_habits": total_habits,
         "total_completions": total_completions,
         "total_checklist_items": total_checklist_items,
@@ -2592,8 +2724,15 @@ def get_admin_analytics() -> dict:
     now_dt = datetime.utcnow()
     online_since = (now_dt - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
     day_since = (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
-    week_since = (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
-    month_since = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+    range_cutoffs = {
+        "1d": (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"),
+        "7d": (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S"),
+        "1m": (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S"),
+        "3m": (now_dt - timedelta(days=90)).strftime("%Y-%m-%d %H:%M:%S"),
+        "6m": (now_dt - timedelta(days=180)).strftime("%Y-%m-%d %H:%M:%S"),
+        "1y": (now_dt - timedelta(days=365)).strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    week_since = range_cutoffs["7d"]
 
     conn = get_connection()
     cursor = conn.cursor()
@@ -2610,20 +2749,52 @@ def get_admin_analytics() -> dict:
     cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (day_since,))
     dau = cursor.fetchone()["cnt"]
 
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (week_since,))
-    wau = cursor.fetchone()["cnt"]
+    active_users_by_range = {"24h": dau, "all": total_users}
+    new_users_by_range = {"all": total_users}
+    for key, cutoff in range_cutoffs.items():
+        cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (cutoff,))
+        active_users_by_range[key] = cursor.fetchone()["cnt"]
+        cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (cutoff,))
+        new_users_by_range[key] = cursor.fetchone()["cnt"]
 
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (month_since,))
-    mau = cursor.fetchone()["cnt"]
-
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (week_since,))
-    new_users_7d = cursor.fetchone()["cnt"]
+    wau = active_users_by_range["7d"]
+    mau = active_users_by_range["1m"]
+    new_users_7d = new_users_by_range["7d"]
 
     cursor.execute("SELECT COALESCE(SUM(profile_views), 0) AS cnt FROM users")
     total_profile_views = cursor.fetchone()["cnt"]
 
     cursor.execute("SELECT COUNT(*) AS cnt FROM profile_view_events WHERE viewed_at >= ?", (week_since,))
     profile_views_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("""
+        SELECT DATE(viewed_at) AS day, COUNT(*) AS cnt
+        FROM profile_view_events
+        WHERE viewed_at >= '2026-11-24 00:00:00'
+        GROUP BY DATE(viewed_at)
+        ORDER BY day ASC
+    """)
+    profile_views_daily = [{"date": r["day"], "views": r["cnt"]} for r in cursor.fetchall() if r["day"]]
+
+    cursor.execute("""
+        SELECT DATE(created_at) AS day, COUNT(*) AS cnt
+        FROM users
+        WHERE created_at >= '2026-11-24 00:00:00'
+        GROUP BY DATE(created_at)
+        ORDER BY day ASC
+    """)
+    new_users_daily = [{"date": r["day"], "value": r["cnt"]} for r in cursor.fetchall() if r["day"]]
+
+    cursor.execute("""
+        SELECT day, COUNT(DISTINCT user_id) AS cnt FROM (
+            SELECT date AS day, user_id FROM completions WHERE completed = 1 AND date >= '2026-11-24'
+            UNION
+            SELECT DATE(last_seen_at) AS day, id AS user_id FROM users WHERE last_seen_at IS NOT NULL AND last_seen_at >= '2026-11-24 00:00:00'
+        )
+        GROUP BY day
+        ORDER BY day ASC
+    """)
+    active_users_daily = [{"date": r["day"], "value": r["cnt"]} for r in cursor.fetchall() if r["day"]]
 
     cursor.execute("SELECT COUNT(*) AS cnt FROM tasks WHERE is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')")
     total_habits = cursor.fetchone()["cnt"]
@@ -2642,7 +2813,7 @@ def get_admin_analytics() -> dict:
                COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
         FROM users
         ORDER BY COALESCE(profile_views, 0) DESC, id ASC
-        LIMIT 10
+        LIMIT 100
     """)
     top_profiles = [dict(r) for r in cursor.fetchall()]
 
@@ -2651,7 +2822,7 @@ def get_admin_analytics() -> dict:
                COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
         FROM users
         ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC
-        LIMIT 10
+        LIMIT 100
     """)
     recent_users = [dict(r) for r in cursor.fetchall()]
 
@@ -2664,8 +2835,13 @@ def get_admin_analytics() -> dict:
         "wau": wau,
         "mau": mau,
         "new_users_7d": new_users_7d,
+        "new_users_by_range": new_users_by_range,
+        "active_users_by_range": active_users_by_range,
         "total_profile_views": total_profile_views,
         "profile_views_7d": profile_views_7d,
+        "profile_views_daily": profile_views_daily,
+        "new_users_daily": new_users_daily,
+        "active_users_daily": active_users_daily,
         "total_habits": total_habits,
         "total_completions": total_completions,
         "total_checklist_items": total_checklist_items,
@@ -3378,10 +3554,20 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
 
     all_time_max_month_count = 0
     all_time_max_month_ym = None
+    all_time_year_totals = {}
     for ym_key, m_cnt in all_time_month_totals.items():
+        y_key = ym_key[:4]
+        all_time_year_totals[y_key] = all_time_year_totals.get(y_key, 0) + m_cnt
         if m_cnt > all_time_max_month_count or (m_cnt == all_time_max_month_count and (all_time_max_month_ym is None or ym_key > all_time_max_month_ym)):
             all_time_max_month_count = m_cnt
             all_time_max_month_ym = ym_key
+
+    all_time_max_year_count = 0
+    all_time_max_year = None
+    for y_key, y_cnt in all_time_year_totals.items():
+        if y_cnt > all_time_max_year_count or (y_cnt == all_time_max_year_count and (all_time_max_year is None or y_key > all_time_max_year)):
+            all_time_max_year_count = y_cnt
+            all_time_max_year = y_key
 
     all_time_longest_streak = 0
     all_time_longest_streak_start = None
@@ -3548,6 +3734,8 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
         "max_month_ym": max_month_ym,
         "all_time_max_month_count": all_time_max_month_count,
         "all_time_max_month_ym": all_time_max_month_ym,
+        "all_time_max_year_count": all_time_max_year_count,
+        "all_time_max_year": all_time_max_year,
         "today_goal_met": (today_str in all_goal_dates)
     }
 
@@ -4470,8 +4658,15 @@ def get_admin_analytics() -> dict:
     now_dt = datetime.utcnow()
     online_since = (now_dt - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
     day_since = (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
-    week_since = (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
-    month_since = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+    range_cutoffs = {
+        "1d": (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"),
+        "7d": (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S"),
+        "1m": (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S"),
+        "3m": (now_dt - timedelta(days=90)).strftime("%Y-%m-%d %H:%M:%S"),
+        "6m": (now_dt - timedelta(days=180)).strftime("%Y-%m-%d %H:%M:%S"),
+        "1y": (now_dt - timedelta(days=365)).strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    week_since = range_cutoffs["7d"]
 
     conn = get_connection()
     cursor = conn.cursor()
@@ -4488,20 +4683,52 @@ def get_admin_analytics() -> dict:
     cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (day_since,))
     dau = cursor.fetchone()["cnt"]
 
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (week_since,))
-    wau = cursor.fetchone()["cnt"]
+    active_users_by_range = {"24h": dau, "all": total_users}
+    new_users_by_range = {"all": total_users}
+    for key, cutoff in range_cutoffs.items():
+        cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (cutoff,))
+        active_users_by_range[key] = cursor.fetchone()["cnt"]
+        cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (cutoff,))
+        new_users_by_range[key] = cursor.fetchone()["cnt"]
 
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (month_since,))
-    mau = cursor.fetchone()["cnt"]
-
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (week_since,))
-    new_users_7d = cursor.fetchone()["cnt"]
+    wau = active_users_by_range["7d"]
+    mau = active_users_by_range["1m"]
+    new_users_7d = new_users_by_range["7d"]
 
     cursor.execute("SELECT COALESCE(SUM(profile_views), 0) AS cnt FROM users")
     total_profile_views = cursor.fetchone()["cnt"]
 
     cursor.execute("SELECT COUNT(*) AS cnt FROM profile_view_events WHERE viewed_at >= ?", (week_since,))
     profile_views_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("""
+        SELECT DATE(viewed_at) AS day, COUNT(*) AS cnt
+        FROM profile_view_events
+        WHERE viewed_at >= '2026-11-24 00:00:00'
+        GROUP BY DATE(viewed_at)
+        ORDER BY day ASC
+    """)
+    profile_views_daily = [{"date": r["day"], "views": r["cnt"]} for r in cursor.fetchall() if r["day"]]
+
+    cursor.execute("""
+        SELECT DATE(created_at) AS day, COUNT(*) AS cnt
+        FROM users
+        WHERE created_at >= '2026-11-24 00:00:00'
+        GROUP BY DATE(created_at)
+        ORDER BY day ASC
+    """)
+    new_users_daily = [{"date": r["day"], "value": r["cnt"]} for r in cursor.fetchall() if r["day"]]
+
+    cursor.execute("""
+        SELECT day, COUNT(DISTINCT user_id) AS cnt FROM (
+            SELECT date AS day, user_id FROM completions WHERE completed = 1 AND date >= '2026-11-24'
+            UNION
+            SELECT DATE(last_seen_at) AS day, id AS user_id FROM users WHERE last_seen_at IS NOT NULL AND last_seen_at >= '2026-11-24 00:00:00'
+        )
+        GROUP BY day
+        ORDER BY day ASC
+    """)
+    active_users_daily = [{"date": r["day"], "value": r["cnt"]} for r in cursor.fetchall() if r["day"]]
 
     cursor.execute("SELECT COUNT(*) AS cnt FROM tasks WHERE is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')")
     total_habits = cursor.fetchone()["cnt"]
@@ -4520,7 +4747,7 @@ def get_admin_analytics() -> dict:
                COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
         FROM users
         ORDER BY COALESCE(profile_views, 0) DESC, id ASC
-        LIMIT 10
+        LIMIT 100
     """)
     top_profiles = [dict(r) for r in cursor.fetchall()]
 
@@ -4529,7 +4756,7 @@ def get_admin_analytics() -> dict:
                COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
         FROM users
         ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC
-        LIMIT 10
+        LIMIT 100
     """)
     recent_users = [dict(r) for r in cursor.fetchall()]
 
@@ -4542,8 +4769,13 @@ def get_admin_analytics() -> dict:
         "wau": wau,
         "mau": mau,
         "new_users_7d": new_users_7d,
+        "new_users_by_range": new_users_by_range,
+        "active_users_by_range": active_users_by_range,
         "total_profile_views": total_profile_views,
         "profile_views_7d": profile_views_7d,
+        "profile_views_daily": profile_views_daily,
+        "new_users_daily": new_users_daily,
+        "active_users_daily": active_users_daily,
         "total_habits": total_habits,
         "total_completions": total_completions,
         "total_checklist_items": total_checklist_items,
@@ -4708,8 +4940,15 @@ def get_admin_analytics() -> dict:
     now_dt = datetime.utcnow()
     online_since = (now_dt - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
     day_since = (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
-    week_since = (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
-    month_since = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+    range_cutoffs = {
+        "1d": (now_dt - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"),
+        "7d": (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S"),
+        "1m": (now_dt - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S"),
+        "3m": (now_dt - timedelta(days=90)).strftime("%Y-%m-%d %H:%M:%S"),
+        "6m": (now_dt - timedelta(days=180)).strftime("%Y-%m-%d %H:%M:%S"),
+        "1y": (now_dt - timedelta(days=365)).strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    week_since = range_cutoffs["7d"]
 
     conn = get_connection()
     cursor = conn.cursor()
@@ -4726,20 +4965,52 @@ def get_admin_analytics() -> dict:
     cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (day_since,))
     dau = cursor.fetchone()["cnt"]
 
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (week_since,))
-    wau = cursor.fetchone()["cnt"]
+    active_users_by_range = {"24h": dau, "all": total_users}
+    new_users_by_range = {"all": total_users}
+    for key, cutoff in range_cutoffs.items():
+        cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (cutoff,))
+        active_users_by_range[key] = cursor.fetchone()["cnt"]
+        cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (cutoff,))
+        new_users_by_range[key] = cursor.fetchone()["cnt"]
 
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE last_seen_at >= ?", (month_since,))
-    mau = cursor.fetchone()["cnt"]
-
-    cursor.execute("SELECT COUNT(*) AS cnt FROM users WHERE created_at >= ?", (week_since,))
-    new_users_7d = cursor.fetchone()["cnt"]
+    wau = active_users_by_range["7d"]
+    mau = active_users_by_range["1m"]
+    new_users_7d = new_users_by_range["7d"]
 
     cursor.execute("SELECT COALESCE(SUM(profile_views), 0) AS cnt FROM users")
     total_profile_views = cursor.fetchone()["cnt"]
 
     cursor.execute("SELECT COUNT(*) AS cnt FROM profile_view_events WHERE viewed_at >= ?", (week_since,))
     profile_views_7d = cursor.fetchone()["cnt"]
+
+    cursor.execute("""
+        SELECT DATE(viewed_at) AS day, COUNT(*) AS cnt
+        FROM profile_view_events
+        WHERE viewed_at >= '2026-11-24 00:00:00'
+        GROUP BY DATE(viewed_at)
+        ORDER BY day ASC
+    """)
+    profile_views_daily = [{"date": r["day"], "views": r["cnt"]} for r in cursor.fetchall() if r["day"]]
+
+    cursor.execute("""
+        SELECT DATE(created_at) AS day, COUNT(*) AS cnt
+        FROM users
+        WHERE created_at >= '2026-11-24 00:00:00'
+        GROUP BY DATE(created_at)
+        ORDER BY day ASC
+    """)
+    new_users_daily = [{"date": r["day"], "value": r["cnt"]} for r in cursor.fetchall() if r["day"]]
+
+    cursor.execute("""
+        SELECT day, COUNT(DISTINCT user_id) AS cnt FROM (
+            SELECT date AS day, user_id FROM completions WHERE completed = 1 AND date >= '2026-11-24'
+            UNION
+            SELECT DATE(last_seen_at) AS day, id AS user_id FROM users WHERE last_seen_at IS NOT NULL AND last_seen_at >= '2026-11-24 00:00:00'
+        )
+        GROUP BY day
+        ORDER BY day ASC
+    """)
+    active_users_daily = [{"date": r["day"], "value": r["cnt"]} for r in cursor.fetchall() if r["day"]]
 
     cursor.execute("SELECT COUNT(*) AS cnt FROM tasks WHERE is_archived = 0 AND LOWER(TRIM(title)) NOT IN ('goal', 'full day')")
     total_habits = cursor.fetchone()["cnt"]
@@ -4758,7 +5029,7 @@ def get_admin_analytics() -> dict:
                COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
         FROM users
         ORDER BY COALESCE(profile_views, 0) DESC, id ASC
-        LIMIT 10
+        LIMIT 100
     """)
     top_profiles = [dict(r) for r in cursor.fetchall()]
 
@@ -4767,7 +5038,7 @@ def get_admin_analytics() -> dict:
                COALESCE(profile_views, 0) AS profile_views, last_seen_at, created_at
         FROM users
         ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC
-        LIMIT 10
+        LIMIT 100
     """)
     recent_users = [dict(r) for r in cursor.fetchall()]
 
@@ -4780,8 +5051,13 @@ def get_admin_analytics() -> dict:
         "wau": wau,
         "mau": mau,
         "new_users_7d": new_users_7d,
+        "new_users_by_range": new_users_by_range,
+        "active_users_by_range": active_users_by_range,
         "total_profile_views": total_profile_views,
         "profile_views_7d": profile_views_7d,
+        "profile_views_daily": profile_views_daily,
+        "new_users_daily": new_users_daily,
+        "active_users_daily": active_users_daily,
         "total_habits": total_habits,
         "total_completions": total_completions,
         "total_checklist_items": total_checklist_items,

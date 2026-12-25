@@ -163,6 +163,21 @@ async function loadHeatmap(renderDOM = true) {
             allTimeMaxMonthLabelEl.textContent = allTimeMaxMonthCount > 0 ? fmtYmLabel(ymStr) : "—";
         }
 
+        const yearCount = Number(data.total_completed_actions ?? 0);
+        const yearLabelStr = String((yearVal === "current" || data.mode === "current") ? new Date().getFullYear() : (data.year || new Date().getFullYear()));
+        const maxYearCountEl = document.getElementById("stat-max-year-count");
+        if (maxYearCountEl) maxYearCountEl.textContent = yearCount;
+        const maxYearLabelEl = document.getElementById("stat-max-year-label");
+        if (maxYearLabelEl) maxYearLabelEl.textContent = yearCount > 0 ? yearLabelStr : "—";
+
+        const allTimeMaxYearCount = Number(data.all_time_max_year_count ?? yearCount ?? 0);
+        const allTimeMaxYearEl = document.getElementById("stat-alltime-max-year-count");
+        if (allTimeMaxYearEl) allTimeMaxYearEl.textContent = allTimeMaxYearCount;
+        const allTimeMaxYearLabelEl = document.getElementById("stat-alltime-max-year-label");
+        if (allTimeMaxYearLabelEl) {
+            allTimeMaxYearLabelEl.textContent = allTimeMaxYearCount > 0 ? String(data.all_time_max_year || new Date().getFullYear()) : "—";
+        }
+
         applySavedHeatmapCardOrder();
 
         const periodLabelText = (yearVal === "current" || data.mode === "current") ? "This Year" : String(data.year);
@@ -532,9 +547,7 @@ function renderHeatmapDayDetails(dateStr) {
                     </div>
                 `).join("")}
                </div>`
-            : `<div class="mt-1.5 pt-1.5 pl-3.5 border-t border-slate-700/50">
-                <div class="text-[11px] text-slate-500 italic">No subtasks</div>
-               </div>`;
+            : "";
 
         return `
             <div class="heatmap-detail-item flex flex-col px-3 py-2 rounded-xl bg-slate-800/70 border border-slate-700/70 text-xs text-slate-100 min-w-0">
@@ -561,7 +574,7 @@ function onHeatmapCellEnter(event, cell) {
 
     heatmapTooltip.innerHTML = `
         <div class="font-bold text-white">${dateFormatted}</div>
-        <div class="text-emerald-400 font-semibold mt-0.5">${count}/${total} Tasks</div>
+        <div class="text-emerald-400 font-semibold mt-0.5">${count} Tasks</div>
     `;
 
     const rect = cell.getBoundingClientRect();
@@ -904,10 +917,9 @@ async function openProfileView(username, pushHistory = true) {
 
         const natRow = document.getElementById("profile-nationality-row");
         const natVal = (pu.nationality || "").trim();
-        const tzVal = (pu.timezone || "").trim();
         if (natRow) natRow.classList.toggle("hidden", !isOwner && !natVal);
         if (natTextEl) {
-            natTextEl.textContent = natVal ? (tzVal ? `${natVal} · ${tzVal}` : natVal) : "Not set";
+            natTextEl.textContent = natVal || "Not set";
             natTextEl.classList.toggle("text-white", Boolean(natVal));
             natTextEl.classList.toggle("text-slate-500", !natVal);
         }
