@@ -90,6 +90,7 @@ function onAuthSuccess(user) {
         adminAnalyticsTab.classList.toggle("hidden", !isAdmin);
         adminAnalyticsTab.classList.toggle("flex", isAdmin);
     }
+    syncAdminDummySwitchUI(user);
     
     hideAuthModal();
     const urlParams = new URLSearchParams(window.location.search);
@@ -648,7 +649,15 @@ function populateCategoryDropdowns(preserveValue = null) {
     const currentVal = preserveValue !== null ? preserveValue : taskCatSelect.value;
     taskCatSelect.innerHTML = "";
 
-    state.categories.forEach(cat => {
+    const inCollab = Boolean(window.isCollabGridActive && window.isCollabGridActive());
+    const catSource = inCollab
+        ? (() => {
+            const existing = window.getActiveCollabCategories ? window.getActiveCollabCategories() : [];
+            return existing.length > 0 ? existing : [{ name: "General", color: "#3b82f6" }];
+        })()
+        : state.categories;
+
+    catSource.forEach(cat => {
         const opt = document.createElement("option");
         opt.value = cat.name;
         opt.textContent = `${cat.name}`;
@@ -656,27 +665,35 @@ function populateCategoryDropdowns(preserveValue = null) {
         taskCatSelect.appendChild(opt);
     });
 
-    if (currentVal && state.categories.some(c => c.name.toLowerCase() === currentVal.toLowerCase())) {
-        const matched = state.categories.find(c => c.name.toLowerCase() === currentVal.toLowerCase());
+    if (currentVal && catSource.some(c => c.name.toLowerCase() === currentVal.toLowerCase())) {
+        const matched = catSource.find(c => c.name.toLowerCase() === currentVal.toLowerCase());
         taskCatSelect.value = matched.name;
-    } else if (state.categories.length > 0) {
-        taskCatSelect.value = state.categories[0].name;
+    } else if (catSource.length > 0) {
+        taskCatSelect.value = catSource[0].name;
     }
 
     onCategorySelectChange(taskCatSelect.value);
+    if (typeof rebuildCustomSelectMenu === "function") {
+        rebuildCustomSelectMenu("task-category-select");
+    }
 }
 
 function renderCategoriesManagerList() {
     const container = document.getElementById("categories-list-container");
     if (!container) return;
 
+    const inCollab = Boolean(window.isCollabGridActive && window.isCollabGridActive());
+    const catList = inCollab
+        ? (window.getActiveCollabCategories ? window.getActiveCollabCategories() : [])
+        : state.categories;
+
     container.innerHTML = "";
-    if (state.categories.length === 0) {
+    if (catList.length === 0) {
         container.innerHTML = `<div class="text-center py-4 text-xs text-slate-500">No categories found. Add one above!</div>`;
         return;
     }
 
-    state.categories.forEach(cat => {
+    catList.forEach(cat => {
         const row = document.createElement("div");
         row.className = "flex items-center justify-between p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 gap-2";
         row.innerHTML = `
@@ -703,8 +720,12 @@ function closeCategoriesModal() {
     document.getElementById("categories-modal").classList.add("hidden");
     const currentSelectedCat = document.getElementById("task-category-select") ? document.getElementById("task-category-select").value : null;
     populateCategoryDropdowns(currentSelectedCat);
-    loadTasks();
-    if (window.loadMatrix) window.loadMatrix();
+    if (window.isCollabGridActive && window.isCollabGridActive()) {
+        if (window.reloadActiveCollabSilent) window.reloadActiveCollabSilent();
+    } else {
+        loadTasks();
+        if (window.loadMatrix) window.loadMatrix();
+    }
 }
 
 async function handleAddCategory() {
@@ -718,8 +739,12 @@ async function handleAddCategory() {
         return;
     }
 
+    const inCollab = Boolean(window.isCollabGridActive && window.isCollabGridActive());
+    const collabId = inCollab && window.getActiveCollabId ? window.getActiveCollabId() : null;
+    const url = (inCollab && collabId) ? `/api/collab/${collabId}/categories` : "/api/categories";
+
     try {
-        const res = await fetch("/api/categories", {
+        const res = await fetch(url, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ name, color })
@@ -728,7 +753,13 @@ async function handleAddCategory() {
         if (json.success) {
             nameInput.value = "";
             showToast(`Category '${name}' added!`, "success");
-            await loadCategories();
+            if (inCollab) {
+                if (window.reloadActiveCollabSilent) await window.reloadActiveCollabSilent();
+                populateCategoryDropdowns(name);
+                renderCategoriesManagerList();
+            } else {
+                await loadCategories();
+            }
         } else {
             showToast(json.error || "Failed to add category", "error");
         }
@@ -738,15 +769,24 @@ async function handleAddCategory() {
 }
 
 async function handleUpdateCategoryColor(id, name, color) {
+    const inCollab = Boolean(window.isCollabGridActive && window.isCollabGridActive());
+    const collabId = inCollab && window.getActiveCollabId ? window.getActiveCollabId() : null;
+    const url = (inCollab && collabId) ? `/api/collab/${collabId}/categories/${id}` : `/api/categories/${id}`;
     try {
-        const res = await fetch(`/api/categories/${id}`, {
+        const res = await fetch(url, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ name, color })
         });
         const json = await res.json();
         if (json.success) {
-            await loadCategories();
+            if (inCollab) {
+                if (window.reloadActiveCollabSilent) await window.reloadActiveCollabSilent();
+                populateCategoryDropdowns();
+                renderCategoriesManagerList();
+            } else {
+                await loadCategories();
+            }
             showToast("Category color updated!", "success");
         }
     } catch (err) {
@@ -758,15 +798,24 @@ async function handleUpdateCategoryName(id, newName, color) {
     const trimmed = newName.trim();
     if (!trimmed) return;
 
+    const inCollab = Boolean(window.isCollabGridActive && window.isCollabGridActive());
+    const collabId = inCollab && window.getActiveCollabId ? window.getActiveCollabId() : null;
+    const url = (inCollab && collabId) ? `/api/collab/${collabId}/categories/${id}` : `/api/categories/${id}`;
     try {
-        const res = await fetch(`/api/categories/${id}`, {
+        const res = await fetch(url, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ name: trimmed, color })
         });
         const json = await res.json();
         if (json.success) {
-            await loadCategories();
+            if (inCollab) {
+                if (window.reloadActiveCollabSilent) await window.reloadActiveCollabSilent();
+                populateCategoryDropdowns(trimmed);
+                renderCategoriesManagerList();
+            } else {
+                await loadCategories();
+            }
             showToast("Category name updated!", "success");
         }
     } catch (err) {
@@ -775,16 +824,25 @@ async function handleUpdateCategoryName(id, newName, color) {
 }
 
 function handleDeleteCategory(id, name) {
+    const inCollab = Boolean(window.isCollabGridActive && window.isCollabGridActive());
+    const collabId = inCollab && window.getActiveCollabId ? window.getActiveCollabId() : null;
+    const url = (inCollab && collabId) ? `/api/collab/${collabId}/categories/${id}` : `/api/categories/${id}`;
     showConfirmModal(
         "Delete Category",
         `Are you sure you want to delete category '${name}'?`,
         async () => {
             try {
-                const res = await fetch(`/api/categories/${id}`, { method: "DELETE" });
+                const res = await fetch(url, { method: "DELETE" });
                 const json = await res.json();
                 if (json.success) {
                     showToast("Category deleted", "info");
-                    await loadCategories();
+                    if (inCollab) {
+                        if (window.reloadActiveCollabSilent) await window.reloadActiveCollabSilent();
+                        populateCategoryDropdowns();
+                        renderCategoriesManagerList();
+                    } else {
+                        await loadCategories();
+                    }
                 } else {
                     showToast(json.error || "Cannot delete category", "error");
                 }
@@ -818,6 +876,12 @@ async function loadThreshold() {
 }
 
 async function updateGoalThreshold(newThreshold) {
+    if (window.isCollabGridActive && window.isCollabGridActive()) {
+        if (window.updateCollabThreshold) {
+            await window.updateCollabThreshold(newThreshold);
+        }
+        return;
+    }
     state.goalThreshold = parseInt(newThreshold);
     const scope = state.gridMode === "yearly" ? "yearly" : "monthly";
     try {
@@ -901,6 +965,7 @@ function switchView(viewName, profileUsername = null, pushHistory = true) {
     }
 
     if (viewName === "matrix") {
+        if (window.loadCollaborations) loadCollaborations(true);
         if (window.loadMatrix) window.loadMatrix();
     } else if (viewName === "today") {
         if (window.loadMonthlyChecklist) loadMonthlyChecklist();
@@ -967,6 +1032,7 @@ function changeMonth(delta) {
     if (state.gridMode === "yearly") {
         state.currentYear = Math.min(maxY, Math.max(minY, state.currentYear + delta));
         updateDateSelects();
+        if (window.refreshActiveCollabIfNeeded && window.refreshActiveCollabIfNeeded()) return;
         if (window.loadMatrix) window.loadMatrix();
         return;
     }
@@ -987,6 +1053,7 @@ function changeMonth(delta) {
         }
     }
     updateDateSelects();
+    if (window.refreshActiveCollabIfNeeded && window.refreshActiveCollabIfNeeded()) return;
     if (window.loadMatrix) window.loadMatrix();
 }
 
@@ -995,6 +1062,7 @@ function jumpToCurrentMonth() {
     state.currentYear = now.getFullYear();
     state.currentMonth = now.getMonth() + 1;
     updateDateSelects();
+    if (window.refreshActiveCollabIfNeeded && window.refreshActiveCollabIfNeeded()) return;
     if (window.loadMatrix) window.loadMatrix();
 }
 
@@ -1004,6 +1072,7 @@ function onDateSelectChange() {
     state.currentMonth = parseInt(monthSelect.value);
     state.currentYear = parseInt(yearSelect.value);
     updateMatrixNavButtons();
+    if (window.refreshActiveCollabIfNeeded && window.refreshActiveCollabIfNeeded()) return;
     if (window.loadMatrix) window.loadMatrix();
 }
 
@@ -1158,6 +1227,9 @@ function populateParentHabitDropdown(selectedId = null) {
     } else if (regularHabits.length > 0) {
         parentSelect.value = regularHabits[0].id;
     }
+    if (typeof rebuildCustomSelectMenu === "function") {
+        rebuildCustomSelectMenu("task-parent-select");
+    }
 }
 
 function updateTaskModalLabels(isSubtask) {
@@ -1288,7 +1360,10 @@ function openAddSubtaskModal(parentId, parentTitle) {
     const parentInfo = document.getElementById("task-parent-info");
     const infoText = document.getElementById("task-parent-info-text");
     if (infoText) {
-        const parentTaskObj = (state.tasks || []).find(t => Number(t.id) === Number(parentId));
+        const taskSource = (window.isCollabGridActive && window.isCollabGridActive() && window.getActiveCollabTasks)
+            ? window.getActiveCollabTasks()
+            : (state.tasks || []);
+        const parentTaskObj = taskSource.find(t => Number(t.id) === Number(parentId));
         const displayParent = parentTitle || (parentTaskObj ? parentTaskObj.title : "Parent task");
         const catSuffix = parentTaskObj && parentTaskObj.category ? ` (${parentTaskObj.category})` : "";
         infoText.innerHTML = `Subtask will be nested under <strong class="text-white">${escapeHtmlSafe(displayParent + catSuffix)}</strong>. Checking it automatically ticks the parent habit.`;
@@ -1785,9 +1860,13 @@ async function handleTaskSubmit(event) {
         payload.category = document.getElementById("task-category-select").value;
     }
 
+    const inCollab = Boolean(window.isCollabGridActive && window.isCollabGridActive());
+    const collabId = inCollab && window.getActiveCollabId ? window.getActiveCollabId() : null;
+    const taskList = inCollab && window.getActiveCollabTasks ? window.getActiveCollabTasks() : (state.tasks || []);
+
     const normTitle = title.toLowerCase();
     const editingId = taskId ? Number(taskId) : null;
-    const duplicateTask = (state.tasks || []).find(t => {
+    const duplicateTask = taskList.find(t => {
         if (editingId && Number(t.id) === editingId) return false;
         if ((t.title || "").trim().toLowerCase() !== normTitle) return false;
         if (payload.parent_id) {
@@ -1797,7 +1876,7 @@ async function handleTaskSubmit(event) {
     });
     if (duplicateTask) {
         if (payload.parent_id) {
-            const parentTask = (state.tasks || []).find(t => Number(t.id) === payload.parent_id);
+            const parentTask = taskList.find(t => Number(t.id) === payload.parent_id);
             const parentName = parentTask && parentTask.title ? parentTask.title.trim() : "parent task";
             showToast(`A subtask named '${duplicateTask.title}' already exists under '${parentName}'.`, "error");
         } else {
@@ -1809,7 +1888,14 @@ async function handleTaskSubmit(event) {
 
     try {
         let res;
-        if (taskId) {
+        if (inCollab && collabId) {
+            const url = taskId ? `/api/collab/${collabId}/tasks/${taskId}` : `/api/collab/${collabId}/tasks`;
+            res = await fetch(url, {
+                method: taskId ? "PUT" : "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+        } else if (taskId) {
             res = await fetch(`/api/tasks/${taskId}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
@@ -1827,9 +1913,13 @@ async function handleTaskSubmit(event) {
         if (data.success) {
             showToast(taskId ? (parentId ? "Subtask updated!" : "Task updated!") : (parentId ? "Subtask created!" : "Task created!"), "success");
             closeTaskModal(true);
-            await loadTasks();
-            if (window.loadMatrix) window.loadMatrix();
-            if (state.activeView === "today" && window.loadMonthlyChecklist) loadMonthlyChecklist();
+            if (inCollab) {
+                if (window.reloadActiveCollabSilent) await window.reloadActiveCollabSilent();
+            } else {
+                await loadTasks();
+                if (window.loadMatrix) window.loadMatrix();
+                if (state.activeView === "today" && window.loadMonthlyChecklist) loadMonthlyChecklist();
+            }
         } else {
             showToast(data.error || "Failed to save task", "error");
         }
@@ -1842,9 +1932,13 @@ function handleTaskDelete() {
     const taskId = document.getElementById("task-id-input").value;
     if (!taskId) return;
 
+    const inCollab = Boolean(window.isCollabGridActive && window.isCollabGridActive());
+    const collabId = inCollab && window.getActiveCollabId ? window.getActiveCollabId() : null;
+    const taskList = inCollab && window.getActiveCollabTasks ? window.getActiveCollabTasks() : (state.tasks || []);
+
     const isSubtask = Boolean(document.getElementById("task-parent-id-input")?.value);
     const subtaskCount = !isSubtask
-        ? (state.tasks || []).filter(t => Number(t.parent_id) === Number(taskId)).length
+        ? taskList.filter(t => Number(t.parent_id) === Number(taskId)).length
         : 0;
 
     let message = isSubtask
@@ -1859,14 +1953,19 @@ function handleTaskDelete() {
         message,
         async () => {
             try {
-                const res = await fetch(`/api/tasks/${taskId}`, { method: "DELETE" });
+                const delUrl = (inCollab && collabId) ? `/api/collab/${collabId}/tasks/${taskId}` : `/api/tasks/${taskId}`;
+                const res = await fetch(delUrl, { method: "DELETE" });
                 const data = await res.json();
                 if (data.success) {
                     showToast(isSubtask ? "Subtask removed" : "Task removed", "info");
                     closeTaskModal(true);
-                    await loadTasks();
-                    if (window.loadMatrix) window.loadMatrix();
-                    if (state.activeView === "today" && window.loadMonthlyChecklist) loadMonthlyChecklist();
+                    if (inCollab) {
+                        if (window.reloadActiveCollabSilent) await window.reloadActiveCollabSilent();
+                    } else {
+                        await loadTasks();
+                        if (window.loadMatrix) window.loadMatrix();
+                        if (state.activeView === "today" && window.loadMonthlyChecklist) loadMonthlyChecklist();
+                    }
                 } else {
                     showToast(data.error || "Could not delete task", "error");
                 }
@@ -2354,6 +2453,10 @@ const CUSTOM_SELECT_IDS = [
     "checklist-move-year",
     "settings-start-year-select",
     "public-edit-nationality",
+    "grid-collab-select",
+    "collab-task-parent",
+    "task-category-select",
+    "task-parent-select",
     ...RANGE_SELECT_IDS
 ];
 
@@ -2393,7 +2496,7 @@ function initCustomSelects() {
         select.classList.add("hidden");
 
         const isCompact = selectId === "goal-threshold-select";
-        const isRangeSelect = RANGE_SELECT_IDS.includes(selectId) || selectId === "settings-start-year-select" || selectId === "public-edit-nationality" || ["checklist-add-month", "checklist-add-year", "checklist-move-month", "checklist-move-year"].includes(selectId);
+        const isRangeSelect = RANGE_SELECT_IDS.includes(selectId) || selectId === "settings-start-year-select" || selectId === "public-edit-nationality" || ["checklist-add-month", "checklist-add-year", "checklist-move-month", "checklist-move-year", "task-category-select", "task-parent-select"].includes(selectId);
         const isFixedMenu = isCompact || isRangeSelect;
         const oldMenu = document.getElementById(`${selectId}-menu`);
         if (oldMenu) oldMenu.remove();
@@ -2411,14 +2514,20 @@ function initCustomSelects() {
         trigger.id = `${selectId}-trigger`;
         if (isCompact) {
             trigger.className = "custom-select-trigger gp-compact-trigger bg-amber-500/10 text-amber-300 text-[11px] font-bold rounded-md px-1.5 py-0.5 border border-amber-500/30 flex items-center gap-1 hover:bg-amber-500/20 transition-colors cursor-pointer";
+        } else if (selectId === "task-category-select") {
+            trigger.className = "custom-select-trigger custom-range-trigger w-full h-10 pl-8 pr-3 rounded-xl bg-slate-950 hover:bg-slate-900 border border-slate-800 text-white text-sm leading-normal font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer";
+        } else if (selectId === "task-parent-select") {
+            trigger.className = "custom-select-trigger custom-range-trigger w-full h-10 px-3 rounded-xl bg-slate-950 hover:bg-slate-900 border border-slate-800 text-white text-sm leading-normal font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer";
         } else if (isRangeSelect) {
             trigger.className = "custom-select-trigger custom-range-trigger w-full h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-white text-xs leading-normal font-medium flex items-center justify-between gap-1.5 transition-colors cursor-pointer";
         } else if (selectId === "matrix-month-select" || selectId === "checklist-month-select") {
-            trigger.className = "custom-select-trigger w-[68px] md:w-[128px] h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
+            trigger.className = "custom-select-trigger w-full sm:w-[68px] md:w-[128px] h-7 sm:h-9 px-2 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
         } else if (selectId === "heatmap-task-filter") {
             trigger.className = "custom-select-trigger w-full sm:w-[205px] h-7 sm:h-9 px-2 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-1 sm:gap-2 transition-colors cursor-pointer";
         } else if (selectId === "heatmap-year-select") {
             trigger.className = "custom-select-trigger w-[78px] sm:w-[104px] h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
+        } else if (selectId === "grid-collab-select") {
+            trigger.className = "custom-select-trigger w-full sm:w-[220px] h-7 sm:h-9 px-2 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-1 sm:gap-2 transition-colors cursor-pointer";
         } else {
             trigger.className = "custom-select-trigger w-auto h-7 sm:h-9 px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
         }
@@ -2477,6 +2586,7 @@ function initCustomSelects() {
 
 function closeAllCustomSelectMenus() {
     document.querySelectorAll(".custom-select-menu").forEach(m => m.classList.add("hidden"));
+    document.getElementById("collab-actions-menu")?.classList.add("hidden");
     const catMenu = document.getElementById("category-filter-menu");
     if (catMenu && !catMenu.classList.contains("hidden")) {
         catMenu.classList.add("hidden");
@@ -2486,15 +2596,18 @@ function closeAllCustomSelectMenus() {
 
 // ----------------- Category Multi-Filter ----------------- //
 
-function getCategoryFilterStorageKey() {
+let activeCategoryFilterTarget = "goals"; // "goals" or "archive"
+
+function getCategoryFilterStorageKey(target = "goals") {
     const uid = (state.user && state.user.id) || (state.currentUser && state.currentUser.id) || "anon";
     const scope = state.gridMode === "yearly" ? "yearly" : "monthly";
-    return `goalplanner_hidden_categories_${uid}_${scope}`;
+    const prefix = target === "archive" ? "goalplanner_hidden_archive_categories" : "goalplanner_hidden_categories";
+    return `${prefix}_${uid}_${scope}`;
 }
 
-function getHiddenCategorySet() {
+function getHiddenCategorySet(target = "goals") {
     try {
-        const raw = localStorage.getItem(getCategoryFilterStorageKey());
+        const raw = localStorage.getItem(getCategoryFilterStorageKey(target));
         return new Set((raw ? JSON.parse(raw) : []).map(c => String(c).trim().toLowerCase()));
     } catch (e) {
         return new Set();
@@ -2502,28 +2615,73 @@ function getHiddenCategorySet() {
 }
 window.getHiddenCategorySet = getHiddenCategorySet;
 
-function setHiddenCategorySet(set) {
+function setHiddenCategorySet(set, target = "goals") {
     try {
-        localStorage.setItem(getCategoryFilterStorageKey(), JSON.stringify([...set]));
+        localStorage.setItem(getCategoryFilterStorageKey(target), JSON.stringify([...set]));
     } catch (e) {}
+}
+
+function getActiveFilterCategoriesList() {
+    const inCollab = Boolean(window.isCollabGridActive && window.isCollabGridActive());
+    return inCollab
+        ? (window.getActiveCollabCategories ? window.getActiveCollabCategories() : [])
+        : (state.categories.length > 0 ? state.categories : [{ name: "General", color: "#3b82f6" }]);
+}
+
+function syncFilterButtonBadge(btnEl, cats, hiddenSet, forceShow = false) {
+    if (!btnEl) return;
+    const badgeEl = btnEl.querySelector(".category-filter-badge");
+    const allSelected = cats.every(cat => !hiddenSet.has(cat.name.trim().toLowerCase()));
+    const hiddenActiveCount = cats.filter(cat => hiddenSet.has(cat.name.trim().toLowerCase())).length;
+    const selectedCount = cats.length - hiddenActiveCount;
+    const showBadge = forceShow || !allSelected;
+
+    if (badgeEl) {
+        if (cats.length > 0 && showBadge) {
+            badgeEl.textContent = String(selectedCount);
+            badgeEl.classList.remove("hidden");
+        } else {
+            badgeEl.classList.add("hidden");
+        }
+    }
+    btnEl.classList.toggle("category-filter-active", !allSelected && cats.length > 0);
+    if (!allSelected && cats.length > 0) {
+        btnEl.classList.add("border-blue-500/40", "bg-blue-500/10", "text-blue-400");
+        btnEl.classList.remove("bg-slate-800", "border-slate-700/60", "text-slate-300");
+    } else {
+        btnEl.classList.remove("border-blue-500/40", "bg-blue-500/10", "text-blue-400");
+        btnEl.classList.add("bg-slate-800", "border-slate-700/60", "text-slate-300");
+    }
 }
 
 function renderCategoryFilterMenu() {
     const list = document.getElementById("category-filter-list");
-    const badge = document.getElementById("category-filter-badge");
-    const btn = document.getElementById("category-filter-btn");
     if (!list) return;
 
-    const hiddenSet = getHiddenCategorySet();
-    const cats = state.categories.length > 0
-        ? state.categories
-        : [{ name: "General", color: "#3b82f6" }];
+    const inCollab = Boolean(window.isCollabGridActive && window.isCollabGridActive());
+    const cats = getActiveFilterCategoriesList();
+    const target = activeCategoryFilterTarget === "archive" ? "archive" : "goals";
+    const hiddenSet = getHiddenCategorySet(target);
 
-    const allSelected = cats.every(cat => !hiddenSet.has(cat.name.trim().toLowerCase()));
-    const hiddenActiveCount = cats.filter(cat => hiddenSet.has(cat.name.trim().toLowerCase())).length;
-    const selectedCount = cats.length - hiddenActiveCount;
+    const menu = document.getElementById("category-filter-menu");
+    const isMenuOpen = menu && !menu.classList.contains("hidden");
+
+    // Sync GOALS and ARCHIVE filter buttons independently
+    const goalsBtn = document.getElementById("category-filter-btn");
+    const archiveBtn = document.getElementById("archive-category-filter-btn");
+    syncFilterButtonBadge(goalsBtn, cats, getHiddenCategorySet("goals"), isMenuOpen && target === "goals");
+    syncFilterButtonBadge(archiveBtn, cats, getHiddenCategorySet("archive"), isMenuOpen && target === "archive");
 
     list.innerHTML = "";
+    if (inCollab && cats.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "px-3.5 py-2.5 text-xs text-slate-500 text-center whitespace-nowrap";
+        empty.textContent = "No categories yet";
+        list.appendChild(empty);
+        return;
+    }
+
+    const allSelected = cats.every(cat => !hiddenSet.has(cat.name.trim().toLowerCase()));
 
     // 'All' option at top
     const allItem = document.createElement("button");
@@ -2554,36 +2712,44 @@ function renderCategoryFilterMenu() {
         `;
         list.appendChild(item);
     });
-
-    const menu = document.getElementById("category-filter-menu");
-    const isMenuOpen = menu && !menu.classList.contains("hidden");
-    const showBadge = isMenuOpen || !allSelected;
-
-    document.querySelectorAll(".category-filter-badge").forEach(badgeEl => {
-        if (showBadge) {
-            badgeEl.textContent = String(selectedCount);
-            badgeEl.classList.remove("hidden");
-        } else {
-            badgeEl.classList.add("hidden");
-        }
-    });
-    document.querySelectorAll(".category-filter-btn").forEach(btnEl => {
-        btnEl.classList.toggle("category-filter-active", !allSelected);
-        if (!allSelected) {
-            btnEl.classList.add("border-blue-500/40", "bg-blue-500/10", "text-blue-400");
-            btnEl.classList.remove("bg-slate-800", "border-slate-700/60", "text-slate-300");
-        } else {
-            btnEl.classList.remove("border-blue-500/40", "bg-blue-500/10", "text-blue-400");
-            btnEl.classList.add("bg-slate-800", "border-slate-700/60", "text-slate-300");
-        }
-    });
 }
+async function toggleAdminDummyProfile() {
+    try {
+        const res = await fetch("/api/admin/switch-dummy", { method: "POST" });
+        const json = await res.json();
+        if (res.ok && json.success) {
+            try { localStorage.setItem("goalplanner_active_grid_collab", "personal"); } catch (e) {}
+            window.location.href = "/";
+        } else if (window.showToast) {
+            showToast(json.error || "Could not switch profile.", "error");
+        }
+    } catch (err) {
+        if (window.showToast) showToast("Network error switching profile.", "error");
+    }
+}
+
+function syncAdminDummySwitchUI(user) {
+    const btn = document.getElementById("admin-dummy-switch-btn");
+    const label = document.getElementById("admin-dummy-switch-label");
+    if (!btn) return;
+    const canShow = Boolean(user && (user.is_admin || user.is_dummy_session));
+    btn.classList.toggle("hidden", !canShow);
+    if (label && canShow) {
+        label.textContent = user.is_dummy_session ? "Back to Admin" : "Dummy Profile";
+    }
+    if (window.lucide && canShow) lucide.createIcons();
+}
+
+window.toggleAdminDummyProfile = toggleAdminDummyProfile;
+window.syncAdminDummySwitchUI = syncAdminDummySwitchUI;
+
 window.renderCategoryFilterMenu = renderCategoryFilterMenu;
 
-function toggleCategoryFilterMenu(event, triggerEl) {
+function toggleCategoryFilterMenu(event, triggerEl, target = "goals") {
     if (event) event.stopPropagation();
+    activeCategoryFilterTarget = target === "archive" ? "archive" : "goals";
     const menu = document.getElementById("category-filter-menu");
-    const btn = triggerEl || document.getElementById("category-filter-btn");
+    const btn = triggerEl || document.getElementById(activeCategoryFilterTarget === "archive" ? "archive-category-filter-btn" : "category-filter-btn");
     if (!menu || !btn) return;
     const wasHidden = menu.classList.contains("hidden");
     closeAllCustomSelectMenus();
@@ -2603,17 +2769,16 @@ function toggleCategoryFilterMenu(event, triggerEl) {
 
 function toggleAllCategories(event) {
     if (event) event.stopPropagation();
-    const cats = state.categories.length > 0
-        ? state.categories
-        : [{ name: "General", color: "#3b82f6" }];
-    const hiddenSet = getHiddenCategorySet();
+    const target = activeCategoryFilterTarget === "archive" ? "archive" : "goals";
+    const cats = getActiveFilterCategoriesList();
+    const hiddenSet = getHiddenCategorySet(target);
     const allSelected = cats.every(cat => !hiddenSet.has(cat.name.trim().toLowerCase()));
 
     if (allSelected) {
         const nextSet = new Set(cats.map(cat => cat.name.trim().toLowerCase()));
-        setHiddenCategorySet(nextSet);
+        setHiddenCategorySet(nextSet, target);
     } else {
-        setHiddenCategorySet(new Set());
+        setHiddenCategorySet(new Set(), target);
     }
     renderCategoryFilterMenu();
     if (window.rerenderMatrix) window.rerenderMatrix();
@@ -2621,22 +2786,23 @@ function toggleAllCategories(event) {
 
 function toggleCategoryFilter(categoryName, event) {
     if (event) event.stopPropagation();
+    const target = activeCategoryFilterTarget === "archive" ? "archive" : "goals";
     const key = String(categoryName || "").trim().toLowerCase();
     if (!key) return;
-    const hiddenSet = getHiddenCategorySet();
+    const hiddenSet = getHiddenCategorySet(target);
     if (hiddenSet.has(key)) {
         hiddenSet.delete(key);
     } else {
         hiddenSet.add(key);
     }
-    setHiddenCategorySet(hiddenSet);
+    setHiddenCategorySet(hiddenSet, target);
     renderCategoryFilterMenu();
     if (window.rerenderMatrix) window.rerenderMatrix();
 }
 
 function resetCategoryFilter(event) {
     if (event) event.stopPropagation();
-    setHiddenCategorySet(new Set());
+    setHiddenCategorySet(new Set(), activeCategoryFilterTarget === "archive" ? "archive" : "goals");
     renderCategoryFilterMenu();
     if (window.rerenderMatrix) window.rerenderMatrix();
 }
@@ -2708,11 +2874,21 @@ function showToast(message, type = "info") {
 
 // ----------------- User Menu, Profile, Account & Appearance ----------------- //
 
+function closeAllHeaderPopovers(exceptId = null) {
+    ["profile-search-popover", "notifications-popover", "user-dropdown-menu"].forEach(id => {
+        if (id === exceptId) return;
+        const el = document.getElementById(id);
+        if (el) el.classList.add("hidden");
+    });
+}
+window.closeAllHeaderPopovers = closeAllHeaderPopovers;
+
 function toggleUserMenu(event) {
     if (event) event.stopPropagation();
     const menu = document.getElementById("user-dropdown-menu");
     if (!menu) return;
     const isHidden = menu.classList.contains("hidden");
+    closeAllHeaderPopovers(isHidden ? "user-dropdown-menu" : null);
     if (isHidden) {
         menu.classList.remove("hidden");
         if (window.lucide) lucide.createIcons();
@@ -2758,11 +2934,21 @@ function getActiveProfileSearchInput() {
 function openProfileSearchSuggestions() {
     const pop = document.getElementById("profile-search-popover");
     if (!pop) return;
-    const userMenu = document.getElementById("user-dropdown-menu");
-    if (userMenu) userMenu.classList.add("hidden");
-    pop.classList.remove("hidden");
+    closeAllHeaderPopovers("profile-search-popover");
     const inp = getActiveProfileSearchInput();
-    fetchAndRenderProfileSearch(inp ? inp.value : "");
+    const val = (inp ? inp.value : "").trim();
+    const list = document.getElementById("profile-search-suggestions");
+    if (!val) {
+        if (list) list.innerHTML = "";
+        if (window.innerWidth >= 640) {
+            pop.classList.add("hidden");
+        } else {
+            pop.classList.remove("hidden");
+        }
+        return;
+    }
+    pop.classList.remove("hidden");
+    fetchAndRenderProfileSearch(val);
 }
 
 function toggleProfileSearchMenu(event) {
@@ -2784,8 +2970,19 @@ function onProfileSearchInput(val) {
     if (dInp && dInp.value !== val) dInp.value = val;
     if (mInp && mInp.value !== val) mInp.value = val;
     clearTimeout(profileSearchTimer);
+    const trimmed = (val || "").trim();
+    const pop = document.getElementById("profile-search-popover");
+    const list = document.getElementById("profile-search-suggestions");
+    if (!trimmed) {
+        if (list) list.innerHTML = "";
+        if (pop && window.innerWidth >= 640) {
+            pop.classList.add("hidden");
+        }
+        return;
+    }
+    if (pop) pop.classList.remove("hidden");
     profileSearchTimer = setTimeout(() => {
-        fetchAndRenderProfileSearch(val);
+        fetchAndRenderProfileSearch(trimmed);
     }, 150);
 }
 

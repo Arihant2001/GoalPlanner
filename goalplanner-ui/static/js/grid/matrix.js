@@ -10,6 +10,10 @@ function getClientLocalTodayStr() {
 window.getClientLocalTodayStr = getClientLocalTodayStr;
 
 async function loadMatrix() {
+    if (window.isCollabGridActive && window.isCollabGridActive()) {
+        if (window.refreshActiveCollabIfNeeded) window.refreshActiveCollabIfNeeded();
+        return;
+    }
     const table = document.getElementById("matrix-table");
     if (!table) return;
 
@@ -389,7 +393,10 @@ function computeDayRegularDoneCount(taskRows, dayIndex, archivedRows = [], isYea
 }
 
 function renderMatrix(data, isRefitPass = false) {
+    currentMatrixData = data;
+    const isCollab = Boolean(data && data.is_collab);
     const table = document.getElementById("matrix-table");
+    if (!table) return;
     const numDays = data.num_days;
     const days = data.days;
     const taskRows = data.matrix;
@@ -411,7 +418,7 @@ function renderMatrix(data, isRefitPass = false) {
             pRow.total_completed = pRow.cells.filter(Boolean).length;
         });
     }
-    const hiddenCategories = window.getHiddenCategorySet ? window.getHiddenCategorySet() : new Set();
+    const hiddenCategories = window.getHiddenCategorySet ? window.getHiddenCategorySet("goals") : new Set();
 
     const hiddenParentIds = new Set();
     taskRows.forEach(r => {
@@ -664,7 +671,7 @@ function renderMatrix(data, isRefitPass = false) {
         const rightStickyClass = isSubtask 
             ? "sticky-summary-col border-l border-b border-slate-800/60" 
             : "sticky-summary-col border-l border-b border-slate-800/60 bg-slate-900 group-hover:bg-slate-800/80";
-        const draggableAttr = `draggable="true" data-task-id="${task.id}" data-parent-id="${task.parent_id || ''}" data-row-index="${rowIndex}" ondragstart="onTaskDragStart(event)" ondragover="onTaskDragOver(event)" ondragleave="onTaskDragLeave(event)" ondrop="onTaskDrop(event)" ondragend="onTaskDragEnd(event)"`;
+        const draggableAttr = isCollab ? '' : `draggable="true" data-task-id="${task.id}" data-parent-id="${task.parent_id || ''}" data-row-index="${rowIndex}" ondragstart="onTaskDragStart(event)" ondragover="onTaskDragOver(event)" ondragleave="onTaskDragLeave(event)" ondrop="onTaskDrop(event)" ondragend="onTaskDragEnd(event)"`;
 
         html += `<tr id="task-row-${task.id}" class="${rowClass} ${hiddenClass} transition-colors group" ${draggableAttr}>`;
 
@@ -674,7 +681,7 @@ function renderMatrix(data, isRefitPass = false) {
             <td class="${leftStickyClass} px-2 py-2 transition-colors" style="border-left: 3.5px solid ${taskBorderColor} !important;">
                 <div class="flex items-center justify-between gap-1">
                     <div class="flex items-center gap-1.5 overflow-hidden flex-1 min-w-0 ${isSubtask ? 'pl-4' : ''}">
-                        <div class="drag-handle p-1 text-slate-500 hover:text-white rounded transition-colors flex items-center justify-center opacity-40 group-hover:opacity-100 flex-shrink-0" title="${isSubtask ? 'Drag to reorder subtask position' : 'Drag to reorder task position'}">
+                        <div class="drag-handle p-1 text-slate-500 hover:text-white rounded transition-colors flex items-center justify-center opacity-40 group-hover:opacity-100 flex-shrink-0" title="${isCollab ? 'Shared task' : (isSubtask ? 'Drag to reorder subtask position' : 'Drag to reorder task position')}">
                             <i data-lucide="grip-vertical" class="w-3.5 h-3.5"></i>
                         </div>
                         ${isSubtask ? `<i data-lucide="corner-down-right" class="w-3.5 h-3.5 text-blue-400/80 flex-shrink-0"></i>` : ''}
@@ -713,20 +720,28 @@ function renderMatrix(data, isRefitPass = false) {
                 return;
             }
 
+            const attrBy = (row.attribution && row.attribution[d.date]) ? String(row.attribution[d.date]) : "";
+            const currentUname = (window.state && window.state.user && window.state.user.username) ? String(window.state.user.username).toLowerCase() : "";
+            const isLockedByOther = Boolean(isCollab && isDone && attrBy && currentUname && attrBy.toLowerCase() !== currentUname);
+            const cellTitle = isLockedByOther
+                ? `Checked by @${attrBy} (only @${attrBy} can edit)`
+                : (attrBy ? `Checked by @${attrBy} on ${d.date}` : `${task.title} on ${d.date}`);
+
             html += `
                 <td class="text-center p-0 matrix-day-cell ${cellStickyClass} ${weekendCellClass} ${todayCellClass}">
                     <div class="w-full h-full py-1.5 px-0.5 flex items-center justify-center">
                         <input type="checkbox" 
                             draggable="false"
-                            class="matrix-checkbox" 
+                            class="matrix-checkbox ${isLockedByOther ? 'cursor-not-allowed opacity-75' : ''}" 
                             ${isDone ? "checked" : ""} 
+                            ${isLockedByOther ? "disabled" : ""}
                             data-task-id="${task.id}" 
                             data-date="${d.date}" 
                             data-row-index="${rowIndex}" 
                             data-day-index="${dayIndex}"
                             onchange="onMatrixCellChange(this)"
                             style="${(isDone && !isSubtask) ? `background-color: ${task.color || '#3b82f6'}; border-color: ${task.color || '#3b82f6'};` : ''}"
-                            title="${task.title} on ${d.date}">
+                            title="${cellTitle.replace(/"/g, '&quot;')}">
                     </div>
                 </td>
             `;
@@ -741,6 +756,10 @@ function renderMatrix(data, isRefitPass = false) {
 
         html += `</tr>`;
     });
+
+    if (!isMinimized && isCollab && regularHabits.length === 0) {
+        html += `<tr><td colspan="${numDays + 2}" class="p-0"><div class="sticky left-0 py-10 px-4 text-center text-xs text-slate-500" style="width: ${widths.containerWidth}px; max-width: 100%;">No shared tasks yet. Click <strong class="text-slate-300">Task</strong> to create one.</div></td></tr>`;
+    }
 
     html += `</tbody>`;
     table.innerHTML = html;
@@ -781,7 +800,7 @@ function renderArchiveGrid(data, widths, isYearlyMode) {
     const allArchivedRows = data.archived_matrix || [];
     const scope = data.scope || "monthly";
     const minimized = isArchiveGridMinimized(scope);
-    const hiddenCategories = window.getHiddenCategorySet ? window.getHiddenCategorySet() : new Set();
+    const hiddenCategories = window.getHiddenCategorySet ? window.getHiddenCategorySet("archive") : new Set();
 
     const visibleArchivedRows = allArchivedRows.filter(row => {
         const t = row.task;
@@ -826,7 +845,7 @@ function renderArchiveGrid(data, widths, isYearlyMode) {
                 </button>
                 <div class="flex items-center gap-1 flex-shrink-0">
                     <span class="text-[10px] text-slate-400 px-1.5 py-0.5 rounded bg-slate-800 font-medium whitespace-nowrap">${archCountLabel}</span>
-                    <button type="button" onclick="toggleCategoryFilterMenu(event, this)" class="category-filter-btn h-5 px-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-slate-300 text-[10px] font-medium flex items-center gap-1 transition-colors cursor-pointer flex-shrink-0" title="Filter tasks by category">
+                    <button type="button" id="archive-category-filter-btn" onclick="toggleCategoryFilterMenu(event, this, 'archive')" class="category-filter-btn h-5 px-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-slate-300 text-[10px] font-medium flex items-center gap-1 transition-colors cursor-pointer flex-shrink-0" title="Filter archived tasks by category">
                         <i data-lucide="filter" class="w-3 h-3"></i>
                         <span class="category-filter-badge hidden text-[10px] font-bold leading-none">0</span>
                     </button>
@@ -866,7 +885,7 @@ function renderArchiveGrid(data, widths, isYearlyMode) {
     html += `<tbody class="divide-y divide-slate-800/60">`;
     if (!minimized) {
         if (visibleArchivedRows.length === 0) {
-            html += `<tr><td colspan="${numDays + 2}" class="text-center py-5 text-xs text-slate-500">No tasks archived for this period.</td></tr>`;
+            html += `<tr><td colspan="${numDays + 2}" class="p-0"><div class="sticky left-0 py-5 px-4 text-center text-xs text-slate-500" style="width: ${widths.containerWidth}px; max-width: 100%;">No tasks archived for this period.</div></td></tr>`;
         } else {
             const collapsedSet = getCollapsedSubtaskSet();
             const archivedParentIds = new Set(
@@ -1016,9 +1035,15 @@ function syncMatrixHorizontalScroll() {
 }
 
 async function onMatrixCellChange(checkbox) {
-    const numDays = (currentMatrixData && currentMatrixData.num_days) || 31;
     const taskId = parseInt(checkbox.dataset.taskId);
     const dateStr = checkbox.dataset.date;
+    if (currentMatrixData && currentMatrixData.is_collab) {
+        if (window.toggleCollabCell) {
+            await window.toggleCollabCell(taskId, dateStr, checkbox);
+        }
+        return;
+    }
+    const numDays = (currentMatrixData && currentMatrixData.num_days) || 31;
     const rowIndex = parseInt(checkbox.dataset.rowIndex);
     const dayIndex = parseInt(checkbox.dataset.dayIndex);
     const isChecked = checkbox.checked;
@@ -1445,6 +1470,7 @@ async function onFixedRowDrop(e) {
 }
 
 window.loadMatrix = loadMatrix;
+window.renderMatrix = renderMatrix;
 window.onTaskDragStart = onTaskDragStart;
 window.onTaskDragOver = onTaskDragOver;
 window.onTaskDragLeave = onTaskDragLeave;

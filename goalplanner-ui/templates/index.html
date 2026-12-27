@@ -32,8 +32,8 @@
     </script>
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
-    <link rel="stylesheet" href="/static/css/components.css?v=13.1">
-    <link rel="stylesheet" href="/static/css/style.css?v=13.1">
+    <link rel="stylesheet" href="/static/css/components.css?v=13.58">
+    <link rel="stylesheet" href="/static/css/style.css?v=13.58">
     <script>
         try {
             if (localStorage.getItem("goalplanner_grid_mode") === "yearly") {
@@ -93,7 +93,7 @@
                         <i data-lucide="search" class="w-3.5 h-3.5 text-blue-400 absolute left-3 pointer-events-none"></i>
                         <input type="text" id="profile-search-input" autocomplete="off" placeholder="Search profile" onfocus="openProfileSearchSuggestions()" oninput="onProfileSearchInput(this.value)" onkeydown="onProfileSearchKeydown(event)" class="h-9 w-48 xl:w-64 2xl:w-72 bg-slate-800/70 hover:bg-slate-800 border border-slate-700/60 rounded-xl pl-8 pr-3 text-xs font-medium text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
                     </div>
-                    <div id="profile-search-popover" class="hidden fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 w-[calc(100vw-24px)] sm:w-72 max-w-xs rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-2.5 sm:p-2 z-50">
+                    <div id="profile-search-popover" class="hidden fixed sm:absolute right-3 sm:left-0 sm:right-0 top-14 sm:top-full sm:mt-2 w-[calc(100vw-24px)] sm:w-full max-w-xs sm:max-w-none rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-2.5 sm:p-2 z-50">
                         <div class="sm:hidden relative mb-2">
                             <i data-lucide="search" class="w-3.5 h-3.5 text-blue-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
                             <input type="text" id="profile-search-input-mobile" autocomplete="off" placeholder="Search name or username..." oninput="onProfileSearchInput(this.value)" onkeydown="onProfileSearchKeydown(event)" class="w-full h-9 bg-slate-950 border border-slate-800 rounded-xl pl-8 pr-3 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500">
@@ -101,8 +101,41 @@
                         <div id="profile-search-suggestions" class="space-y-1 max-h-60 overflow-y-auto custom-scrollbar"></div>
                     </div>
                 </div>
+                <!-- Notifications Bell (Collaboration Invites) -->
+                <div id="notifications-header-wrap" class="relative flex items-center">
+                    <button id="notifications-header-btn" type="button" onclick="toggleNotificationsPopover(event)" aria-label="Notifications" title="Notifications"
+                        class="relative h-9 w-9 rounded-xl bg-slate-800/70 hover:bg-slate-800 border border-slate-700/60 text-slate-400 hover:text-white flex items-center justify-center shadow-sm transition-all cursor-pointer">
+                        <i data-lucide="bell" class="w-4 h-4"></i>
+                        <span id="notifications-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center leading-none shadow">0</span>
+                    </button>
+
+                    <!-- Notifications Dropdown -->
+                    <div id="notifications-popover" class="hidden fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-14 sm:top-full sm:mt-2 w-auto sm:w-80 rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl z-50 overflow-hidden">
+                        <div class="px-2.5 py-2 border-b border-slate-800 flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-1 bg-slate-950/70 p-0.5 rounded-xl border border-slate-800/80 min-w-0">
+                                <button type="button" data-notif-tab="collab" onclick="setNotificationsTab('collab', event)" class="notif-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-600 text-white transition-all cursor-pointer flex items-center gap-1">
+                                    <span>Collab</span>
+                                    <span id="notif-tab-count-collab" class="hidden min-w-[14px] h-3.5 px-1 rounded-full bg-white/20 text-[9px] font-bold flex items-center justify-center leading-none">0</span>
+                                </button>
+                                <button type="button" data-notif-tab="social" onclick="setNotificationsTab('social', event)" class="notif-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white transition-all cursor-pointer flex items-center gap-1">
+                                    <span>Social</span>
+                                </button>
+                                <button type="button" data-notif-tab="updates" onclick="setNotificationsTab('updates', event)" class="notif-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white transition-all cursor-pointer flex items-center gap-1">
+                                    <span>Updates</span>
+                                </button>
+                            </div>
+                            <button id="notifications-mark-read-btn" type="button" onclick="markAllNotificationsRead(event)" class="p-1.5 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-slate-800 transition-colors cursor-pointer flex-shrink-0" title="Mark all as read" aria-label="Mark all as read">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h10"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m16 17 2 2 4-4"/></svg>
+                            </button>
+                        </div>
+                        <div id="notifications-list" class="max-h-72 overflow-y-auto custom-scrollbar divide-y divide-slate-800/70">
+                            <div class="px-4 py-6 text-center text-xs text-slate-500">No new notifications</div>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Streak Badge with Hover Card -->
-                <div id="streak-header-badge" class="flex relative group items-center">
+                <div id="streak-header-badge" onclick="if (window.closeAllHeaderPopovers) window.closeAllHeaderPopovers(null)" class="flex relative group items-center">
                     <div id="streak-pill" class="h-9 px-2.5 sm:px-3 rounded-xl bg-slate-800/70 border border-slate-700/60 text-slate-400 flex items-center gap-1.5 text-sm font-bold shadow-sm cursor-default transition-all">
                         <i id="streak-flame-icon" data-lucide="flame" class="w-4 h-4 text-slate-400 transition-colors"></i>
                         <span id="streak-counter-text">0</span>
@@ -135,6 +168,10 @@
                             <i data-lucide="user" class="w-4 h-4 text-blue-400"></i>
                             <span>Profile</span>
                         </button>
+                        <button id="collab-new-btn" type="button" onclick="closeUserMenu(); openCollabCreateModal()" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="users" class="w-4 h-4 text-indigo-400"></i>
+                            <span>Collab</span>
+                        </button>
                         <button type="button" onclick="closeUserMenu(); openAccountModal()" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
                             <i data-lucide="shield" class="w-4 h-4 text-amber-400"></i>
                             <span>Account</span>
@@ -151,6 +188,10 @@
                             <i data-lucide="settings" class="w-4 h-4 text-sky-400"></i>
                             <span>Settings</span>
                         </button>
+                        <button id="admin-dummy-switch-btn" type="button" onclick="closeUserMenu(); toggleAdminDummyProfile()" class="hidden user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-amber-400 hover:bg-amber-500/10 flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="user-check" class="w-4 h-4 text-amber-400"></i>
+                            <span id="admin-dummy-switch-label">Dummy Profile</span>
+                        </button>
                         <div class="my-1 border-t border-slate-800"></div>
                         <button type="button" onclick="closeUserMenu(); handleAuthLogout()" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-semibold text-red-400 hover:bg-red-500/10 flex items-center gap-2.5 transition-colors">
                             <i data-lucide="log-out" class="w-4 h-4 text-red-400"></i>
@@ -165,10 +206,18 @@
     <!-- Controls Bar: Month / Year Navigation and Add Task (Always Visible / Sticky with Header) -->
     <div id="matrix-controls-sticky-wrap" class="gp-controls-wrap">
         <div class="gp-controls-inner">
-            <div id="matrix-controls-bar" class="gp-middle-bar">
+            <div id="matrix-controls-bar" class="gp-middle-bar !flex-wrap sm:!flex-nowrap !gap-2 sm:!gap-3">
                 
-                <!-- Date Selector (Left) -->
-                <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <!-- Collab / Grid Dropdown (Row 1 Left on mobile, Leftmost on desktop) -->
+                <div class="order-1 flex items-center flex-1 sm:flex-none min-w-0">
+                    <select id="grid-collab-select" onchange="onGridCollabSelectChange(this.value)" aria-label="Select grid" class="bg-slate-800 text-white font-semibold text-xs sm:text-sm rounded-lg sm:rounded-xl px-2.5 py-1.5 border border-slate-700">
+                        <option value="personal">My Grid</option>
+                    </select>
+                </div>
+
+                <!-- Date Navigation (Row 2 full-width on mobile, after dropdown on desktop) -->
+                <div class="order-3 sm:order-2 w-full sm:w-auto flex items-center justify-start gap-1.5 sm:gap-2 min-w-0">
+
                     <!-- Monthly / Yearly Segmented Pill Toggle -->
                     <div id="grid-mode-toggle" class="flex-shrink-0 h-7 sm:h-9 p-0.5 sm:p-1 gap-0.5 sm:gap-1 rounded-lg sm:rounded-xl bg-slate-800/80 border border-slate-700/60 flex items-center text-[11px] sm:text-xs font-semibold leading-none">
                         <button type="button" id="grid-mode-btn-monthly" onclick="onGridModeChange('monthly')" class="grid-mode-btn active h-full px-1.5 md:px-2.5 rounded-md sm:rounded-lg flex items-center justify-center leading-none transition-all bg-blue-600 text-white shadow-sm" title="Daily Grid">
@@ -185,7 +234,7 @@
                         <i data-lucide="chevron-left" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
                     </button>
                     
-                    <div class="flex items-center gap-1.5 sm:gap-2">
+                    <div class="flex flex-1 sm:flex-none items-center gap-1.5 sm:gap-2 min-w-0">
                         <select id="matrix-month-select" onchange="onDateSelectChange()" class="bg-slate-800 text-white font-semibold text-sm rounded-xl px-3 py-1.5 border border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer">
                             <option value="1">January</option>
                             <option value="2">February</option>
@@ -212,17 +261,39 @@
                         <i data-lucide="chevron-right" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
                     </button>
 
-                    <button id="matrix-today-btn" type="button" onclick="jumpToCurrentMonth()" class="flex-shrink-0 h-7 sm:h-9 text-[11px] sm:text-xs leading-none px-1.5 sm:px-3 rounded-lg sm:rounded-xl bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 font-medium border border-blue-500/20 flex items-center justify-center transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none">
+                    <button id="matrix-today-btn" type="button" onclick="jumpToCurrentMonth()" class="ml-auto sm:ml-0 flex-shrink-0 h-7 sm:h-9 text-[11px] sm:text-xs leading-none px-2 sm:px-3 rounded-lg sm:rounded-xl bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 font-medium border border-blue-500/20 flex items-center justify-center transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none">
                         Today
                     </button>
                 </div>
 
-                <!-- Add Task Button (Right, hidden on mobile in favor of floating '+' button) -->
-                <div class="hidden sm:flex flex-shrink-0 items-center">
-                    <button onclick="openAddTaskModal()" class="h-7 sm:h-9 px-2 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/70 text-[11px] sm:text-sm leading-none font-medium flex items-center gap-1.5 transition-all active:scale-95">
-                        <i data-lucide="plus" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-400"></i>
-                        <span>Add</span>
-                    </button>
+                <!-- Right Controls: Collaboration 3-dots Menu (Row 1 Right on mobile, Rightmost on desktop) -->
+                <div class="order-2 sm:order-3 flex flex-shrink-0 items-center gap-1.5 sm:gap-2 ml-auto">
+                    <div id="collab-actions-menu-wrap" class="hidden relative flex items-center flex-shrink-0">
+                        <button id="collab-actions-btn" type="button" onclick="toggleCollabActionsMenu(event)" class="h-7 sm:h-9 px-2 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700/70 text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap cursor-pointer" title="Edit Collaboration" aria-label="Edit Collaboration">
+                            <svg class="w-4 h-4 text-indigo-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+                                <circle cx="9" cy="7" r="4"/>
+                                <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                                <path d="M21.378 14.626a1 1 0 0 0-3.004-3.004l-4.01 4.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/>
+                            </svg>
+                            <span>Edit Collab</span>
+                        </button>
+                        <div id="collab-actions-menu" class="hidden absolute right-0 top-full mt-1.5 w-44 rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl py-1.5 z-50">
+                            <button type="button" onclick="closeCollabActionsMenu(); openCollabInviteModal()" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors cursor-pointer">
+                                <i data-lucide="user-plus" class="w-4 h-4 text-emerald-400"></i>
+                                <span>Invite</span>
+                            </button>
+                            <button type="button" onclick="closeCollabActionsMenu(); openCollabMembersModal()" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors cursor-pointer">
+                                <i data-lucide="users" class="w-4 h-4 text-blue-400"></i>
+                                <span id="collab-menu-members-label">Members</span>
+                            </button>
+                            <div class="my-1 border-t border-slate-800"></div>
+                            <button type="button" onclick="closeCollabActionsMenu(); leaveCurrentCollab()" class="w-full px-3.5 py-2 text-left text-xs font-semibold text-red-400 hover:bg-red-500/10 flex items-center gap-2.5 transition-colors cursor-pointer">
+                                <i data-lucide="log-out" class="w-4 h-4 text-red-400"></i>
+                                <span>Leave</span>
+                            </button>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -303,10 +374,10 @@
     <main class="flex-1 max-w-[1550px] w-full mx-auto px-4 sm:px-6 pt-0 pb-20 sm:pb-6">
 
         <!-- ================= VIEW 1: MONTHLY GRID MATRIX ================= -->
-        <section id="view-matrix" class="space-y-2.5">
+        <section id="view-matrix" class="flex flex-col gap-2.5">
 
-            <!-- Spreadsheet Grid Container -->
-            <div class="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden isolate relative z-0">
+            <!-- Spreadsheet Grid Container (Shared by Personal & Collaboration Grids) -->
+            <div id="personal-grid-card" class="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden isolate relative z-0">
                 <div id="matrix-scroll-wrapper" class="overflow-x-auto relative custom-scrollbar">
                     <table id="matrix-table" class="text-left text-xs sm:text-sm select-none">
                         <!-- Dynamically filled by matrix.js -->
@@ -322,10 +393,11 @@
                     </table>
                 </div>
             </div>
-            <!-- Mobile Floating Add Button -->
-            <button id="matrix-mobile-fab" type="button" onclick="openAddTaskModal()" aria-label="Add Task" title="Add Task"
-                class="sm:hidden fixed bottom-5 right-5 z-40 w-12 h-12 rounded-full bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center shadow-lg shadow-blue-600/35 transition-all active:scale-95">
-                <i data-lucide="plus" class="w-6 h-6"></i>
+            <!-- Floating Add Button (adds task/subtask to the currently opened grid) -->
+            <button id="matrix-fab-add-btn" type="button" onclick="openActiveGridAddTaskModal()" aria-label="Add Task" title="Add task or subtask to current grid"
+                class="fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-40 w-12 h-12 sm:w-auto sm:h-11 sm:px-4 rounded-full bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center gap-2 shadow-lg shadow-blue-600/35 border border-blue-400/20 transition-all active:scale-95 cursor-pointer">
+                <i data-lucide="plus" class="w-6 h-6 sm:w-5 sm:h-5"></i>
+                <span class="hidden sm:inline text-sm font-semibold">Task</span>
             </button>
         </section>
 
@@ -988,10 +1060,160 @@
             document.documentElement.classList.remove("checklist-view-init");
         }
     </script>
-    <script src="/static/js/core/app.js?v=13.1"></script>
-    <script src="/static/js/grid/matrix.js?v=13.1"></script>
-    <script src="/static/js/checklist/checklist.js?v=13.1"></script>
-    <script src="/static/js/profile/heatmap.js?v=13.1"></script>
+    <!-- Collab Create Modal -->
+    <div id="collab-create-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <div class="p-2 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                        <i data-lucide="users" class="w-4 h-4"></i>
+                    </div>
+                    New Collaboration
+                </h3>
+                <button type="button" onclick="closeCollabCreateModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div id="collab-create-error" class="hidden p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs"></div>
+            <form onsubmit="submitCollabCreate(event)" class="space-y-3">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Collab Title *</label>
+                    <input type="text" id="collab-create-name" required maxlength="20" placeholder="e.g., Fitness Group" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white capitalize placeholder:normal-case focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div class="relative">
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Invite Members <span class="text-slate-500 font-normal">(optional)</span></label>
+                    <input type="text" id="collab-create-members" autocomplete="off" oninput="onCollabMemberSearchInput(this.value)" onkeydown="onCollabMemberSearchKeydown(event)" placeholder="Search by username or name..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <div id="collab-member-suggestions" class="hidden absolute left-0 right-0 mt-1 max-h-44 overflow-y-auto custom-scrollbar rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl z-30 divide-y divide-slate-800/70"></div>
+                    <div id="collab-selected-members" class="hidden mt-2 flex flex-wrap gap-1.5 max-h-24 overflow-y-auto custom-scrollbar pr-1"></div>
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeCollabCreateModal()" class="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800">Cancel</button>
+                    <button type="submit" id="collab-create-btn" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white">Create</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Collab Leave Modal (smart 1 / 2 / 3+ member handling) -->
+    <div id="collab-leave-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeCollabLeaveModal()">
+        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-start gap-3">
+                <div class="p-2 rounded-xl bg-red-500/10 text-red-400 border border-red-500/20 flex-shrink-0">
+                    <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+                </div>
+                <div class="min-w-0">
+                    <h3 class="text-base font-bold text-white">Leave Collaboration?</h3>
+                    <p id="collab-leave-message" class="text-xs text-slate-300 mt-1 leading-relaxed"></p>
+                </div>
+            </div>
+            <div id="collab-leave-error" class="hidden p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs"></div>
+            <div id="collab-leave-admin-picker" class="hidden space-y-2">
+                <label class="block text-xs font-semibold text-slate-300">New Admin *</label>
+                <div class="relative">
+                    <input type="text" id="collab-leave-admin-input" autocomplete="off" onfocus="onCollabLeaveAdminSearch(this.value)" oninput="onCollabLeaveAdminSearch(this.value)" placeholder="Search member to make Admin..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <div id="collab-leave-admin-suggestions" class="hidden absolute left-0 right-0 mt-1 max-h-44 overflow-y-auto custom-scrollbar rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl z-30 divide-y divide-slate-800/70"></div>
+                </div>
+                <div id="collab-leave-selected-admin" class="hidden"></div>
+            </div>
+            <div class="flex items-center justify-end gap-2 pt-2">
+                <button type="button" onclick="closeCollabLeaveModal()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 cursor-pointer">Cancel</button>
+                <button type="button" id="collab-leave-confirm-btn" onclick="confirmLeaveCollab()" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-bold text-white cursor-pointer">Leave</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Collab Members Modal -->
+    <div id="collab-members-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeCollabMembersModal()">
+        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <div class="p-2 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                        <i data-lucide="users" class="w-4 h-4"></i>
+                    </div>
+                    <span id="collab-members-modal-title">Members</span>
+                </h3>
+                <button type="button" onclick="closeCollabMembersModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div id="collab-members-modal-list" class="max-h-72 overflow-y-auto custom-scrollbar space-y-2"></div>
+        </div>
+    </div>
+
+    <!-- Collab Invite Modal -->
+    <div id="collab-invite-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <div class="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        <i data-lucide="user-plus" class="w-4 h-4"></i>
+                    </div>
+                    <span id="collab-invite-modal-title">Invite Collaborators</span>
+                </h3>
+                <button type="button" onclick="closeCollabInviteModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div id="collab-invite-error" class="hidden p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs"></div>
+            <form onsubmit="submitCollabInvite(event)" class="space-y-3">
+                <div class="relative">
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Members *</label>
+                    <input type="text" id="collab-invite-username" autocomplete="off" oninput="onCollabInviteSearchInput(this.value)" onkeydown="onCollabInviteSearchKeydown(event)" placeholder="Search by username or name..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <div id="collab-invite-suggestions" class="hidden absolute left-0 right-0 mt-1 max-h-44 overflow-y-auto custom-scrollbar rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl z-30 divide-y divide-slate-800/70"></div>
+                    <div id="collab-invite-selected-members" class="hidden mt-2 flex flex-wrap gap-1.5 max-h-24 overflow-y-auto custom-scrollbar pr-1"></div>
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeCollabInviteModal()" class="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800">Cancel</button>
+                    <button type="submit" id="collab-invite-submit-btn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white">Send Invite</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Collab Add Task Modal -->
+    <div id="collab-task-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <div class="p-2 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                        <i data-lucide="list-plus" class="w-4 h-4"></i>
+                    </div>
+                    <span id="collab-task-modal-heading">Add Shared Task</span>
+                </h3>
+                <button type="button" onclick="closeCollabTaskModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div id="collab-task-error" class="hidden p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs"></div>
+            <form onsubmit="submitCollabTask(event)" class="space-y-3">
+                <input type="hidden" id="collab-task-edit-id" value="">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Task Title *</label>
+                    <input type="text" id="collab-task-title" required maxlength="80" placeholder="e.g., Morning Run" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div id="collab-task-parent-group">
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Parent Task (optional, for subtask)</label>
+                    <select id="collab-task-parent" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white">
+                        <option value="">None (Main Task)</option>
+                    </select>
+                </div>
+                <div class="flex items-center justify-between gap-2 pt-2">
+                    <button type="button" id="collab-task-delete-btn" class="hidden px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/25 text-xs font-semibold transition-all">Delete</button>
+                    <div class="flex items-center gap-2 ml-auto">
+                        <button type="button" onclick="closeCollabTaskModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">Cancel</button>
+                        <button type="submit" id="collab-task-submit-btn" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white shadow-lg shadow-blue-600/20">Add Task</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="/static/js/core/user_search.js?v=13.58"></script>
+    <script src="/static/js/core/app.js?v=13.58"></script>
+    <script src="/static/js/grid/matrix.js?v=13.58"></script>
+    <script src="/static/js/checklist/checklist.js?v=13.58"></script>
+    <script src="/static/js/profile/heatmap.js?v=13.58"></script>
+    <script src="/static/js/collab/collab.js?v=13.58"></script>
     <script>
         document.addEventListener("DOMContentLoaded", () => {
             lucide.createIcons();

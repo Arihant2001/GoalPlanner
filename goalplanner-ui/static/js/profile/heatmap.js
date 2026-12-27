@@ -320,7 +320,7 @@ function renderHeatmapGrid(data, localToday) {
                 } else {
                     const colorClass = colorClasses[day.level] || colorClasses[0];
                     gridHtml += `
-                        <div class="heatmap-day-cell rounded-sm cursor-pointer transition-transform hover:scale-125 ${colorClass}"
+                        <div class="heatmap-day-cell rounded-sm cursor-pointer ${colorClass}"
                             style="width: var(--hm-cell-size, 12px); height: var(--hm-cell-size, 12px);"
                             data-date="${day.date}"
                             data-count="${day.count}"
@@ -509,6 +509,8 @@ function renderHeatmapDayDetails(dateStr) {
             const grp = {
                 id: item.task_id,
                 title: item.title,
+                left_collab: Boolean(item.left_collab),
+                collab_status: item.collab_status || "left",
                 subtasks: []
             };
             groups.push(grp);
@@ -525,6 +527,8 @@ function renderHeatmapDayDetails(dateStr) {
                 parentGrp = {
                     id: item.parent_id,
                     title: item.parent_title || "Parent Task",
+                    left_collab: Boolean(item.left_collab),
+                    collab_status: item.collab_status || "left",
                     subtasks: []
                 };
                 groups.push(parentGrp);
@@ -538,11 +542,22 @@ function renderHeatmapDayDetails(dateStr) {
 
     gridEl.innerHTML = groups.map(grp => {
         const safeParentTitle = escapeHeatmapHtml(grp.title);
+        const isLeft = Boolean(grp.left_collab);
+        const cardCls = isLeft
+            ? "bg-red-500/10 border-red-500/35 text-red-300"
+            : "bg-slate-800/70 border-slate-700/70 text-slate-100";
+        const dotCls = isLeft ? "bg-red-400" : "bg-emerald-400";
+        const arrowCls = isLeft ? "text-red-400/80" : "text-emerald-400/80";
+        const borderCls = isLeft ? "border-red-500/25" : "border-slate-700/50";
+        const titleAttr = isLeft
+            ? ` title="${grp.collab_status === "deleted" ? "This collaboration was deleted" : "You left this collaboration"}"`
+            : "";
+
         const subtasksHtml = grp.subtasks.length > 0
-            ? `<div class="mt-1.5 pt-1.5 pl-3.5 border-t border-slate-700/50 space-y-1">
+            ? `<div class="mt-1.5 pt-1.5 pl-3.5 border-t ${borderCls} space-y-1">
                 ${grp.subtasks.map(st => `
-                    <div class="flex items-center gap-1.5 text-[11px] text-slate-300 min-w-0">
-                        <span class="text-emerald-400/80 flex-shrink-0">↳</span>
+                    <div class="flex items-center gap-1.5 text-[11px] ${isLeft ? "text-red-300/90" : "text-slate-300"} min-w-0">
+                        <span class="${arrowCls} flex-shrink-0">↳</span>
                         <span class="truncate">${escapeHeatmapHtml(st)}</span>
                     </div>
                 `).join("")}
@@ -550,9 +565,9 @@ function renderHeatmapDayDetails(dateStr) {
             : "";
 
         return `
-            <div class="heatmap-detail-item flex flex-col px-3 py-2 rounded-xl bg-slate-800/70 border border-slate-700/70 text-xs text-slate-100 min-w-0">
+            <div${titleAttr} class="heatmap-detail-item flex flex-col px-3 py-2 rounded-xl border text-xs min-w-0 ${cardCls}">
                 <div class="flex items-center gap-2 min-w-0">
-                    <span class="w-2 h-2 rounded-full bg-emerald-400 flex-shrink-0"></span>
+                    <span class="w-2 h-2 rounded-full ${dotCls} flex-shrink-0"></span>
                     <span class="font-semibold truncate">${safeParentTitle}</span>
                 </div>
                 ${subtasksHtml}

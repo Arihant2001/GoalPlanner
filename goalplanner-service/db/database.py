@@ -47,9 +47,10 @@ DEFAULT_CATEGORIES = [
 
 def get_connection():
     os.makedirs(DB_DIR, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=15.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
 def init_db():
@@ -367,6 +368,121 @@ def init_db():
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_settings_user_key ON settings(user_id, key)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_daily_summaries_user_date ON daily_summaries(user_id, date)")
 
+    # Collaborations (shared grids with strict membership isolation)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS collaborations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        created_by INTEGER NOT NULL,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE CASCADE
+    )
+    """)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS collaboration_members (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        collaboration_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        role TEXT NOT NULL DEFAULT 'member',
+        status TEXT NOT NULL DEFAULT 'pending',
+        invited_by INTEGER DEFAULT NULL,
+        joined_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(collaboration_id, user_id),
+        FOREIGN KEY (collaboration_id) REFERENCES collaborations (id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+    )
+    """)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS collab_categories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        collaboration_id INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        color TEXT DEFAULT '#64748b',
+        sort_order INTEGER DEFAULT 0,
+        UNIQUE(collaboration_id, name),
+        FOREIGN KEY (collaboration_id) REFERENCES collaborations (id) ON DELETE CASCADE
+    )
+    """)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS collab_tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        collaboration_id INTEGER NOT NULL,
+        parent_id INTEGER DEFAULT NULL,
+        title TEXT NOT NULL,
+        category TEXT DEFAULT NULL,
+        color TEXT DEFAULT '#3b82f6',
+        icon TEXT DEFAULT 'check',
+        target_frequency TEXT DEFAULT 'daily',
+        sort_order INTEGER DEFAULT 0,
+        is_archived INTEGER DEFAULT 0,
+        scope TEXT NOT NULL DEFAULT 'monthly',
+        created_by INTEGER DEFAULT NULL,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (collaboration_id) REFERENCES collaborations (id) ON DELETE CASCADE,
+        FOREIGN KEY (parent_id) REFERENCES collab_tasks (id) ON DELETE CASCADE
+    )
+    """)
+    cursor.execute("PRAGMA table_info(collab_tasks)")
+    collab_task_cols = {r[1] for r in cursor.fetchall()}
+    if "scope" not in collab_task_cols:
+        cursor.execute("ALTER TABLE collab_tasks ADD COLUMN scope TEXT NOT NULL DEFAULT 'monthly'")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_collab_tasks_scope ON collab_tasks(collaboration_id, scope, is_archived)")
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS collab_completions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        collaboration_id INTEGER NOT NULL,
+        task_id INTEGER NOT NULL,
+        date TEXT NOT NULL,
+        completed INTEGER DEFAULT 1,
+        updated_by INTEGER DEFAULT NULL,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(collaboration_id, task_id, date),
+        FOREIGN KEY (collaboration_id) REFERENCES collaborations (id) ON DELETE CASCADE,
+        FOREIGN KEY (task_id) REFERENCES collab_tasks (id) ON DELETE CASCADE
+    )
+    """)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS collab_settings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        collaboration_id INTEGER NOT NULL,
+        key TEXT NOT NULL,
+        value TEXT NOT NULL,
+        UNIQUE(collaboration_id, key),
+        FOREIGN KEY (collaboration_id) REFERENCES collaborations (id) ON DELETE CASCADE
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_collab_members_user ON collaboration_members(user_id, status)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_collab_tasks_cid ON collab_tasks(collaboration_id, is_archived)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_collab_comp_cid_date ON collab_completions(collaboration_id, date)")
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS notifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        type TEXT NOT NULL,
+        message TEXT NOT NULL,
+        is_read INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read, id DESC)")
+
+    # Compact snapshot table preserving heatmap history after a user leaves or deletes a collaboration
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS collab_activity_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        collab_name TEXT NOT NULL,
+        task_title TEXT NOT NULL,
+        parent_title TEXT DEFAULT NULL,
+        date TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'left',
+        FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_collab_history_user_date ON collab_activity_history(user_id, date)")
+
     # Ensure Goal task icon is set to 'target'
     cursor.execute("UPDATE tasks SET icon = 'target' WHERE LOWER(TRIM(title)) = 'goal'")
     
@@ -526,7 +642,7 @@ def search_users(query: str = "", limit: int = 5):
     else:
         escaped = clean_q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         like_any = f"%{escaped}%"
-        like_prefix = f"{escaped}%"
+        q_low = clean_q.lower()
         cursor.execute("""
         SELECT username, COALESCE(NULLIF(TRIM(display_name), ''), username) AS display_name
         FROM users
@@ -534,14 +650,20 @@ def search_users(query: str = "", limit: int = 5):
            OR LOWER(COALESCE(display_name, '')) LIKE LOWER(?) ESCAPE '\\'
         ORDER BY
             CASE
-                WHEN LOWER(username) = LOWER(?) THEN 0
-                WHEN LOWER(username) LIKE LOWER(?) ESCAPE '\\' THEN 1
-                WHEN LOWER(COALESCE(display_name, '')) LIKE LOWER(?) ESCAPE '\\' THEN 2
-                ELSE 3
-            END,
-            id DESC
+                WHEN INSTR(LOWER(COALESCE(NULLIF(TRIM(display_name), ''), username)), ?) > 0
+                     AND INSTR(LOWER(username), ?) > 0
+                THEN MIN(
+                    INSTR(LOWER(COALESCE(NULLIF(TRIM(display_name), ''), username)), ?),
+                    INSTR(LOWER(username), ?)
+                )
+                WHEN INSTR(LOWER(COALESCE(NULLIF(TRIM(display_name), ''), username)), ?) > 0
+                THEN INSTR(LOWER(COALESCE(NULLIF(TRIM(display_name), ''), username)), ?)
+                ELSE INSTR(LOWER(username), ?)
+            END ASC,
+            LOWER(COALESCE(NULLIF(TRIM(display_name), ''), username)) ASC,
+            LOWER(username) ASC
         LIMIT ?
-        """, (like_any, like_any, clean_q, like_prefix, like_prefix, safe_limit))
+        """, (like_any, like_any, q_low, q_low, q_low, q_low, q_low, q_low, q_low, safe_limit))
     rows = [dict(r) for r in cursor.fetchall()]
     conn.close()
     return rows
@@ -563,15 +685,58 @@ def update_user_password(user_id, password_hash):
     return True
 
 
+def get_or_create_admin_dummy_user() -> dict:
+    """Get or create the dedicated dummy profile used by the app admin for testing."""
+    import secrets
+    from werkzeug.security import generate_password_hash
+
+    dummy_username = "demo.tester"
+    conn = get_connection()
+    cursor = conn.cursor()
+    row = cursor.execute(
+        "SELECT id, username, display_name FROM users WHERE LOWER(username) = LOWER(?)",
+        (dummy_username,),
+    ).fetchone()
+    if row:
+        conn.close()
+        return dict(row)
+
+    unusable_hash = generate_password_hash(secrets.token_urlsafe(32))
+    cursor.execute(
+        """
+        INSERT INTO users (username, display_name, password_hash, has_password)
+        VALUES (?, 'Demo Tester', ?, 0)
+        """,
+        (dummy_username, unusable_hash),
+    )
+    uid = cursor.lastrowid
+    conn.commit()
+    conn.close()
+    seed_user_defaults(uid)
+    return {"id": uid, "username": dummy_username, "display_name": "Demo Tester"}
+
+
 def delete_user_account(user_id: int) -> bool:
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("DELETE FROM password_reset_tokens WHERE user_id = ?", (user_id,))
     cursor.execute("DELETE FROM active_visitors WHERE user_id = ? OR watching_user_id = ?", (user_id, user_id))
     cursor.execute("DELETE FROM profile_view_events WHERE profile_user_id = ?", (user_id,))
+    # Transfer ownership or remove empty collaborations before deleting user
+    collab_rows = cursor.execute("SELECT collaboration_id FROM collaboration_members WHERE user_id = ?", (user_id,)).fetchall()
+    cursor.execute("DELETE FROM collaboration_members WHERE user_id = ?", (user_id,))
+    for cr in collab_rows:
+        cid = cr["collaboration_id"]
+        rem = cursor.execute("SELECT id, user_id FROM collaboration_members WHERE collaboration_id = ? ORDER BY id ASC LIMIT 1", (cid,)).fetchone()
+        if not rem:
+            cursor.execute("DELETE FROM collaborations WHERE id = ?", (cid,))
+        else:
+            cursor.execute("UPDATE collaborations SET created_by = ? WHERE id = ? AND created_by = ?", (rem["user_id"], cid, user_id))
+            cursor.execute("UPDATE collaboration_members SET role = 'owner' WHERE id = ?", (rem["id"],))
     cursor.execute("DELETE FROM checklist_items WHERE user_id = ?", (user_id,))
     cursor.execute("DELETE FROM task_archives WHERE user_id = ?", (user_id,))
     cursor.execute("DELETE FROM completions WHERE user_id = ?", (user_id,))
+    cursor.execute("DELETE FROM collab_activity_history WHERE user_id = ?", (user_id,))
     cursor.execute("DELETE FROM daily_summaries WHERE user_id = ?", (user_id,))
     cursor.execute("DELETE FROM tasks WHERE user_id = ?", (user_id,))
     cursor.execute("DELETE FROM categories WHERE user_id = ?", (user_id,))
@@ -3447,6 +3612,40 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
     for r in cursor.fetchall():
         day_rows.setdefault(r["date"], []).append((r["task_id"], r["parent_id"]))
 
+    # Also include collaboration tasks ticked by this user (only when unfiltered overall heatmap)
+    collab_completion_rows = []
+    collab_history_rows = []
+    if not task_id and not category:
+        cursor.execute("""
+        SELECT cc.date, cc.collaboration_id, ct.id AS task_id, ct.parent_id,
+               ct.title, p.title AS parent_title, c.name AS collab_name
+        FROM collab_completions cc
+        JOIN collab_tasks ct ON cc.task_id = ct.id AND ct.collaboration_id = cc.collaboration_id
+        LEFT JOIN collab_tasks p ON ct.parent_id = p.id
+        JOIN collaborations c ON cc.collaboration_id = c.id
+        JOIN collaboration_members cm ON cm.collaboration_id = cc.collaboration_id AND cm.user_id = ? AND cm.status = 'accepted'
+        WHERE cc.updated_by = ? AND cc.completed = 1 AND cc.date >= ? AND cc.date <= ?
+          AND ct.is_archived = 0 AND LOWER(TRIM(ct.title)) NOT IN ('goal', 'full day')
+        ORDER BY (ct.parent_id IS NOT NULL), ct.sort_order ASC, ct.id
+        """, (user_id, user_id, start_date, end_date))
+        collab_completion_rows = cursor.fetchall()
+        for cr in collab_completion_rows:
+            cid = cr["collaboration_id"]
+            ns_tid = f"collab_{cid}_{cr['task_id']}"
+            ns_pid = f"collab_{cid}_{cr['parent_id']}" if cr["parent_id"] else None
+            day_rows.setdefault(cr["date"], []).append((ns_tid, ns_pid))
+
+        cursor.execute("""
+        SELECT id, collab_name, task_title, parent_title, date, status
+        FROM collab_activity_history
+        WHERE user_id = ? AND date >= ? AND date <= ?
+        ORDER BY (parent_title IS NOT NULL), id ASC
+        """, (user_id, start_date, end_date))
+        collab_history_rows = cursor.fetchall()
+        for hr in collab_history_rows:
+            ns_tid = f"collab_hist_{hr['id']}"
+            day_rows.setdefault(hr["date"], []).append((ns_tid, None))
+
     day_counts = {}
     for d_str, rows_for_day in day_rows.items():
         subtask_parents = {pid for _, pid in rows_for_day if pid}
@@ -3504,6 +3703,34 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
             "is_subtask": bool(r["parent_id"])
         })
 
+    for cr in collab_completion_rows:
+        cid = cr["collaboration_id"]
+        label = f"{cr['title']} ({cr['collab_name']})"
+        tasks_per_day.setdefault(cr["date"], []).append(label)
+        items_per_day.setdefault(cr["date"], []).append({
+            "task_id": f"collab_{cid}_{cr['task_id']}",
+            "parent_id": f"collab_{cid}_{cr['parent_id']}" if cr["parent_id"] else None,
+            "title": label,
+            "parent_title": f"{cr['parent_title']} ({cr['collab_name']})" if cr["parent_title"] else None,
+            "is_subtask": bool(cr["parent_id"]),
+            "is_collab": True,
+            "left_collab": False
+        })
+
+    for hr in collab_history_rows:
+        label = f"{hr['task_title']} ({hr['collab_name']})"
+        tasks_per_day.setdefault(hr["date"], []).append(label)
+        items_per_day.setdefault(hr["date"], []).append({
+            "task_id": f"collab_hist_{hr['id']}",
+            "parent_id": None,
+            "title": label,
+            "parent_title": f"{hr['parent_title']} ({hr['collab_name']})" if hr["parent_title"] else None,
+            "is_subtask": False,
+            "is_collab": True,
+            "left_collab": True,
+            "collab_status": hr["status"]
+        })
+
     # All-time stats (up to today_str, honoring task_id or category filter for active days & check-offs)
     if task_id:
         cursor.execute("""
@@ -3534,6 +3761,28 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
     all_time_day_rows = {}
     for r in cursor.fetchall():
         all_time_day_rows.setdefault(r["date"], []).append((r["task_id"], r["parent_id"]))
+
+    if not task_id and not category:
+        cursor.execute("""
+        SELECT cc.date, cc.collaboration_id, ct.id AS task_id, ct.parent_id
+        FROM collab_completions cc
+        JOIN collab_tasks ct ON cc.task_id = ct.id AND ct.collaboration_id = cc.collaboration_id
+        JOIN collaboration_members cm ON cm.collaboration_id = cc.collaboration_id AND cm.user_id = ? AND cm.status = 'accepted'
+        WHERE cc.updated_by = ? AND cc.completed = 1 AND cc.date <= ?
+          AND ct.is_archived = 0 AND LOWER(TRIM(ct.title)) NOT IN ('goal', 'full day')
+        """, (user_id, user_id, today_str))
+        for cr in cursor.fetchall():
+            cid = cr["collaboration_id"]
+            ns_tid = f"collab_{cid}_{cr['task_id']}"
+            ns_pid = f"collab_{cid}_{cr['parent_id']}" if cr["parent_id"] else None
+            all_time_day_rows.setdefault(cr["date"], []).append((ns_tid, ns_pid))
+
+        cursor.execute("""
+        SELECT id, date FROM collab_activity_history
+        WHERE user_id = ? AND date <= ?
+        """, (user_id, today_str))
+        for hr in cursor.fetchall():
+            all_time_day_rows.setdefault(hr["date"], []).append((f"collab_hist_{hr['id']}", None))
 
     all_time_active_days = 0
     all_time_completed_actions = 0

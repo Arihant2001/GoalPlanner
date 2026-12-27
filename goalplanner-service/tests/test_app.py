@@ -786,6 +786,65 @@ def run_tests():
     assert relogin_del.status_code == 401
     print("PASS: Account deletion with confirmation & password guard verified!")
 
+    # 26. Grid-integrated Collaborations (isolation, invites, rules, cleanup)
+    unauth_collab = app.test_client().get('/api/collab/list')
+    assert unauth_collab.status_code == 401
+
+    c_a = app.test_client()
+    assert c_a.post('/api/auth/login', json={'username': 'arihant_test', 'password': u1_password}).status_code == 200
+    c_b = app.test_client()
+    assert c_b.post('/api/auth/login', json={'username': 'bob_test_user', 'password': 'password456'}).status_code == 200
+
+    # Create collaboration as arihant_test
+    cr_res = c_a.post('/api/collab/create', json={'name': 'Shared Test Grid'})
+    assert cr_res.status_code == 201
+    collab_id = cr_res.get_json()['collaboration']['id']
+
+    # Non-member blocked with 403
+    assert c_b.get(f'/api/collab/{collab_id}/matrix').status_code == 403
+
+    # Invite bob_test_user; pending user still blocked with 403
+    inv_res = c_a.post(f'/api/collab/{collab_id}/invite', json={'username': 'bob_test_user'})
+    assert inv_res.status_code == 200
+    assert c_b.get(f'/api/collab/{collab_id}/matrix').status_code == 403
+
+    # Bob accepts invite
+    acc_res = c_b.post(f'/api/collab/{collab_id}/respond', json={'accept': True})
+    assert acc_res.status_code == 200
+    mat_b = c_b.get(f'/api/collab/{collab_id}/matrix')
+    assert mat_b.status_code == 200
+    mat_data = mat_b.get_json()
+    tasks = mat_data['tasks']
+    goal_row = next(t for t in tasks if t['title'].strip().lower() == 'goal')
+    fd_row = next(t for t in tasks if t['title'].strip().lower() == 'full day')
+    today_str = datetime.now().strftime('%Y-%m-%d')
+
+    # Full Day cannot be toggled before checking all tasks (blocked with 400)
+    fd_block = c_b.post(f'/api/collab/{collab_id}/toggle', json={'task_id': fd_row['id'], 'date': today_str})
+    assert fd_block.status_code == 400
+
+    # Create parent task & enforce case-insensitive duplicate guard
+    pt_res = c_a.post(f'/api/collab/{collab_id}/tasks', json={'title': 'Deep Study'})
+    assert pt_res.status_code == 201
+    parent_id = pt_res.get_json()['task']['id']
+    dup_res = c_b.post(f'/api/collab/{collab_id}/tasks', json={'title': 'deep study'})
+    assert dup_res.status_code == 400
+
+    # Create subtask; ticking subtask auto-ticks parent; unticking parent while subtask checked is blocked
+    st_res = c_b.post(f'/api/collab/{collab_id}/tasks', json={'title': 'Algorithms', 'parent_id': parent_id})
+    assert st_res.status_code == 201
+    sub_id = st_res.get_json()['task']['id']
+    tk_sub = c_b.post(f'/api/collab/{collab_id}/toggle', json={'task_id': sub_id, 'date': today_str})
+    assert tk_sub.status_code == 200 and tk_sub.get_json()['completed'] is True
+    parent_untick = c_a.post(f'/api/collab/{collab_id}/toggle', json={'task_id': parent_id, 'date': today_str})
+    assert parent_untick.status_code == 400
+
+    # Clean up: both members leave so collab is deleted cleanly
+    assert c_b.post(f'/api/collab/{collab_id}/leave').status_code == 200
+    assert c_a.post(f'/api/collab/{collab_id}/leave').status_code == 200
+    assert c_a.get(f'/api/collab/{collab_id}/matrix').status_code == 403
+    print("PASS: Grid-integrated Collaborations (isolation, invites, rules & cleanup) verified!")
+
     print("\n=========================================")
     print(" ALL 15 MULTI-USER & REGRESSION TESTS PASSED 100%! ")
     print("=========================================\n")

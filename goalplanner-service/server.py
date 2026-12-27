@@ -34,6 +34,7 @@ from routes.auth import auth_bp
 from routes.grid import grid_bp
 from routes.checklist import checklist_bp
 from routes.profile import profile_bp
+from routes.collab import collab_bp
 
 app = Flask(
     __name__,
@@ -84,6 +85,7 @@ app.register_blueprint(auth_bp)
 app.register_blueprint(grid_bp)
 app.register_blueprint(checklist_bp)
 app.register_blueprint(profile_bp)
+app.register_blueprint(collab_bp)
 
 
 if __name__ == "__main__":

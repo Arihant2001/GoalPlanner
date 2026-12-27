@@ -70,6 +70,34 @@
     -webkit-backdrop-filter: blur(12px);
 }
 
+/* Left-align Grid collaboration dropdown menu now that it sits at the leftmost edge */
+.custom-select-wrapper[data-for="grid-collab-select"] {
+    width: 100%;
+}
+
+@media (min-width: 640px) {
+    .custom-select-wrapper[data-for="grid-collab-select"] {
+        width: auto;
+    }
+}
+
+@media (max-width: 639px) {
+    .custom-select-wrapper[data-for="matrix-month-select"],
+    .custom-select-wrapper[data-for="matrix-year-select"] {
+        flex: 1 1 0%;
+        min-width: 0;
+    }
+    .custom-select-wrapper[data-for="matrix-month-select"] .custom-select-trigger,
+    .custom-select-wrapper[data-for="matrix-year-select"] .custom-select-trigger {
+        width: 100%;
+    }
+}
+
+.custom-select-wrapper[data-for="grid-collab-select"] .custom-select-menu {
+    left: 0;
+    right: auto;
+}
+
 html:not(.dark) .gp-controls-wrap {
     background-color: rgba(238, 242, 246, 0.95) !important;
 }

@@ -75,8 +75,38 @@ def _build_user_payload(user):
         "email": user.get("email") or "",
         "has_password": bool(user.get("has_password", 1)),
         "is_admin": database.is_user_admin(user["id"]),
+        "is_dummy_session": bool(session.get("is_admin_dummy_session")),
         **bounds
     }
+
+
+@auth_bp.route("/api/admin/switch-dummy", methods=["POST"])
+@login_required
+def admin_switch_dummy():
+    # Switch back to the real admin account
+    if session.get("is_admin_dummy_session"):
+        origin_id = session.get("admin_origin_user_id")
+        if origin_id and database.is_user_admin(origin_id):
+            origin_user = database.get_user_by_id(origin_id)
+            if origin_user:
+                session["user_id"] = origin_user["id"]
+                session.pop("is_admin_dummy_session", None)
+                session.pop("admin_origin_user_id", None)
+                return jsonify({"success": True, "mode": "admin", "user": _build_user_payload(origin_user)})
+        session.clear()
+        return jsonify({"success": False, "error": "Admin session expired. Please log in again."}), 401
+
+    # Only the configured app admin can switch into the dummy profile
+    current_uid = session["user_id"]
+    if not database.is_user_admin(current_uid):
+        return jsonify({"success": False, "error": "Admin access required."}), 403
+
+    dummy = database.get_or_create_admin_dummy_user()
+    dummy_user = database.get_user_by_id(dummy["id"])
+    session["admin_origin_user_id"] = current_uid
+    session["is_admin_dummy_session"] = True
+    session["user_id"] = dummy_user["id"]
+    return jsonify({"success": True, "mode": "dummy", "user": _build_user_payload(dummy_user)})
 
 
 @auth_bp.route("/api/auth/me", methods=["GET"])

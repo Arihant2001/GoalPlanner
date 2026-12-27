@@ -66,7 +66,7 @@
                             <i data-lucide="search" class="w-3.5 h-3.5 text-blue-400 absolute left-3 pointer-events-none"></i>
                             <input type="text" id="profile-search-input" autocomplete="off" placeholder="Search profile" onfocus="openProfileSearchSuggestions()" oninput="onProfileSearchInput(this.value)" onkeydown="onProfileSearchKeydown(event)" class="h-9 w-48 xl:w-64 2xl:w-72 bg-slate-800/70 hover:bg-slate-800 border border-slate-700/60 rounded-xl pl-8 pr-3 text-xs font-medium text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
                         </div>
-                        <div id="profile-search-popover" class="hidden fixed sm:absolute right-3 sm:right-0 top-14 sm:top-full sm:mt-2 w-[calc(100vw-24px)] sm:w-72 max-w-xs rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-2.5 sm:p-2 z-50">
+                        <div id="profile-search-popover" class="hidden fixed sm:absolute right-3 sm:left-0 sm:right-0 top-14 sm:top-full sm:mt-2 w-[calc(100vw-24px)] sm:w-full max-w-xs sm:max-w-none rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-2.5 sm:p-2 z-50">
                             <div class="sm:hidden relative mb-2">
                                 <i data-lucide="search" class="w-3.5 h-3.5 text-blue-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
                                 <input type="text" id="profile-search-input-mobile" autocomplete="off" placeholder="Search name or username..." oninput="onProfileSearchInput(this.value)" onkeydown="onProfileSearchKeydown(event)" class="w-full h-9 bg-slate-950 border border-slate-800 rounded-xl pl-8 pr-3 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500">
@@ -76,7 +76,40 @@
                     </div>
                     {% if viewer_user %}
                     {% set streak_colored = viewer_user.streak > 0 and viewer_user.today_goal_met %}
-                    <div id="streak-header-badge" class="flex relative group items-center">
+                    <!-- Notifications Bell (Collaboration Invites) -->
+                    <div id="notifications-header-wrap" class="relative flex items-center">
+                        <button id="notifications-header-btn" type="button" onclick="toggleNotificationsPopover(event)" aria-label="Notifications" title="Notifications"
+                            class="relative h-9 w-9 rounded-xl bg-slate-800/70 hover:bg-slate-800 border border-slate-700/60 text-slate-400 hover:text-white flex items-center justify-center shadow-sm transition-all cursor-pointer">
+                            <i data-lucide="bell" class="w-4 h-4"></i>
+                            <span id="notifications-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center leading-none shadow">0</span>
+                        </button>
+
+                        <!-- Notifications Dropdown -->
+                        <div id="notifications-popover" class="hidden fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-14 sm:top-full sm:mt-2 w-auto sm:w-80 rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl z-50 overflow-hidden">
+                            <div class="px-2.5 py-2 border-b border-slate-800 flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-1 bg-slate-950/70 p-0.5 rounded-xl border border-slate-800/80 min-w-0">
+                                    <button type="button" data-notif-tab="collab" onclick="setNotificationsTab('collab', event)" class="notif-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-600 text-white transition-all cursor-pointer flex items-center gap-1">
+                                        <span>Collab</span>
+                                        <span id="notif-tab-count-collab" class="hidden min-w-[14px] h-3.5 px-1 rounded-full bg-white/20 text-[9px] font-bold flex items-center justify-center leading-none">0</span>
+                                    </button>
+                                    <button type="button" data-notif-tab="social" onclick="setNotificationsTab('social', event)" class="notif-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white transition-all cursor-pointer flex items-center gap-1">
+                                        <span>Social</span>
+                                    </button>
+                                    <button type="button" data-notif-tab="updates" onclick="setNotificationsTab('updates', event)" class="notif-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white transition-all cursor-pointer flex items-center gap-1">
+                                        <span>Updates</span>
+                                    </button>
+                                </div>
+                                <button id="notifications-mark-read-btn" type="button" onclick="markAllNotificationsRead(event)" class="p-1.5 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-slate-800 transition-colors cursor-pointer flex-shrink-0" title="Mark all as read" aria-label="Mark all as read">
+                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h10"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m16 17 2 2 4-4"/></svg>
+                                </button>
+                            </div>
+                            <div id="notifications-list" class="max-h-72 overflow-y-auto custom-scrollbar divide-y divide-slate-800/70">
+                                <div class="px-4 py-6 text-center text-xs text-slate-500">No new notifications</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="streak-header-badge" onclick="if (window.closeAllHeaderPopovers) window.closeAllHeaderPopovers(null)" class="flex relative group items-center">
                         <div id="streak-pill" class="h-9 px-2.5 sm:px-3 rounded-xl bg-slate-800/70 border border-slate-700/60 {{ 'streak-active text-amber-400' if streak_colored else 'text-slate-400' }} flex items-center gap-1.5 text-sm font-bold shadow-sm cursor-default transition-all">
                             <i id="streak-flame-icon" data-lucide="flame" class="w-4 h-4 {{ 'text-amber-500 fill-amber-500/30' if streak_colored else 'text-slate-400' }} transition-colors"></i>
                             <span id="streak-counter-text">{{ viewer_user.streak }}</span>
@@ -104,6 +137,10 @@
                                 <i data-lucide="user" class="w-4 h-4 text-blue-400"></i>
                                 <span>Profile</span>
                             </a>
+                            <a href="/?view=matrix" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
+                                <i data-lucide="users" class="w-4 h-4 text-indigo-400"></i>
+                                <span>Collab</span>
+                            </a>
                             <button type="button" onclick="closeProfileHeaderMenu(); openAccountModal()" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
                                 <i data-lucide="shield" class="w-4 h-4 text-amber-400"></i>
                                 <span>Account</span>
@@ -119,6 +156,10 @@
                             <button type="button" onclick="closeProfileHeaderMenu(); openSettingsModal()" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
                                 <i data-lucide="settings" class="w-4 h-4 text-sky-400"></i>
                                 <span>Settings</span>
+                            </button>
+                            <button id="admin-dummy-switch-btn" type="button" onclick="closeProfileHeaderMenu(); toggleAdminDummyProfile()" class="hidden user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-amber-400 hover:bg-amber-500/10 flex items-center gap-2.5 transition-colors">
+                                <i data-lucide="user-check" class="w-4 h-4 text-amber-400"></i>
+                                <span id="admin-dummy-switch-label">Dummy Profile</span>
                             </button>
                             <div class="my-1 border-t border-slate-800"></div>
                             <button type="button" onclick="logoutFromProfilePage()" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-semibold text-red-400 hover:bg-red-500/10 flex items-center gap-2.5 transition-colors">
@@ -181,7 +222,10 @@
         function toggleProfileHeaderMenu(e) {
             if (e) e.stopPropagation();
             const menu = document.getElementById("user-dropdown-menu");
-            if (menu) menu.classList.toggle("hidden");
+            if (!menu) return;
+            const willOpen = menu.classList.contains("hidden");
+            if (window.closeAllHeaderPopovers) window.closeAllHeaderPopovers(willOpen ? "user-dropdown-menu" : null);
+            menu.classList.toggle("hidden", !willOpen);
         }
         document.addEventListener("click", () => {
             closeProfileHeaderMenu();
@@ -194,7 +238,9 @@
         }
         if (window.lucide) lucide.createIcons();
     </script>
-    <script src="/static/js/core/app.js?v=13.1"></script>
-    <script src="/static/js/profile/heatmap.js?v=13.1"></script>
+    <script src="/static/js/core/user_search.js?v=13.55"></script>
+    <script src="/static/js/core/app.js?v=13.6"></script>
+    <script src="/static/js/profile/heatmap.js?v=13.55"></script>
+    <script src="/static/js/collab/collab.js?v=13.55"></script>
 </body>
 </html>
