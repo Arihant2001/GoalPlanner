@@ -82,7 +82,8 @@ function applyGridCollabModeUI() {
     document.getElementById("personal-grid-card")?.classList.remove("hidden");
     document.getElementById("archive-grid-container")?.classList.remove("hidden");
     document.getElementById("grid-mode-toggle")?.classList.remove("hidden");
-    document.getElementById("matrix-scroll-corner-mask-wrap")?.classList.remove("hidden");
+    const isMatrixVisible = !document.getElementById("view-matrix")?.classList.contains("hidden");
+    document.getElementById("matrix-scroll-corner-mask-wrap")?.classList.toggle("hidden", !isMatrixVisible);
 }
 
 function getActiveCollabId() {
@@ -200,7 +201,9 @@ async function markOneNotificationRead(notifId, event) {
         event.preventDefault();
         event.stopPropagation();
     }
-    collabState.notifications = (collabState.notifications || []).filter(n => Number(n.id) !== Number(notifId));
+    collabState.notifications = (collabState.notifications || [])
+        .map(n => Number(n.id) === Number(notifId) ? { ...n, is_read: 1 } : n)
+        .filter(n => !n.is_read || n.type === "system_update");
     renderCollabInvites();
     if (window.lucide) lucide.createIcons();
     try {
@@ -220,7 +223,9 @@ async function markAllNotificationsRead(event) {
         const res = await fetch("/api/notifications/read", { method: "POST" });
         const json = await res.json();
         if (json.success) {
-            collabState.notifications = [];
+            collabState.notifications = (collabState.notifications || [])
+                .filter(n => n.type === "system_update")
+                .map(n => ({ ...n, is_read: 1 }));
         }
     } catch (e) {}
     renderCollabInvites();
@@ -292,9 +297,10 @@ function renderCollabInvites() {
     const notifs = collabState.notifications || [];
     const readInviteSet = getReadInviteIds();
     const unreadInvitesCount = invites.filter(inv => !readInviteSet.has(Number(inv.collaboration_id))).length;
-    const collabNotifs = notifs.filter(n => (n.type || "").startsWith("collab_"));
+    const collabNotifs = notifs.filter(n => (n.type || "").startsWith("collab_") && !n.is_read);
+    const unreadNotifsCount = notifs.filter(n => !n.is_read).length;
     const collabUnreadTotal = unreadInvitesCount + collabNotifs.length;
-    const totalUnread = unreadInvitesCount + notifs.length;
+    const totalUnread = unreadInvitesCount + unreadNotifsCount;
 
     const badge = document.getElementById("notifications-badge");
     const collabTabCount = document.getElementById("notif-tab-count-collab");
@@ -332,7 +338,24 @@ function renderCollabInvites() {
         return;
     }
     if (activeNotificationsTab === "updates") {
-        list.innerHTML = `<div class="px-4 py-6 text-center text-xs text-slate-500">No updates yet</div>`;
+        const updateNotifs = notifs.filter(n => n.type === "system_update");
+        if (!updateNotifs.length) {
+            list.innerHTML = `<div class="px-4 py-6 text-center text-xs text-slate-500">No updates yet</div>`;
+            return;
+        }
+        list.innerHTML = updateNotifs.map(n => {
+            const isUnread = !n.is_read;
+            return `
+                <div class="px-4 py-3 flex items-start justify-between gap-2 transition-colors ${isUnread ? "bg-blue-500/[0.07]" : ""}">
+                    <div class="flex items-start gap-2 min-w-0">
+                        <i data-lucide="megaphone" class="w-3.5 h-3.5 mt-0.5 flex-shrink-0 ${isUnread ? "text-blue-400" : "text-slate-500"}"></i>
+                        <div class="text-xs ${isUnread ? "text-slate-200" : "text-slate-400"} leading-snug break-words">${escapeCollabHtml(n.message || "")}</div>
+                    </div>
+                    ${isUnread ? `<button type="button" onclick="markOneNotificationRead(${n.id}, event)" class="mt-0.5 p-1 -mr-1 rounded-full hover:bg-blue-500/20 flex-shrink-0 cursor-pointer" data-gp-tooltip="Mark as read" aria-label="Mark as read"><span class="block w-2 h-2 rounded-full bg-blue-500"></span></button>` : ""}
+                </div>
+            `;
+        }).join("");
+        if (window.lucide) lucide.createIcons();
         return;
     }
 

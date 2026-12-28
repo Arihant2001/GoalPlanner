@@ -625,6 +625,18 @@ html.checklist-view-init #today-controls-sticky-wrap {
     display: block !important;
 }
 
+html.analytics-view-init #view-matrix,
+html.analytics-view-init #matrix-controls-sticky-wrap,
+html.analytics-view-init #matrix-scroll-corner-mask-wrap,
+html.analytics-view-init #view-today,
+html.analytics-view-init #today-controls-sticky-wrap {
+    display: none !important;
+}
+
+html.analytics-view-init #view-analytics {
+    display: block !important;
+}
+
 html.dark #streak-pill.streak-active,
 html.dark #profile-other-streak-pill.streak-active {
     background-color: rgba(245, 158, 11, 0.12) !important;

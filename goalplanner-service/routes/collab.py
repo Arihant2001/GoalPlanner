@@ -146,6 +146,7 @@ def collab_create_task(collab_id):
             color=data.get("color", "#3b82f6"),
             parent_id=parent_id,
             scope=data.get("scope", "monthly"),
+            description=str(data.get("description") or "").strip()[:1000],
         )
         return jsonify({"success": True, "task": task}), 201
     except PermissionError as e:
@@ -166,6 +167,7 @@ def collab_update_task(collab_id, task_id):
             title=data.get("title", ""),
             category=data.get("category"),
             color=data.get("color"),
+            description=str(data.get("description") or "").strip()[:1000] if "description" in data else None,
         )
         return jsonify({"success": True, "task": task})
     except PermissionError as e:
@@ -247,6 +249,19 @@ def collab_delete_category(collab_id, cat_id):
     try:
         collab_db.delete_collab_category(collab_id, session["user_id"], cat_id)
         return jsonify({"success": True})
+    except PermissionError as e:
+        return jsonify({"success": False, "error": str(e)}), 403
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+
+
+@collab_bp.route("/api/notifications/broadcast", methods=["POST"])
+@login_required
+def notifications_broadcast():
+    data = request.get_json() or {}
+    try:
+        sent_count = collab_db.broadcast_system_update(session["user_id"], data.get("message", ""))
+        return jsonify({"success": True, "sent_count": sent_count}), 201
     except PermissionError as e:
         return jsonify({"success": False, "error": str(e)}), 403
     except ValueError as e:

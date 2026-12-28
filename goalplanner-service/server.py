@@ -1,7 +1,7 @@
 import os
 import sys
 from datetime import datetime, timedelta
-from flask import Flask, render_template, make_response, send_from_directory
+from flask import Flask, render_template, make_response, send_from_directory, session, request
 
 SERVICE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(SERVICE_DIR)
@@ -53,6 +53,16 @@ database.init_db()
 
 @app.route("/")
 def index():
+    uid = session.get("user_id")
+    if not uid or request.args.get("home") == "1":
+        current_user = database.get_user_by_id(uid) if uid else None
+        if current_user:
+            current_user = dict(current_user)
+            current_user["is_admin"] = database.is_user_admin(uid)
+        resp = make_response(render_template("landing.html", current_user=current_user))
+        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        resp.headers["Pragma"] = "no-cache"
+        return resp
     now = datetime.now()
     resp = make_response(render_template("index.html", initial_year=now.year, initial_month=now.month))
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"

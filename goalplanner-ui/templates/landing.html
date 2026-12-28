@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GoalPlanner — Where your goals stay consistent</title>
+    <meta name="description" content="A fast, focused workspace for daily habits, shared collaborations, nested checklists, and activity heatmaps.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        :root {
+            --bg-root: #08090a;
+            --bg-surface: #0f1012;
+            --bg-elevated: #141518;
+            --border-subtle: rgba(255, 255, 255, 0.08);
+            --border-strong: rgba(255, 255, 255, 0.14);
+            --text-primary: #f7f8f8;
+            --text-secondary: #8a8f98;
+            --text-muted: #62666d;
+        }
+
+        html {
+            scroll-behavior: smooth;
+            background-color: var(--bg-root);
+            color: var(--text-primary);
+        }
+
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: var(--bg-root);
+            color: var(--text-primary);
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        .hero-glow {
+            background: radial-gradient(60% 50% at 50% 0%, rgba(59, 130, 246, 0.10) 0%, rgba(99, 102, 241, 0.04) 40%, rgba(8, 9, 10, 0) 100%);
+        }
+
+        .showcase-mask {
+            mask-image: linear-gradient(to bottom, black 72%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to bottom, black 72%, transparent 100%);
+        }
+
+        .hairline-card {
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, rgba(255, 255, 255, 0.01) 100%);
+            border: 1px solid var(--border-subtle);
+            transition: border-color 0.2s ease, background-color 0.2s ease;
+        }
+
+        .hairline-card:hover {
+            border-color: var(--border-strong);
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.015) 100%);
+        }
+
+        .tight-display {
+            letter-spacing: -0.035em;
+            line-height: 1.06;
+        }
+
+        .mock-window {
+            background: #0b0d10;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow:
+                0 40px 100px -20px rgba(0, 0, 0, 0.9),
+                0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+        }
+
+        .mock-float {
+            background: #101216;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 30px 80px -10px rgba(0, 0, 0, 0.95);
+        }
+
+        .nav-blur {
+            background: rgba(8, 9, 10, 0.82);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+            font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        }
+        #landing-user-header-section:has(#landing-user-dropdown-menu:not(.hidden)) #landing-user-menu-btn {
+            background-color: rgba(255, 255, 255, 0.1);
+            border-color: rgba(255, 255, 255, 0.16);
+            color: #ffffff;
+        }
+        #landing-login-remember {
+            appearance: none;
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 4px;
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            background-color: #0b0c0e;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+            flex-shrink: 0;
+        }
+        #landing-login-remember:hover {
+            border-color: rgba(255, 255, 255, 0.4);
+        }
+        #landing-login-remember:checked {
+            background-color: rgba(255, 255, 255, 0.14);
+            border-color: rgba(255, 255, 255, 0.45);
+        }
+        #landing-login-remember:checked::before {
+            content: "";
+            width: 7px;
+            height: 4px;
+            border-left: 1.6px solid #f7f8f8;
+            border-bottom: 1.6px solid #f7f8f8;
+            transform: rotate(-45deg) translate(0.5px, -0.5px);
+        }
+    </style>
+</head>
+<body class="min-h-screen overflow-x-hidden selection:bg-blue-500/30 selection:text-white">
+
+    <!-- ================= NAVBAR (Matches App Header) ================= -->
+    <header class="nav-blur sticky top-0 z-40 px-3 py-2.5 sm:px-6 sm:py-3">
+        <div class="relative max-w-[1550px] mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+            <!-- Brand -->
+            <a href="{% if current_user %}/?home=1{% else %}/{% endif %}" class="order-1 flex items-center gap-2.5 sm:gap-3 hover:opacity-90 transition-opacity flex-shrink-0">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-amber-500/20 text-white font-bold flex-shrink-0">
+                    <svg class="w-5 h-5 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M 21 12 A 9 9 0 1 1 12 3"/>
+                        <path d="M 17.5 12 A 5.5 5.5 0 1 1 12 6.5"/>
+                        <line x1="20.5" y1="3.5" x2="13.4" y2="10.6"/>
+                        <circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2" style="font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;">
+                        GoalPlanner
+                    </h1>
+                </div>
+            </a>
+
+            {% if current_user %}
+            <!-- App View Mode Switcher (Matches Logged-In Header) -->
+            <nav class="order-3 lg:order-2 w-full lg:w-auto lg:ml-2 flex items-center text-sm font-medium" style="gap: 0.125rem;">
+                <a href="/?view=matrix" class="h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem; font-size: 0.875rem; font-weight: 500;">
+                    Grid
+                </a>
+                <a href="/?view=today" class="h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem; font-size: 0.875rem; font-weight: 500;">
+                    Checklist
+                </a>
+                {% if current_user.is_admin %}
+                <a href="/?view=analytics" class="h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem; font-size: 0.875rem; font-weight: 500;">
+                    Analytics
+                </a>
+                {% endif %}
+            </nav>
+            {% endif %}
+
+            <!-- Right Slot: Profile Badge & Menu (Logged In) or Get Started (Logged Out) -->
+            <div class="order-2 lg:order-3 flex items-center ml-auto" style="gap: 0.125rem;">
+                {% if current_user %}
+                <div id="landing-user-header-section" class="relative flex items-center">
+                    <button id="landing-user-menu-btn" type="button" onclick="toggleLandingUserMenu(event)" class="h-9 w-9 sm:w-auto rounded-xl bg-transparent hover:bg-white/[0.1] border border-transparent hover:border-white/[0.16] text-sm text-[#f7f8f8] font-semibold transition-all flex items-center justify-center sm:justify-start gap-2 cursor-pointer" style="padding: 0 0.65rem;">
+                        <i data-lucide="user" class="w-4 h-4 text-emerald-400 flex-shrink-0"></i>
+                        <span class="hidden sm:inline font-bold text-white max-w-[120px] truncate leading-[1.4] py-px">{{ current_user.username }}</span>
+                    </button>
+                    <div id="landing-user-dropdown-menu" class="hidden absolute right-0 top-full mt-2 w-48 rounded-2xl bg-[#101216] border border-white/[0.14] shadow-2xl py-1.5 z-50">
+                        <a href="/{{ current_user.username }}" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="user" class="w-4 h-4 text-blue-400"></i>
+                            <span>Profile</span>
+                        </a>
+                        <a href="/?view=matrix" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="table" class="w-4 h-4 text-indigo-400"></i>
+                            <span>Grid</span>
+                        </a>
+                        <a href="/?view=today" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="check-square" class="w-4 h-4 text-emerald-400"></i>
+                            <span>Checklist</span>
+                        </a>
+                        <div class="border-t border-white/[0.08] my-1"></div>
+                        <button type="button" onclick="logoutFromLanding()" class="w-full px-3.5 py-2 text-left text-xs font-medium text-red-400 hover:bg-red-500/10 flex items-center gap-2.5 transition-colors cursor-pointer">
+                            <i data-lucide="log-out" class="w-4 h-4"></i>
+                            <span>Log out</span>
+                        </button>
+                    </div>
+                </div>
+                {% else %}
+                <button type="button" onclick="openLandingAuthModal('login')" class="h-9 px-4 rounded-xl bg-[#f7f8f8] hover:bg-white text-[#08090a] text-sm font-semibold inline-flex items-center justify-center transition-all active:scale-95 cursor-pointer">
+                    Get Started
+                </button>
+                {% endif %}
+            </div>
+        </div>
+    </header>
+
+    <!-- ================= HERO ================= -->
+    <section class="relative hero-glow pt-16 sm:pt-24 pb-16 sm:pb-24">
+        <div class="max-w-[1180px] mx-auto px-5 sm:px-8">
+            <div class="max-w-[760px]">
+                <h1 class="tight-display text-[38px] sm:text-[56px] lg:text-[64px] font-semibold text-[#f7f8f8]">
+                    Where your goals stay consistent, every single day
+                </h1>
+                <p class="mt-5 text-[15px] sm:text-[18px] text-[#8a8f98] leading-relaxed max-w-[580px]">
+                    A fast, focused workspace built for daily habits, shared collaborations, nested checklists, and activity streaks.
+                </p>
+            </div>
+
+            <!-- New Badge -->
+            <div class="mt-6 flex items-center justify-start">
+                <a href="#collaborations" class="inline-flex items-center gap-2.5 h-9 pl-1.5 pr-3.5 rounded-full bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.1] text-[12.5px] text-[#c7cbd1] transition-colors">
+                    <span class="px-2 py-0.5 rounded-full bg-white/[0.1] text-[11px] font-semibold text-white">New</span>
+                    <span>Collaborations</span>
+                    <i data-lucide="arrow-right" class="w-3.5 h-3.5 text-[#8a8f98]"></i>
+                </a>
+            </div>
+
+            <!-- Hero Product Mockup (Linear-style window + floating inset) -->
+            <div class="relative mt-12 sm:mt-16 pb-10 sm:pb-14">
+                <!-- Primary App Window -->
+                <div class="mock-window rounded-2xl overflow-visible">
+                    <!-- Mock Top Bar -->
+                    <div class="h-11 px-4 rounded-t-2xl border-b border-white/[0.07] flex items-center justify-between gap-3 bg-[#0d0f13]">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="flex items-center gap-1.5 text-xs font-semibold text-white">
+                                <span class="w-5 h-5 rounded-md bg-gradient-to-tr from-amber-500 to-indigo-600 inline-flex items-center justify-center">
+                                    <svg class="w-3 h-3 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M 21 12 A 9 9 0 1 1 12 3"/>
+                                        <path d="M 17.5 12 A 5.5 5.5 0 1 1 12 6.5"/>
+                                        <line x1="20.5" y1="3.5" x2="13.4" y2="10.6"/>
+                                        <circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/>
+                                    </svg>
+                                </span>
+                                GoalPlanner
+                            </span>
+                            <div class="flex items-center gap-0.5 text-[11px] ml-2">
+                                <span class="px-2.5 py-1 rounded-lg bg-white/[0.08] text-white font-semibold">Grid</span>
+                                <span class="px-2.5 py-1 rounded-lg text-[#8a8f98] font-medium">Checklist</span>
+                            </div>
+                        </div>
+                        <div class="hidden sm:flex items-center gap-2 text-[11px] text-[#8a8f98]">
+                            <!-- Mock Notifications Bell with attached dropdown -->
+                            <div class="relative flex items-center">
+                                <span class="relative w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.09] text-slate-300 flex items-center justify-center">
+                                    <i data-lucide="bell" class="w-3.5 h-3.5"></i>
+                                    <span class="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center leading-none">1</span>
+                                </span>
+                                <!-- Attached Notifications Popover -->
+                                <div class="hidden md:block mock-float absolute right-0 top-full mt-2 w-[310px] rounded-2xl p-3.5 z-20 text-left">
+                                    <div class="flex items-center justify-between pb-2 border-b border-white/[0.07]">
+                                        <div class="flex items-center gap-0.5 text-[10px] font-semibold">
+                                            <span class="px-2 py-0.5 rounded-md bg-white/[0.08] text-white">Collab</span>
+                                            <span class="text-[#8a8f98] px-1.5 py-0.5">Social</span>
+                                            <span class="text-[#8a8f98] px-1.5 py-0.5">Updates</span>
+                                        </div>
+                                        <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+                                    </div>
+                                    <div class="pt-2.5 space-y-2">
+                                        <div class="text-[11.5px] text-slate-200 leading-snug">
+                                            <span class="font-semibold text-blue-400">@ananya.iyer</span> invited you to collaborate on <span class="font-semibold text-white">Gym</span>
+                                        </div>
+                                        <div class="flex items-center gap-2">
+                                            <span class="px-2.5 py-1 rounded-lg bg-emerald-600 text-[10.5px] font-semibold text-white">Accept</span>
+                                            <span class="px-2.5 py-1 rounded-lg bg-white/[0.06] border border-white/[0.1] text-[10.5px] font-medium text-slate-300">Decline</span>
+                                        </div>
+                                        <div class="pt-2 border-t border-white/[0.06] flex items-center justify-between text-[10px] text-[#8a8f98]">
+                                            <span class="flex items-center gap-1"><i data-lucide="lock" class="w-3 h-3 text-emerald-400"></i> Ticks locked per member</span>
+                                            <span>15s live sync</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <span class="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.07] text-amber-400 font-semibold flex items-center gap-1">
+                                <i data-lucide="flame" class="w-3 h-3"></i> 16
+                            </span>
+                            <span class="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.07] text-slate-300 font-medium">@arihant</span>
+                        </div>
+                    </div>
+
+                    <!-- Mock Grid Body -->
+                    <div class="p-4 sm:p-5 overflow-hidden">
+                        <div class="flex items-center justify-between mb-3 text-[11px]">
+                            <div class="flex items-center gap-2">
+                                <span class="px-2.5 py-1 rounded-lg bg-white/[0.05] border border-white/[0.09] text-white font-semibold flex items-center gap-1.5">
+                                    My Grid <i data-lucide="chevron-down" class="w-3 h-3 text-[#8a8f98]"></i>
+                                </span>
+                                <span class="hidden sm:inline-flex px-2 py-1 rounded-lg bg-white/[0.04] border border-white/[0.07] text-[#8a8f98]">December 2026</span>
+                            </div>
+                            <span class="px-2 py-0.5 rounded bg-blue-500/15 border border-blue-500/30 text-blue-400 font-semibold text-[10px]">Daily</span>
+                        </div>
+
+                        <div class="rounded-xl border border-white/[0.08] overflow-hidden bg-[#0a0c10]">
+                            <!-- Header Row -->
+                            <div class="grid grid-cols-[175px_repeat(10,minmax(0,1fr))_48px] items-center border-b border-white/[0.07] text-[10px] font-semibold text-[#8a8f98]">
+                                <div class="px-3 py-2 text-amber-400 font-extrabold uppercase tracking-wide flex items-center justify-between border-r border-white/[0.06]">
+                                    <span>⌄ GOALS</span>
+                                    <span class="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#9aa0a6] text-[9px]">4 Tasks</span>
+                                </div>
+                                <div class="text-center py-1.5">MO<br><span class="text-white">21</span></div>
+                                <div class="text-center py-1.5">TU<br><span class="text-white">22</span></div>
+                                <div class="text-center py-1.5">WE<br><span class="text-white">23</span></div>
+                                <div class="text-center py-1.5">TH<br><span class="text-white">24</span></div>
+                                <div class="text-center py-1.5">FR<br><span class="text-white">25</span></div>
+                                <div class="text-center py-1.5 bg-amber-500/[0.05] text-amber-400/90">SA<br><span>26</span></div>
+                                <div class="text-center py-1.5 bg-blue-500/15 text-blue-400 rounded-md mx-0.5">SU<br><span>27</span></div>
+                                <div class="text-center py-1.5">MO<br><span class="text-white">28</span></div>
+                                <div class="text-center py-1.5">TU<br><span class="text-white">29</span></div>
+                                <div class="text-center py-1.5">WE<br><span class="text-white">30</span></div>
+                                <div class="text-center py-2 border-l border-white/[0.06] text-slate-300">Total</div>
+                            </div>
+
+                            <!-- Target Row -->
+                            <div class="grid grid-cols-[175px_repeat(10,minmax(0,1fr))_48px] items-center border-b border-white/[0.06] text-xs" style="border-left: 3px solid #eab308;">
+                                <div class="px-3 py-2 flex items-center justify-between border-r border-white/[0.06]">
+                                    <span class="font-bold text-amber-400 flex items-center gap-1.5"><i data-lucide="target" class="w-3.5 h-3.5"></i>Target</span>
+                                    <span class="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[10px] font-bold">3</span>
+                                </div>
+                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-amber-400 text-slate-950 font-bold text-[10px] flex items-center justify-center">4</span></div>
+                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-amber-400 text-slate-950 font-bold text-[10px] flex items-center justify-center">3</span></div>
+                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-white/[0.05] border border-white/[0.12] text-slate-300 font-bold text-[10px] flex items-center justify-center">2</span></div>
+                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-amber-400 text-slate-950 font-bold text-[10px] flex items-center justify-center">4</span></div>
+                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-amber-400 text-slate-950 font-bold text-[10px] flex items-center justify-center">3</span></div>
+                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-amber-400 text-slate-950 font-bold text-[10px] flex items-center justify-center">3</span></div>
+                                <div class="flex justify-center py-1.5 bg-blue-500/[0.08]"><span class="w-5 h-5 rounded bg-amber-400 text-slate-950 font-bold text-[10px] flex items-center justify-center">4</span></div>
+                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-white/[0.05] border border-white/[0.12] text-slate-500 font-bold text-[10px] flex items-center justify-center">0</span></div>
+                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-white/[0.05] border border-white/[0.12] text-slate-500 font-bold text-[10px] flex items-center justify-center">0</span></div>
+                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-white/[0.05] border border-white/[0.12] text-slate-500 font-bold text-[10px] flex items-center justify-center">0</span></div>
+                                <div class="text-center text-[11px] font-bold text-amber-400 border-l border-white/[0.06] py-2">6<span class="text-slate-600 font-normal">/10</span></div>
+                            </div>
+
+                            <!-- Row 1 -->
+                            <div class="grid grid-cols-[175px_repeat(10,minmax(0,1fr))_48px] items-center border-b border-white/[0.06] text-xs" style="border-left: 3px solid #eab308;">
+                                <div class="px-3 py-2 border-r border-white/[0.06] truncate">
+                                    <div class="font-semibold text-slate-100 truncate">System Design</div>
+                                    <div class="text-[10px] text-[#62666d]">Mind</div>
+                                </div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-amber-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-amber-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-amber-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-amber-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-amber-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center py-2.5 bg-blue-500/[0.08]"><span class="w-4 h-4 rounded bg-amber-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
+                                <div class="text-center text-[11px] font-bold text-white border-l border-white/[0.06]">6<span class="text-slate-600 font-normal">/10</span></div>
+                            </div>
+
+                            <!-- Row 2 (Parent + Subtasks) -->
+                            <div class="grid grid-cols-[175px_repeat(10,minmax(0,1fr))_48px] items-center border-b border-white/[0.06] text-xs" style="border-left: 3px solid #3b82f6;">
+                                <div class="px-3 py-2 border-r border-white/[0.06] flex items-center justify-between gap-1">
+                                    <div class="truncate">
+                                        <div class="font-semibold text-slate-100 truncate">Development</div>
+                                        <div class="text-[10px] text-[#62666d]">Space</div>
+                                    </div>
+                                    <span class="w-4 h-4 rounded-full bg-blue-500/20 text-blue-400 text-[9px] font-bold flex items-center justify-center flex-shrink-0">2</span>
+                                </div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-blue-500 flex items-center justify-center text-white text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-blue-500 flex items-center justify-center text-white text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-blue-500 flex items-center justify-center text-white text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-blue-500 flex items-center justify-center text-white text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-blue-500 flex items-center justify-center text-white text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-blue-500 flex items-center justify-center text-white text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center py-2.5 bg-blue-500/[0.08]"><span class="w-4 h-4 rounded bg-blue-500 flex items-center justify-center text-white text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
+                                <div class="text-center text-[11px] font-bold text-white border-l border-white/[0.06]">7<span class="text-slate-600 font-normal">/10</span></div>
+                            </div>
+
+                            <!-- Row 3 (Workout) -->
+                            <div class="grid grid-cols-[175px_repeat(10,minmax(0,1fr))_48px] items-center text-xs" style="border-left: 3px solid #10b981;">
+                                <div class="px-3 py-2 border-r border-white/[0.06] truncate">
+                                    <div class="font-semibold text-slate-100 truncate">Morning Run</div>
+                                    <div class="text-[10px] text-[#62666d]">Fitness</div>
+                                </div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-emerald-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-emerald-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-emerald-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-emerald-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center py-2.5 bg-blue-500/[0.08]"><span class="w-4 h-4 rounded bg-emerald-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
+                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
+                                <div class="text-center text-[11px] font-bold text-white border-l border-white/[0.06]">5<span class="text-slate-600 font-normal">/10</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ================= FEATURES BENTO ================= -->
+    <section id="features" class="py-20 sm:py-28 border-t border-white/[0.06]">
+        <div class="max-w-[1180px] mx-auto px-5 sm:px-8">
+            <div class="max-w-[620px]">
+                <h2 class="tight-display text-[30px] sm:text-[42px] font-semibold text-white">
+                    Built for daily momentum, without the clutter
+                </h2>
+                <p class="mt-4 text-[15px] text-[#8a8f98] leading-relaxed">
+                    Every control in GoalPlanner is designed to keep you focused on checking off what matters — across days, months, and shared teams.
+                </p>
+            </div>
+
+            <div class="mt-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div class="hairline-card rounded-2xl p-6 space-y-3">
+                    <div class="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center">
+                        <i data-lucide="layout-grid" class="w-4 h-4"></i>
+                    </div>
+                    <h3 class="text-[15px] font-semibold text-white">Daily &amp; Monthly Grids</h3>
+                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
+                        Independent Daily and Monthly scopes with color-coded categories, drag-and-drop sorting, and an Archive Grid for past periods.
+                    </p>
+                </div>
+
+                <div class="hairline-card rounded-2xl p-6 space-y-3">
+                    <div class="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center">
+                        <i data-lucide="target" class="w-4 h-4"></i>
+                    </div>
+                    <h3 class="text-[15px] font-semibold text-white">Smart Target &amp; Full Day Rules</h3>
+                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
+                        Set an independent goal threshold per month. Combine 1-level subtasks, parent auto-tick, and Full Day markers to protect streaks.
+                    </p>
+                </div>
+
+                <div id="collaborations" class="hairline-card rounded-2xl p-6 space-y-3">
+                    <div class="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
+                        <i data-lucide="users" class="w-4 h-4"></i>
+                    </div>
+                    <h3 class="text-[15px] font-semibold text-white">Shared Collaborations</h3>
+                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
+                        Create shared grids with independent categories, invite multiple members with live autocomplete, and lock each member's ticks from edits.
+                    </p>
+                </div>
+
+                <div class="hairline-card rounded-2xl p-6 space-y-3">
+                    <div class="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                        <i data-lucide="bell" class="w-4 h-4"></i>
+                    </div>
+                    <h3 class="text-[15px] font-semibold text-white">Segmented Notifications</h3>
+                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
+                        Organize alerts into Collab, Social, and Updates tabs with unread dots, single-item mark-read, and instant in-app Accept / Decline.
+                    </p>
+                </div>
+
+                <div id="checklist" class="hairline-card rounded-2xl p-6 space-y-3">
+                    <div class="w-9 h-9 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 flex items-center justify-center">
+                        <i data-lucide="list-checks" class="w-4 h-4"></i>
+                    </div>
+                    <h3 class="text-[15px] font-semibold text-white">3-Level Nested Checklists</h3>
+                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
+                        Break projects into Parent → Child → Sub-child checklists and link items directly to Grid tasks so completion ticks both automatically.
+                    </p>
+                </div>
+
+                <div class="hairline-card rounded-2xl p-6 space-y-3">
+                    <div class="w-9 h-9 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center">
+                        <i data-lucide="shield-check" class="w-4 h-4"></i>
+                    </div>
+                    <h3 class="text-[15px] font-semibold text-white">Privacy &amp; Data Control</h3>
+                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
+                        Strict per-user isolation, Google Sign-In or scrypt-hashed password auth, full JSON export/import backups, and light/dark themes.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ================= HEATMAP SHOWCASE ================= -->
+    <section id="heatmap" class="py-20 sm:py-28 border-t border-white/[0.06]">
+        <div class="max-w-[1180px] mx-auto px-5 sm:px-8 grid grid-cols-1 lg:grid-cols-[1fr_1.2fr] gap-10 lg:gap-14 items-center">
+            <div class="space-y-5">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-semibold">
+                    <i data-lucide="activity" class="w-3.5 h-3.5"></i> Activity Heatmap
+                </span>
+                <h2 class="tight-display text-[30px] sm:text-[40px] font-semibold text-white">
+                    See a full year of consistency at a glance
+                </h2>
+                <p class="text-[15px] text-[#8a8f98] leading-relaxed">
+                    Every personal and collaboration task you complete feeds your rolling 1-year heatmap, public profile page, and all-time streak records.
+                </p>
+                <ul class="space-y-2.5 text-[13.5px] text-[#c7cbd1]">
+                    <li class="flex items-center gap-2.5"><i data-lucide="check" class="w-4 h-4 text-emerald-400"></i> Longest streak &amp; max tasks by day, month, and year</li>
+                    <li class="flex items-center gap-2.5"><i data-lucide="check" class="w-4 h-4 text-emerald-400"></i> Public <span class="font-mono text-xs text-blue-400">/@username</span> shareable profile page</li>
+                    <li class="flex items-center gap-2.5"><i data-lucide="check" class="w-4 h-4 text-emerald-400"></i> History preserved even after leaving a collaboration</li>
+                </ul>
+            </div>
+
+            <div class="hairline-card rounded-2xl p-6 space-y-5 overflow-hidden">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <div class="text-sm font-bold text-white">184 Tasks completed in the past year</div>
+                        <div class="text-[11px] text-[#8a8f98] mt-0.5">Total active days: 92</div>
+                    </div>
+                    <span class="text-[11px] text-[#62666d] flex items-center gap-1.5">
+                        Less
+                        <span class="w-2.5 h-2.5 rounded-sm bg-white/[0.06]"></span>
+                        <span class="w-2.5 h-2.5 rounded-sm bg-emerald-900"></span>
+                        <span class="w-2.5 h-2.5 rounded-sm bg-emerald-600"></span>
+                        <span class="w-2.5 h-2.5 rounded-sm bg-emerald-400"></span>
+                        More
+                    </span>
+                </div>
+                <div id="landing-heatmap-grid" class="grid grid-flow-col grid-rows-7 gap-1 overflow-hidden"></div>
+                <div class="grid grid-cols-3 gap-3 pt-2 border-t border-white/[0.06]">
+                    <div>
+                        <div class="text-[10px] text-[#8a8f98]">Longest Streak</div>
+                        <div class="text-lg font-bold text-amber-400 mt-0.5">16</div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] text-[#8a8f98]">Max in a Day</div>
+                        <div class="text-lg font-bold text-purple-400 mt-0.5">7</div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] text-[#8a8f98]">Max in a Month</div>
+                        <div class="text-lg font-bold text-cyan-400 mt-0.5">49</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ================= FINAL CTA ================= -->
+    <section class="py-20 sm:py-28 border-t border-white/[0.06]">
+        <div class="max-w-[1180px] mx-auto px-5 sm:px-8 text-center">
+            <h2 class="tight-display text-[32px] sm:text-[46px] font-semibold text-white">
+                Built for the long game.
+            </h2>
+            <p class="mt-4 text-[15px] text-[#8a8f98] max-w-[460px] mx-auto">
+                Start tracking solo or invite your team to a shared grid in seconds.
+            </p>
+            <div class="mt-8 flex items-center justify-center gap-3">
+                <button type="button" onclick="openLandingAuthModal('register')" class="h-10 px-6 rounded-full bg-[#f7f8f8] hover:bg-white text-[#08090a] text-[13.5px] font-semibold transition-all active:scale-95 cursor-pointer">
+                    Get started free
+                </button>
+                <button type="button" onclick="openLandingAuthModal('login')" class="h-10 px-6 rounded-full bg-white/[0.04] hover:bg-white/[0.08] text-[#e5e7eb] border border-white/[0.12] text-[13.5px] font-medium transition-all active:scale-95 cursor-pointer">
+                    Log in
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- ================= FOOTER ================= -->
+    <footer class="border-t border-white/[0.06] py-8">
+        <div class="max-w-[1180px] mx-auto px-5 sm:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-[12px] text-[#62666d]">
+            <div class="flex items-center gap-2">
+                <div class="w-5 h-5 rounded-md bg-gradient-to-tr from-amber-500 to-indigo-600 flex items-center justify-center">
+                    <svg class="w-3 h-3 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M 21 12 A 9 9 0 1 1 12 3"/>
+                        <path d="M 17.5 12 A 5.5 5.5 0 1 1 12 6.5"/>
+                        <line x1="20.5" y1="3.5" x2="13.4" y2="10.6"/>
+                        <circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/>
+                    </svg>
+                </div>
+                <span class="font-medium text-[#8a8f98]">GoalPlanner</span>
+            </div>
+            <div class="flex items-center gap-5">
+                <a href="#features" class="hover:text-white transition-colors">Features</a>
+                <a href="#collaborations" class="hover:text-white transition-colors">Collaborations</a>
+                <a href="/privacy" class="hover:text-white transition-colors">Privacy</a>
+                <button type="button" onclick="openLandingAuthModal('login')" class="hover:text-white transition-colors cursor-pointer">Log in</button>
+                <button type="button" onclick="openLandingAuthModal('register')" class="hover:text-white transition-colors cursor-pointer">Sign up</button>
+            </div>
+        </div>
+    </footer>
+
+    <!-- ================= AUTH MODAL (Linear Obsidian App Theme) ================= -->
+    <div id="landing-auth-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-md hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeLandingAuthModal()">
+        <div class="relative bg-[#0f1012] border border-white/[0.14] rounded-3xl max-w-sm w-full p-6 sm:p-7 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.92)] space-y-5" style="font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;">
+            <button type="button" onclick="closeLandingAuthModal()" aria-label="Close" class="absolute top-4 right-4 p-1.5 rounded-xl text-[#8a8f98] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer">
+                <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+
+            <!-- Brand Icon -->
+            <div class="text-center space-y-1">
+                <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-indigo-600 text-white font-black shadow-lg shadow-amber-500/20 mb-1">
+                    <svg class="w-6 h-6 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M 21 12 A 9 9 0 1 1 12 3"/>
+                        <path d="M 17.5 12 A 5.5 5.5 0 1 1 12 6.5"/>
+                        <line x1="20.5" y1="3.5" x2="13.4" y2="10.6"/>
+                        <circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/>
+                    </svg>
+                </div>
+                <h2 class="text-xl font-black text-[#f7f8f8] tracking-tight">GoalPlanner</h2>
+            </div>
+
+            <!-- Error Box -->
+            <div id="landing-auth-error" class="hidden p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
+                <i data-lucide="alert-circle" class="w-4 h-4 flex-shrink-0 text-red-400"></i>
+                <span id="landing-auth-error-text"></span>
+            </div>
+
+            <!-- Sign In Form -->
+            <form id="landing-login-form" novalidate onsubmit="submitLandingLogin(event)" class="space-y-3">
+                <div>
+                    <input type="text" id="landing-login-username" required oninput="clearLandingFieldErr('landing-login-username-err')" placeholder="Username or E-mail" aria-label="Username or E-mail" autocomplete="username" class="w-full h-[42px] bg-[#0b0c0e] border border-white/[0.14] rounded-xl px-3.5 text-sm text-[#f7f8f8] placeholder-[#8a8f98] focus:outline-none focus:ring-1 focus:ring-white/25 focus:border-white/30 transition-colors">
+                    <p id="landing-login-username-err" class="hidden mt-1.5 pl-[15px] text-xs text-red-400 leading-snug"></p>
+                </div>
+                <div>
+                    <div class="relative">
+                        <input type="password" id="landing-login-password" required oninput="clearLandingFieldErr('landing-login-password-err')" placeholder="Password" aria-label="Password" autocomplete="current-password" class="w-full h-[42px] bg-[#0b0c0e] border border-white/[0.14] rounded-xl pl-3.5 pr-10 text-sm text-[#f7f8f8] placeholder-[#8a8f98] focus:outline-none focus:ring-1 focus:ring-white/25 focus:border-white/30 transition-colors">
+                        <button type="button" onclick="toggleLandingPw('landing-login-password', this)" aria-label="Show password" class="absolute inset-y-0 right-0 px-3 flex items-center text-[#8a8f98] hover:text-white transition-colors cursor-pointer">
+                            <i data-lucide="eye" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                    <p id="landing-login-password-err" class="hidden mt-1.5 pl-[15px] text-xs text-red-400 leading-snug"></p>
+                </div>
+                <div class="flex items-center justify-between text-xs text-[#8a8f98] pt-0.5">
+                    <label class="flex items-center gap-2 cursor-pointer select-none">
+                        <input type="checkbox" id="landing-login-remember" checked>
+                        <span>Remember me on this device</span>
+                    </label>
+                    <button type="button" onclick="switchLandingAuthTab('forgot')" class="text-[#c7cbd1] hover:text-white font-medium transition-colors cursor-pointer">
+                        Forgot password?
+                    </button>
+                </div>
+                <button type="submit" id="landing-login-submit" class="w-full h-[42px] rounded-xl bg-[#f7f8f8] hover:bg-white font-semibold text-sm text-[#08090a] transition-all active:scale-[0.98] flex items-center justify-center cursor-pointer">
+                    Sign In
+                </button>
+                <div class="flex items-center justify-between text-xs pt-0.5">
+                    <span class="text-[#8a8f98]">Don't have an account?</span>
+                    <button type="button" onclick="switchLandingAuthTab('register')" class="text-[#f7f8f8] hover:text-white font-semibold transition-colors cursor-pointer">Create Account</button>
+                </div>
+                <div class="pt-1 space-y-2.5 text-center">
+                    <div class="text-[11px] text-[#62666d]">or you can sign in with</div>
+                    <div>
+                        <a href="/api/auth/google/login" aria-label="Sign in with Google" title="Sign in with Google" class="w-full h-[42px] inline-flex items-center justify-center gap-2 px-4 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.14] text-xs font-semibold text-[#f7f8f8] transition-all active:scale-[0.98]">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                                <path fill="#EA4335" d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.2 0-5.9-2.7-5.9-6s2.7-6 5.9-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"/>
+                                <path fill="#34A853" d="M3.6 7.4l3.2 2.3C7.7 7.7 9.7 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 8.3 2.5 5.1 4.6 3.6 7.4z"/>
+                                <path fill="#FBBC05" d="M12 21.5c2.5 0 4.6-.8 6.2-2.3l-2.9-2.4c-.8.6-1.9 1.1-3.3 1.1-2.5 0-4.7-1.7-5.5-4l-3.2 2.5c1.5 3 4.7 5.1 8.7 5.1z"/>
+                                <path fill="#4285F4" d="M21.1 12.2c0-.6-.1-1.1-.2-1.6H12v3.9h5.4c-.3 1.3-1.1 2.4-2.1 3.1l2.9 2.4c1.7-1.6 2.9-4 2.9-7.8z"/>
+                            </svg>
+                            <span>Google</span>
+                        </a>
+                    </div>
+                </div>
+            </form>
+
+            <!-- Register Form -->
+            <form id="landing-register-form" novalidate onsubmit="submitLandingRegister(event)" class="space-y-3 hidden">
+                <div>
+                    <input type="text" id="landing-reg-username" required minlength="3" maxlength="30" oninput="clearLandingFieldErr('landing-reg-username-err')" placeholder="Username" aria-label="Username" autocomplete="username" class="w-full h-[42px] bg-[#0b0c0e] border border-white/[0.14] rounded-xl px-3.5 text-sm text-[#f7f8f8] placeholder-[#8a8f98] focus:outline-none focus:ring-1 focus:ring-white/25 focus:border-white/30 transition-colors">
+                    <p id="landing-reg-username-err" class="hidden mt-1.5 pl-[15px] text-xs text-red-400 leading-snug"></p>
+                </div>
+                <div>
+                    <input type="email" id="landing-reg-email" required maxlength="120" oninput="clearLandingFieldErr('landing-reg-email-err')" placeholder="E-mail address" aria-label="E-mail address" autocomplete="email" class="w-full h-[42px] bg-[#0b0c0e] border border-white/[0.14] rounded-xl px-3.5 text-sm text-[#f7f8f8] placeholder-[#8a8f98] focus:outline-none focus:ring-1 focus:ring-white/25 focus:border-white/30 transition-colors">
+                    <p id="landing-reg-email-err" class="hidden mt-1.5 pl-[15px] text-xs text-red-400 leading-snug"></p>
+                </div>
+                <div>
+                    <div class="relative">
+                        <input type="password" id="landing-reg-password" required minlength="8" oninput="clearLandingFieldErr('landing-reg-password-err')" placeholder="Password" aria-label="Password" autocomplete="new-password" class="w-full h-[42px] bg-[#0b0c0e] border border-white/[0.14] rounded-xl pl-3.5 pr-10 text-sm text-[#f7f8f8] placeholder-[#8a8f98] focus:outline-none focus:ring-1 focus:ring-white/25 focus:border-white/30 transition-colors">
+                        <button type="button" onclick="toggleLandingPw('landing-reg-password', this)" aria-label="Show password" class="absolute inset-y-0 right-0 px-3 flex items-center text-[#8a8f98] hover:text-white transition-colors cursor-pointer">
+                            <i data-lucide="eye" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                    <p id="landing-reg-password-err" class="hidden mt-1.5 pl-[15px] text-xs text-red-400 leading-snug"></p>
+                    <p class="mt-1.5 pl-[15px] text-xs text-[#8a8f98] leading-snug">At least 8 characters, with letters and numbers.</p>
+                </div>
+                <button type="submit" id="landing-reg-submit" class="w-full h-[42px] rounded-xl bg-[#f7f8f8] hover:bg-white font-semibold text-sm text-[#08090a] transition-all active:scale-[0.98] flex items-center justify-center cursor-pointer">
+                    Continue
+                </button>
+                <div class="flex items-center justify-between text-xs pt-0.5">
+                    <span class="text-[#8a8f98]">Have an account?</span>
+                    <button type="button" onclick="switchLandingAuthTab('login')" class="text-[#f7f8f8] hover:text-white font-semibold transition-colors cursor-pointer">Sign In</button>
+                </div>
+                <div class="pt-1 space-y-2.5 text-center">
+                    <div class="text-[11px] text-[#62666d]">or you can sign in with</div>
+                    <div>
+                        <a href="/api/auth/google/login" aria-label="Sign in with Google" title="Sign in with Google" class="w-full h-[42px] inline-flex items-center justify-center gap-2 px-4 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.14] text-xs font-semibold text-[#f7f8f8] transition-all active:scale-[0.98]">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                                <path fill="#EA4335" d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.2 0-5.9-2.7-5.9-6s2.7-6 5.9-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"/>
+                                <path fill="#34A853" d="M3.6 7.4l3.2 2.3C7.7 7.7 9.7 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 8.3 2.5 5.1 4.6 3.6 7.4z"/>
+                                <path fill="#FBBC05" d="M12 21.5c2.5 0 4.6-.8 6.2-2.3l-2.9-2.4c-.8.6-1.9 1.1-3.3 1.1-2.5 0-4.7-1.7-5.5-4l-3.2 2.5c1.5 3 4.7 5.1 8.7 5.1z"/>
+                                <path fill="#4285F4" d="M21.1 12.2c0-.6-.1-1.1-.2-1.6H12v3.9h5.4c-.3 1.3-1.1 2.4-2.1 3.1l2.9 2.4c1.7-1.6 2.9-4 2.9-7.8z"/>
+                            </svg>
+                            <span>Google</span>
+                        </a>
+                    </div>
+                </div>
+            </form>
+
+            <!-- Forgot Password Form -->
+            <form id="landing-forgot-form" novalidate onsubmit="submitLandingForgot(event)" class="space-y-3.5 hidden">
+                <p class="text-xs text-[#8a8f98]">Enter your recovery email or username and we'll send you a password reset link.</p>
+                <div>
+                    <label class="block text-xs font-semibold text-[#c7cbd1] mb-1">Email or Username *</label>
+                    <input type="text" id="landing-forgot-email" required placeholder="you@example.com or username" class="w-full h-[42px] bg-[#0b0c0e] border border-white/[0.14] rounded-xl px-3.5 text-sm text-[#f7f8f8] placeholder-[#8a8f98] focus:outline-none focus:ring-1 focus:ring-white/25 focus:border-white/30 transition-colors">
+                </div>
+                <div id="landing-auth-success" class="hidden p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs"></div>
+                <button type="submit" id="landing-forgot-submit" class="w-full h-[42px] rounded-xl bg-[#f7f8f8] hover:bg-white font-semibold text-sm text-[#08090a] transition-all active:scale-[0.98] cursor-pointer">
+                    Send Reset Link
+                </button>
+                <button type="button" onclick="switchLandingAuthTab('login')" class="w-full h-[42px] rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.14] text-xs font-semibold text-[#c7cbd1] transition-colors cursor-pointer">
+                    Back to Sign In
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // Render deterministic mini activity heatmap
+        (function renderLandingHeatmap() {
+            const grid = document.getElementById("landing-heatmap-grid");
+            if (!grid) return;
+            const palette = [
+                "bg-white/[0.06]",
+                "bg-emerald-950",
+                "bg-emerald-800",
+                "bg-emerald-600",
+                "bg-emerald-400"
+            ];
+            let seed = 42;
+            const rand = () => {
+                seed = (seed * 16807) % 2147483647;
+                return (seed - 1) / 2147483646;
+            };
+            const frag = document.createDocumentFragment();
+            for (let i = 0; i < 28 * 7; i++) {
+                const r = rand();
+                const lvl = r < 0.36 ? 0 : (r < 0.56 ? 1 : (r < 0.76 ? 2 : (r < 0.90 ? 3 : 4)));
+                const cell = document.createElement("span");
+                cell.className = `w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-[3px] ${palette[lvl]}`;
+                frag.appendChild(cell);
+            }
+            grid.appendChild(frag);
+        })();
+
+        function toggleLandingPw(inputId, btn) {
+            const inp = document.getElementById(inputId);
+            if (!inp) return;
+            const show = inp.type === "password";
+            inp.type = show ? "text" : "password";
+            if (btn) {
+                btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+                btn.innerHTML = `<i data-lucide="${show ? "eye-off" : "eye"}" class="w-4 h-4"></i>`;
+                if (window.lucide) lucide.createIcons();
+            }
+        }
+
+        function setLandingFieldErr(id, msg) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            if (msg) {
+                el.textContent = msg;
+                el.classList.remove("hidden");
+            } else {
+                el.textContent = "";
+                el.classList.add("hidden");
+            }
+        }
+
+        function clearLandingFieldErr(id) {
+            setLandingFieldErr(id, "");
+        }
+
+        function openLandingAuthModal(mode = "login") {
+            switchLandingAuthTab(mode);
+            document.getElementById("landing-auth-modal")?.classList.remove("hidden");
+            if (window.lucide) lucide.createIcons();
+            setTimeout(() => {
+                const target = mode === "register"
+                    ? document.getElementById("landing-reg-username")
+                    : document.getElementById("landing-login-username");
+                if (target) target.focus();
+            }, 60);
+        }
+
+        function closeLandingAuthModal() {
+            document.getElementById("landing-auth-modal")?.classList.add("hidden");
+        }
+
+        function switchLandingAuthTab(mode) {
+            const err = document.getElementById("landing-auth-error");
+            const ok = document.getElementById("landing-auth-success");
+            err?.classList.add("hidden");
+            ok?.classList.add("hidden");
+            ["landing-login-username-err", "landing-login-password-err", "landing-reg-username-err", "landing-reg-email-err", "landing-reg-password-err"].forEach(clearLandingFieldErr);
+
+            document.getElementById("landing-login-form")?.classList.toggle("hidden", mode !== "login");
+            document.getElementById("landing-register-form")?.classList.toggle("hidden", mode !== "register");
+            document.getElementById("landing-forgot-form")?.classList.toggle("hidden", mode !== "forgot");
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function showLandingAuthError(msg) {
+            const err = document.getElementById("landing-auth-error");
+            const errText = document.getElementById("landing-auth-error-text");
+            const ok = document.getElementById("landing-auth-success");
+            ok?.classList.add("hidden");
+            if (errText) errText.textContent = msg;
+            err?.classList.remove("hidden");
+            if (window.lucide) lucide.createIcons();
+        }
+
+        async function submitLandingLogin(event) {
+            event.preventDefault();
+            document.getElementById("landing-auth-error")?.classList.add("hidden");
+            const username = (document.getElementById("landing-login-username")?.value || "").trim();
+            const password = document.getElementById("landing-login-password")?.value || "";
+            const remember = Boolean(document.getElementById("landing-login-remember")?.checked);
+            let valid = true;
+            if (!username) {
+                setLandingFieldErr("landing-login-username-err", "Please enter your username or e-mail.");
+                valid = false;
+            }
+            if (!password) {
+                setLandingFieldErr("landing-login-password-err", "Please enter your password.");
+                valid = false;
+            }
+            if (!valid) return;
+
+            const btn = document.getElementById("landing-login-submit");
+            if (btn) btn.disabled = true;
+            try {
+                const res = await fetch("/api/auth/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ username, password, remember })
+                });
+                const json = await res.json();
+                if (res.ok && json.success) {
+                    window.location.href = "/";
+                    return;
+                }
+                showLandingAuthError(json.error || "Invalid username or password.");
+            } catch (e) {
+                showLandingAuthError("Network error. Please try again.");
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        async function submitLandingRegister(event) {
+            event.preventDefault();
+            document.getElementById("landing-auth-error")?.classList.add("hidden");
+            const username = (document.getElementById("landing-reg-username")?.value || "").trim();
+            const email = (document.getElementById("landing-reg-email")?.value || "").trim();
+            const password = document.getElementById("landing-reg-password")?.value || "";
+            let valid = true;
+            if (!username || username.length < 3) {
+                setLandingFieldErr("landing-reg-username-err", "Username must be at least 3 characters.");
+                valid = false;
+            }
+            if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                setLandingFieldErr("landing-reg-email-err", "Please enter a valid e-mail address.");
+                valid = false;
+            }
+            if (!password || password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+                setLandingFieldErr("landing-reg-password-err", "Password must be at least 8 characters with letters and numbers.");
+                valid = false;
+            }
+            if (!valid) return;
+
+            const btn = document.getElementById("landing-reg-submit");
+            if (btn) btn.disabled = true;
+            try {
+                const res = await fetch("/api/auth/register", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ display_name: username, username, email, password, remember: true })
+                });
+                const json = await res.json();
+                if (res.ok && json.success) {
+                    window.location.href = "/";
+                    return;
+                }
+                showLandingAuthError(json.error || "Could not create account.");
+            } catch (e) {
+                showLandingAuthError("Network error. Please try again.");
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        async function submitLandingForgot(event) {
+            event.preventDefault();
+            const btn = document.getElementById("landing-forgot-submit");
+            const identifier = (document.getElementById("landing-forgot-email")?.value || "").trim();
+            const ok = document.getElementById("landing-auth-success");
+            const err = document.getElementById("landing-auth-error");
+            err?.classList.add("hidden");
+            ok?.classList.add("hidden");
+            if (!identifier) {
+                showLandingAuthError("Please enter your recovery email or username.");
+                return;
+            }
+            if (btn) btn.disabled = true;
+            try {
+                const res = await fetch("/api/auth/forgot-password", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ identifier, email: identifier })
+                });
+                const json = await res.json();
+                if (res.ok && json.success) {
+                    if (ok) {
+                        ok.textContent = json.message || "If that account has a recovery email, a reset link has been sent.";
+                        ok.classList.remove("hidden");
+                    }
+                } else {
+                    showLandingAuthError(json.error || "Could not send reset link.");
+                }
+            } catch (e) {
+                showLandingAuthError("Network error. Please try again.");
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        function toggleLandingUserMenu(e) {
+            if (e) e.stopPropagation();
+            const menu = document.getElementById("landing-user-dropdown-menu");
+            if (menu) menu.classList.toggle("hidden");
+        }
+
+        async function logoutFromLanding() {
+            try {
+                await fetch("/api/auth/logout", { method: "POST" });
+            } catch (e) {}
+            window.location.href = "/";
+        }
+
+        document.addEventListener("click", (e) => {
+            const wrap = document.getElementById("landing-user-header-section");
+            const menu = document.getElementById("landing-user-dropdown-menu");
+            if (menu && wrap && !wrap.contains(e.target)) {
+                menu.classList.add("hidden");
+            }
+        });
+
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") {
+                closeLandingAuthModal();
+                const menu = document.getElementById("landing-user-dropdown-menu");
+                if (menu) menu.classList.add("hidden");
+            }
+        });
+
+        if (window.lucide) lucide.createIcons();
+    </script>
+</body>
+</html>

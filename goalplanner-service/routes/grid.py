@@ -85,6 +85,7 @@ def create_task():
     scope = "yearly" if data.get("scope") == "yearly" else "monthly"
     start_month = data.get("start_month")
     end_month = data.get("end_month")
+    description = str(data.get("description") or "").strip()[:1000]
     try:
         task = database.add_task(
             session["user_id"],
@@ -93,7 +94,8 @@ def create_task():
             parent_id=parent_id,
             scope=scope,
             start_month=start_month,
-            end_month=end_month
+            end_month=end_month,
+            description=description
         )
         return jsonify({"success": True, "task": task}), 201
     except ValueError as e:
@@ -110,6 +112,8 @@ def update_task_endpoint(task_id):
             kwargs["start_month"] = data.get("start_month")
         if "end_month" in data:
             kwargs["end_month"] = data.get("end_month")
+        if "description" in data:
+            kwargs["description"] = str(data.get("description") or "").strip()[:1000]
         updated = database.update_task(
             session["user_id"],
             task_id=task_id,

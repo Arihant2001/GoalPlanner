@@ -259,6 +259,8 @@ def init_db():
         cursor.execute("ALTER TABLE tasks ADD COLUMN start_month TEXT DEFAULT NULL")
     if "end_month" not in t_cols:
         cursor.execute("ALTER TABLE tasks ADD COLUMN end_month TEXT DEFAULT NULL")
+    if "description" not in t_cols:
+        cursor.execute("ALTER TABLE tasks ADD COLUMN description TEXT DEFAULT ''")
 
     # 7. Task Archives table (period-based archiving)
     cursor.execute("""
@@ -426,6 +428,8 @@ def init_db():
     collab_task_cols = {r[1] for r in cursor.fetchall()}
     if "scope" not in collab_task_cols:
         cursor.execute("ALTER TABLE collab_tasks ADD COLUMN scope TEXT NOT NULL DEFAULT 'monthly'")
+    if "description" not in collab_task_cols:
+        cursor.execute("ALTER TABLE collab_tasks ADD COLUMN description TEXT DEFAULT ''")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_collab_tasks_scope ON collab_tasks(collaboration_id, scope, is_archived)")
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS collab_completions (
@@ -2202,8 +2206,9 @@ def _check_duplicate_task(cursor, user_id, scope, title, category, parent_id=Non
         raise ValueError(f"A task named '{dup['title']}' already exists in '{cat_label}'.")
 
 
-def add_task(user_id, title, category="General", parent_id=None, scope="monthly", start_month=None, end_month=None):
+def add_task(user_id, title, category="General", parent_id=None, scope="monthly", start_month=None, end_month=None, description=""):
     scope = "yearly" if scope == "yearly" else "monthly"
+    clean_description = str(description or "").strip()[:1000]
     clean_title = title.strip().lower()
     if clean_title in ("goal", "full day"):
         raise ValueError(f"Cannot create task named '{title}'. It is a reserved system task.")
@@ -2253,9 +2258,9 @@ def add_task(user_id, title, category="General", parent_id=None, scope="monthly"
     next_order = cursor.fetchone()["next_order"]
     
     cursor.execute("""
-    INSERT INTO tasks (user_id, title, category, color, icon, target_frequency, sort_order, parent_id, scope, start_month, end_month)
-    VALUES (?, ?, ?, ?, 'check-circle', ?, ?, ?, ?, ?, ?)
-    """, (user_id, title.strip(), category, color, "yearly" if scope == "yearly" else "daily", next_order, parent_id, scope, sm, em))
+    INSERT INTO tasks (user_id, title, category, color, icon, target_frequency, sort_order, parent_id, scope, start_month, end_month, description)
+    VALUES (?, ?, ?, ?, 'check-circle', ?, ?, ?, ?, ?, ?, ?)
+    """, (user_id, title.strip(), category, color, "yearly" if scope == "yearly" else "daily", next_order, parent_id, scope, sm, em, clean_description))
     task_id = cursor.lastrowid
     conn.commit()
     
@@ -2264,7 +2269,7 @@ def add_task(user_id, title, category="General", parent_id=None, scope="monthly"
     conn.close()
     return task
 
-def update_task(user_id, task_id, title=None, category=None, is_archived=None, start_month=_UNSET, end_month=_UNSET):
+def update_task(user_id, task_id, title=None, category=None, is_archived=None, start_month=_UNSET, end_month=_UNSET, description=_UNSET):
     conn = get_connection()
     cursor = conn.cursor()
     
@@ -2303,6 +2308,10 @@ def update_task(user_id, task_id, title=None, category=None, is_archived=None, s
     if is_archived is not None and not is_protected:
         fields.append("is_archived = ?")
         values.append(1 if is_archived else 0)
+
+    if description is not _UNSET and not is_protected:
+        fields.append("description = ?")
+        values.append(str(description or "").strip()[:1000])
 
     if (start_month is not _UNSET or end_month is not _UNSET) and not is_protected:
         eff_sm = existing["start_month"] if start_month is _UNSET else start_month
@@ -3519,10 +3528,10 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
         today = date.today()
     today_str = today.isoformat()
 
-    # "Current" mode (year is None): rolling previous 1 year up to today.
+    # "Current" mode (year is None): Jan 1 of current year up to today.
     # Specific year mode: Jan 1 of that year up to min(Dec 31, today) (no future dates).
     if year is None:
-        start = today - timedelta(days=364)
+        start = date(today.year, 1, 1)
         end = today
         mode = "current"
     else:

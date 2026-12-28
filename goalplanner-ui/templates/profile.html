@@ -17,8 +17,10 @@
         } catch (e) {}
     </script>
     <script src="https://unpkg.com/lucide@latest"></script>
-    <link rel="stylesheet" href="/static/css/components.css?v=12.52">
-    <link rel="stylesheet" href="/static/css/style.css?v=12.52">
+    <link rel="stylesheet" href="/static/css/components.css?v=13.59">
+    <link rel="stylesheet" href="/static/css/style.css?v=13.59">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=14.24">
+    <link rel="stylesheet" href="/static/css/linear_theme.css?v=14.24">
 </head>
 <body class="bg-slate-950 text-slate-200 min-h-screen flex flex-col font-sans antialiased">
     <!-- Top Sticky Chrome (Matches Main App Header) -->
@@ -26,9 +28,14 @@
         <header class="relative z-20 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-3 py-2.5 sm:px-6 sm:py-3">
             <div class="relative max-w-[1550px] mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
                 <!-- Logo & Brand -->
-                <a href="/" class="order-1 flex items-center gap-2.5 sm:gap-3">
+                <a href="/?home=1" class="order-1 flex items-center gap-2.5 sm:gap-3 hover:opacity-90 transition-opacity">
                     <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-amber-500/20 text-white font-bold flex-shrink-0">
-                        <i data-lucide="target" class="w-5 h-5 text-amber-300"></i>
+                        <svg class="w-5 h-5 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M 21 12 A 9 9 0 1 1 12 3"/>
+                            <path d="M 17.5 12 A 5.5 5.5 0 1 1 12 6.5"/>
+                            <line x1="20.5" y1="3.5" x2="13.4" y2="10.6"/>
+                            <circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/>
+                        </svg>
                     </div>
                     <div>
                         <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
@@ -78,7 +85,7 @@
                     {% set streak_colored = viewer_user.streak > 0 and viewer_user.today_goal_met %}
                     <!-- Notifications Bell (Collaboration Invites) -->
                     <div id="notifications-header-wrap" class="relative flex items-center">
-                        <button id="notifications-header-btn" type="button" onclick="toggleNotificationsPopover(event)" aria-label="Notifications" title="Notifications"
+                        <button id="notifications-header-btn" type="button" onclick="toggleNotificationsPopover(event)" aria-label="Notifications"
                             class="relative h-9 w-9 rounded-xl bg-slate-800/70 hover:bg-slate-800 border border-slate-700/60 text-slate-400 hover:text-white flex items-center justify-center shadow-sm transition-all cursor-pointer">
                             <i data-lucide="bell" class="w-4 h-4"></i>
                             <span id="notifications-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center leading-none shadow">0</span>
@@ -128,7 +135,7 @@
                         </div>
                     </div>
                     <div id="user-header-section" class="flex relative items-center pl-2 border-l border-slate-800">
-                        <button id="user-menu-btn" onclick="toggleProfileHeaderMenu(event)" class="h-9 w-9 sm:w-auto sm:px-3 rounded-xl bg-slate-800/90 hover:bg-slate-700/80 text-sm text-slate-300 font-semibold border border-slate-700/60 shadow-sm transition-all flex items-center justify-center sm:justify-start gap-2" title="Open Account Menu">
+                        <button id="user-menu-btn" onclick="toggleProfileHeaderMenu(event)" class="h-9 w-9 sm:w-auto sm:px-3 rounded-xl bg-slate-800/90 hover:bg-slate-700/80 text-sm text-slate-300 font-semibold border border-slate-700/60 shadow-sm transition-all flex items-center justify-center sm:justify-start gap-2">
                             <i data-lucide="user" class="w-4 h-4 text-emerald-400 flex-shrink-0"></i>
                             <span id="current-username-display" class="hidden sm:inline font-bold text-white max-w-[120px] truncate">{{ viewer_user.username }}</span>
                         </button>
@@ -239,7 +246,7 @@
         if (window.lucide) lucide.createIcons();
     </script>
     <script src="/static/js/core/user_search.js?v=13.55"></script>
-    <script src="/static/js/core/app.js?v=13.6"></script>
+    <script src="/static/js/core/app.js?v=14.20"></script>
     <script src="/static/js/profile/heatmap.js?v=13.55"></script>
     <script src="/static/js/collab/collab.js?v=13.55"></script>
 </body>

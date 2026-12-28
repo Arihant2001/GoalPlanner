@@ -242,7 +242,7 @@ def list_user_notifications(user_id: int, limit: int = 30) -> list:
         """
         SELECT id, type, message, is_read, created_at
         FROM notifications
-        WHERE user_id = ? AND is_read = 0
+        WHERE user_id = ? AND (is_read = 0 OR type = 'system_update')
         ORDER BY id DESC
         LIMIT ?
         """,
@@ -276,6 +276,27 @@ def mark_single_notification_read(user_id: int, notif_id: int) -> bool:
     conn.commit()
     conn.close()
     return ok
+
+
+def broadcast_system_update(admin_user_id: int, message: str) -> int:
+    if not database.is_user_admin(admin_user_id):
+        raise PermissionError("Only admins can post system updates.")
+    clean_msg = str(message or "").strip()[:500]
+    if not clean_msg:
+        raise ValueError("Update message cannot be empty.")
+
+    conn = database.get_connection()
+    cursor = conn.cursor()
+    user_rows = cursor.execute("SELECT id FROM users").fetchall()
+    rows = [(r["id"], "system_update", clean_msg) for r in user_rows]
+    if rows:
+        cursor.executemany(
+            "INSERT INTO notifications (user_id, type, message, is_read) VALUES (?, ?, ?, 0)",
+            rows,
+        )
+    conn.commit()
+    conn.close()
+    return len(rows)
 
 
 def respond_collab_invite(collab_id: int, user_id: int, accept: bool) -> dict:
@@ -698,9 +719,10 @@ def toggle_collab_completion(collab_id: int, user_id: int, task_id: int, date_st
     return {"task_id": task_id, "date": date_str, "completed": new_state, "goal": goal_info}
 
 
-def create_collab_task(collab_id: int, user_id: int, title: str, category: str = None, color: str = "#3b82f6", parent_id=None, scope: str = "monthly") -> dict:
+def create_collab_task(collab_id: int, user_id: int, title: str, category: str = None, color: str = "#3b82f6", parent_id=None, scope: str = "monthly", description: str = "") -> dict:
     sc = _normalize_scope(scope)
     clean_title = (title or "").strip()[:80]
+    clean_description = str(description or "").strip()[:1000]
     if not clean_title:
         raise ValueError("Task title cannot be empty.")
 
@@ -758,18 +780,18 @@ def create_collab_task(collab_id: int, user_id: int, title: str, category: str =
 
     cursor.execute(
         """
-        INSERT INTO collab_tasks (collaboration_id, scope, parent_id, title, category, color, sort_order, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO collab_tasks (collaboration_id, scope, parent_id, title, category, color, sort_order, created_by, description)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (collab_id, sc, clean_parent_id, clean_title, clean_category, color or "#3b82f6", max_order + 1, user_id),
+        (collab_id, sc, clean_parent_id, clean_title, clean_category, color or "#3b82f6", max_order + 1, user_id, clean_description),
     )
     tid = cursor.lastrowid
     conn.commit()
     conn.close()
-    return {"id": tid, "title": clean_title, "category": clean_category, "parent_id": clean_parent_id, "scope": sc}
+    return {"id": tid, "title": clean_title, "category": clean_category, "parent_id": clean_parent_id, "scope": sc, "description": clean_description}
 
 
-def update_collab_task(collab_id: int, user_id: int, task_id: int, title: str, category: str = None, color: str = None) -> dict:
+def update_collab_task(collab_id: int, user_id: int, task_id: int, title: str, category: str = None, color: str = None, description=None) -> dict:
     clean_title = (title or "").strip()[:80]
     if not clean_title:
         raise ValueError("Task title cannot be empty.")
@@ -779,7 +801,7 @@ def update_collab_task(collab_id: int, user_id: int, task_id: int, title: str, c
     _require_member(cursor, collab_id, user_id)
 
     task = cursor.execute(
-        "SELECT id, title, parent_id, category, color, scope FROM collab_tasks WHERE id = ? AND collaboration_id = ? AND is_archived = 0",
+        "SELECT id, title, parent_id, category, color, scope, description FROM collab_tasks WHERE id = ? AND collaboration_id = ? AND is_archived = 0",
         (task_id, collab_id),
     ).fetchone()
     if not task:
@@ -791,6 +813,7 @@ def update_collab_task(collab_id: int, user_id: int, task_id: int, title: str, c
 
     clean_cat = (category or task["category"] or "General").strip()[:40] if not task["parent_id"] else None
     clean_color = (color or task["color"] or "#3b82f6").strip()[:20]
+    clean_description = task["description"] if description is None else str(description or "").strip()[:1000]
     task_scope = _normalize_scope(task["scope"])
 
     if task["parent_id"]:
@@ -808,12 +831,12 @@ def update_collab_task(collab_id: int, user_id: int, task_id: int, title: str, c
         raise ValueError("A task with this name already exists in this category.")
 
     cursor.execute(
-        "UPDATE collab_tasks SET title = ?, category = ?, color = ? WHERE id = ? AND collaboration_id = ?",
-        (clean_title, clean_cat, clean_color, task_id, collab_id),
+        "UPDATE collab_tasks SET title = ?, category = ?, color = ?, description = ? WHERE id = ? AND collaboration_id = ?",
+        (clean_title, clean_cat, clean_color, clean_description, task_id, collab_id),
     )
     conn.commit()
     conn.close()
-    return {"id": task_id, "title": clean_title, "category": clean_cat, "color": clean_color, "parent_id": task["parent_id"]}
+    return {"id": task_id, "title": clean_title, "category": clean_cat, "color": clean_color, "parent_id": task["parent_id"], "description": clean_description}
 
 
 def delete_collab_task(collab_id: int, user_id: int, task_id: int) -> bool:

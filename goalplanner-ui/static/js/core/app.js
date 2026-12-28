@@ -469,13 +469,10 @@ async function handleAuthRegister(event) {
 async function handleAuthLogout() {
     try {
         await fetch("/api/auth/logout", { method: "POST" });
-        showToast("Signed out successfully", "info");
         state.tasks = [];
         state.categories = [];
         state.user = null;
-        const table = document.getElementById("matrix-table");
-        if (table) table.innerHTML = "";
-        showAuthModal();
+        window.location.href = "/";
     } catch (err) {
         showToast("Error signing out", "error");
     }
@@ -939,6 +936,7 @@ function switchView(viewName, profileUsername = null, pushHistory = true) {
     if (matrixCtrlWrap) matrixCtrlWrap.classList.toggle("hidden", viewName !== "matrix");
     const matrixCornerMask = document.getElementById("matrix-scroll-corner-mask-wrap");
     if (matrixCornerMask) matrixCornerMask.classList.toggle("hidden", viewName !== "matrix");
+    document.documentElement.classList.remove("checklist-view-init", "analytics-view-init");
     const todayCtrlWrap = document.getElementById("today-controls-sticky-wrap");
     if (todayCtrlWrap) todayCtrlWrap.classList.toggle("hidden", viewName !== "today");
     const viewToday = document.getElementById("view-today");
@@ -1303,6 +1301,15 @@ function onParentSelectChange(selectedId) {
 let _currentEditingTask = null;
 let _returnToEditTaskOnCancel = null;
 
+function updateTaskDescriptionCounter() {
+    const inp = document.getElementById("task-description-input");
+    const counter = document.getElementById("task-description-counter");
+    if (!counter) return;
+    const len = inp ? inp.value.length : 0;
+    counter.textContent = `${len} / 1000`;
+}
+window.updateTaskDescriptionCounter = updateTaskDescriptionCounter;
+
 function openAddTaskModal() {
     _currentEditingTask = null;
     _returnToEditTaskOnCancel = null;
@@ -1311,6 +1318,9 @@ function openAddTaskModal() {
     document.getElementById("task-parent-id-input").value = "";
     document.getElementById("task-title-input").value = "";
     document.getElementById("task-title-input").disabled = false;
+    const descInp = document.getElementById("task-description-input");
+    if (descInp) descInp.value = "";
+    updateTaskDescriptionCounter();
     document.getElementById("task-delete-btn").classList.add("hidden");
     document.getElementById("task-add-subtask-modal-btn").classList.add("hidden");
     const archBtn = document.getElementById("task-archive-period-btn");
@@ -1338,6 +1348,9 @@ function openAddSubtaskModal(parentId, parentTitle) {
     document.getElementById("task-parent-id-input").value = parentId;
     document.getElementById("task-title-input").value = "";
     document.getElementById("task-title-input").disabled = false;
+    const descInp = document.getElementById("task-description-input");
+    if (descInp) descInp.value = "";
+    updateTaskDescriptionCounter();
     document.getElementById("task-delete-btn").classList.add("hidden");
     document.getElementById("task-add-subtask-modal-btn").classList.add("hidden");
     const archBtn = document.getElementById("task-archive-period-btn");
@@ -1398,6 +1411,9 @@ function openEditTaskModal(task) {
     document.getElementById("task-id-input").value = task.id;
     document.getElementById("task-title-input").value = task.title;
     document.getElementById("task-title-input").disabled = false;
+    const descInp = document.getElementById("task-description-input");
+    if (descInp) descInp.value = task.description || "";
+    updateTaskDescriptionCounter();
     document.getElementById("task-delete-btn").classList.remove("hidden");
 
     // Hide Task Type selector while editing existing task
@@ -1847,8 +1863,10 @@ async function handleTaskSubmit(event) {
         return;
     }
 
+    const description = (document.getElementById("task-description-input")?.value || "").trim().slice(0, 1000);
     const payload = {
         title,
+        description,
         scope: state.gridMode === "yearly" ? "yearly" : "monthly",
         start_month,
         end_month
@@ -2840,8 +2858,130 @@ function syncCustomSelectUI(selectId) {
     });
 }
 
+window.openPostUpdateModal = function() {
+    const modal = document.getElementById("post-update-modal");
+    const inp = document.getElementById("post-update-message");
+    if (inp) inp.value = "";
+    updatePostUpdateCounter();
+    if (modal) modal.classList.remove("hidden");
+    if (window.lucide) lucide.createIcons();
+    setTimeout(() => inp?.focus(), 60);
+};
+
+window.closePostUpdateModal = function() {
+    const modal = document.getElementById("post-update-modal");
+    if (modal) modal.classList.add("hidden");
+};
+
+window.updatePostUpdateCounter = function() {
+    const inp = document.getElementById("post-update-message");
+    const counter = document.getElementById("post-update-counter");
+    if (counter) counter.textContent = `${inp ? inp.value.length : 0} / 500`;
+};
+
+window.submitPostUpdate = async function(event) {
+    event.preventDefault();
+    const inp = document.getElementById("post-update-message");
+    const btn = document.getElementById("post-update-submit-btn");
+    const message = (inp?.value || "").trim().slice(0, 500);
+    if (!message) {
+        showToast("Please enter an update message.", "error");
+        return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch("/api/notifications/broadcast", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            showToast(`Update sent to ${data.sent_count || 0} user${data.sent_count === 1 ? "" : "s"}!`, "success");
+            closePostUpdateModal();
+            if (window.refreshCollabInvites) window.refreshCollabInvites();
+        } else {
+            showToast(data.error || "Could not post update.", "error");
+        }
+    } catch (e) {
+        showToast("Network error. Please try again.", "error");
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+};
+
 document.addEventListener("click", () => closeAllCustomSelectMenus());
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAllCustomSelectMenus(); });
+
+// App-themed floating tooltip controller for [data-gp-tooltip] elements
+(function initAppTooltip() {
+    let tipEl = null;
+    let showTimer = null;
+    let activeTarget = null;
+
+    function ensureEl() {
+        if (!tipEl) {
+            tipEl = document.createElement("div");
+            tipEl.id = "gp-app-tooltip";
+            document.body.appendChild(tipEl);
+        }
+        return tipEl;
+    }
+
+    function positionTip(target) {
+        if (!tipEl || !target) return;
+        const rect = target.getBoundingClientRect();
+        const tipRect = tipEl.getBoundingClientRect();
+        let left = rect.left + Math.min(rect.width / 2, 80) - tipRect.width / 2;
+        left = Math.max(8, Math.min(left, window.innerWidth - tipRect.width - 8));
+        let top = rect.bottom + 8;
+        if (top + tipRect.height > window.innerHeight - 8) {
+            top = Math.max(8, rect.top - tipRect.height - 8);
+        }
+        tipEl.style.left = `${left}px`;
+        tipEl.style.top = `${top}px`;
+    }
+
+    function hideTip() {
+        clearTimeout(showTimer);
+        activeTarget = null;
+        if (tipEl) tipEl.classList.remove("visible");
+    }
+
+    document.addEventListener("mouseover", (e) => {
+        const target = e.target.closest("[data-gp-tooltip], [title]");
+        if (!target) return;
+        if (target.hasAttribute("title")) {
+            const nativeTitle = (target.getAttribute("title") || "").trim();
+            target.removeAttribute("title");
+            if (nativeTitle) {
+                target.setAttribute("data-gp-tooltip", nativeTitle);
+            }
+        }
+        const text = (target.getAttribute("data-gp-tooltip") || "").trim();
+        if (!text) return;
+        if (activeTarget === target) return;
+        hideTip();
+        activeTarget = target;
+        showTimer = setTimeout(() => {
+            if (activeTarget !== target) return;
+            const el = ensureEl();
+            el.textContent = text;
+            el.classList.add("visible");
+            positionTip(target);
+        }, 220);
+    }, true);
+
+    document.addEventListener("mouseout", (e) => {
+        if (!activeTarget) return;
+        const next = e.relatedTarget;
+        if (next && activeTarget.contains(next)) return;
+        hideTip();
+    });
+
+    document.addEventListener("scroll", hideTip, true);
+    document.addEventListener("mousedown", hideTip, true);
+})();
 
 function showToast(message, type = "info") {
     const container = document.getElementById("toast-container");
@@ -2980,7 +3120,6 @@ function onProfileSearchInput(val) {
         }
         return;
     }
-    if (pop) pop.classList.remove("hidden");
     profileSearchTimer = setTimeout(() => {
         fetchAndRenderProfileSearch(trimmed);
     }, 150);
@@ -3015,31 +3154,38 @@ function onProfileSearchKeydown(event) {
 }
 
 async function fetchAndRenderProfileSearch(query) {
+    const pop = document.getElementById("profile-search-popover");
     const listEl = document.getElementById("profile-search-suggestions");
     if (!listEl) return;
+    const cleanQuery = (query || "").trim();
+    if (!cleanQuery) return;
     try {
-        const res = await fetch(`/api/users/search?q=${encodeURIComponent((query || "").trim())}&limit=5`, { cache: "no-store" });
+        const res = await fetch(`/api/users/search?q=${encodeURIComponent(cleanQuery)}&limit=5`, { cache: "no-store" });
         const json = await res.json();
+        const activeInp = getActiveProfileSearchInput();
+        const currentVal = (activeInp ? activeInp.value : "").trim();
+        if (currentVal !== cleanQuery) return;
         const users = (json && json.success && Array.isArray(json.users)) ? json.users : [];
         if (users.length === 0) {
             listEl.innerHTML = `<div class="px-2.5 py-2 text-xs text-slate-400 text-center">No matching profiles found.</div>`;
-            return;
+        } else {
+            listEl.innerHTML = users.map(u => {
+                const safeName = escapeHtmlSafe(u.display_name || u.username);
+                const safeUname = escapeHtmlSafe(u.username);
+                const initial = escapeHtmlSafe((u.display_name || u.username || "?")[0].toUpperCase());
+                return `
+                    <button type="button" data-username="${safeUname}" onclick="navigateToProfileByUsername(this.dataset.username)"
+                        class="profile-search-item w-full px-2.5 py-2 rounded-xl hover:bg-slate-800 flex items-center gap-2.5 text-left transition-colors">
+                        <div class="w-7 h-7 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 flex items-center justify-center text-xs font-bold flex-shrink-0">${initial}</div>
+                        <div class="min-w-0 flex-1">
+                            <div class="text-xs font-semibold text-white truncate">${safeName}</div>
+                            <div class="text-[11px] text-slate-400 truncate">@${safeUname}</div>
+                        </div>
+                    </button>
+                `;
+            }).join("");
         }
-        listEl.innerHTML = users.map(u => {
-            const safeName = escapeHtmlSafe(u.display_name || u.username);
-            const safeUname = escapeHtmlSafe(u.username);
-            const initial = escapeHtmlSafe((u.display_name || u.username || "?")[0].toUpperCase());
-            return `
-                <button type="button" data-username="${safeUname}" onclick="navigateToProfileByUsername(this.dataset.username)"
-                    class="profile-search-item w-full px-2.5 py-2 rounded-xl hover:bg-slate-800 flex items-center gap-2.5 text-left transition-colors">
-                    <div class="w-7 h-7 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 flex items-center justify-center text-xs font-bold flex-shrink-0">${initial}</div>
-                    <div class="min-w-0 flex-1">
-                        <div class="text-xs font-semibold text-white truncate">${safeName}</div>
-                        <div class="text-[11px] text-slate-400 truncate">@${safeUname}</div>
-                    </div>
-                </button>
-            `;
-        }).join("");
+        if (pop) pop.classList.remove("hidden");
     } catch (e) {
         listEl.innerHTML = `<div class="px-2.5 py-2 text-xs text-red-400 text-center">Search failed.</div>`;
     }

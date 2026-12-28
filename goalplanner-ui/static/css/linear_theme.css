@@ -1,0 +1,944 @@
+/* ==========================================================================
+   GoalPlanner — Linear Obsidian Dark Theme
+   Pure UI layer (strictly scoped to html.dark; light mode untouched).
+   Replaces navy slate surfaces with matte obsidian, hairline borders,
+   and clean high-contrast monochrome buttons while keeping functional
+   accents (amber Target, category colors, emerald heatmap) sharp.
+   ========================================================================== */
+
+html.dark {
+    --ln-bg: #08090a;
+    --ln-surface: #0f1012;
+    --ln-elevated: #14161a;
+    --ln-hover: var(--gp-hover-bg);
+    --ln-border: var(--gp-card-border);
+    --ln-border-strong: var(--gp-card-border-strong);
+    --ln-text: #f7f8f8;
+    --ln-text-secondary: #8a8f98;
+    --ln-text-muted: #62666d;
+    --ln-pill-bg: #f7f8f8;
+    --ln-pill-text: #08090a;
+}
+
+/* ---------- Canvas & Global Typography ---------- */
+html.dark,
+html.dark body {
+    background-color: var(--ln-bg) !important;
+    color: var(--ln-text) !important;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+html.dark .bg-slate-950,
+html.dark .bg-slate-950\/95,
+html.dark .bg-slate-950\/80,
+html.dark .bg-slate-950\/70,
+html.dark .bg-slate-950\/60 {
+    background-color: var(--ln-bg) !important;
+}
+
+/* ---------- Top Header & Sticky Controls ---------- */
+html.dark header {
+    background-color: rgba(8, 9, 10, 0.82) !important;
+    border-bottom-color: rgba(255, 255, 255, 0.06) !important;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+}
+
+html.dark .gp-controls-wrap {
+    background-color: rgba(8, 9, 10, 0.88) !important;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+}
+
+html.dark .gp-middle-bar {
+    background-color: var(--ln-surface) !important;
+    border-color: var(--gp-card-border) !important;
+    border-radius: var(--gp-bar-radius) !important;
+    padding: var(--gp-bar-pad-y) var(--gp-bar-pad-x) !important;
+    min-height: 0 !important;
+    gap: var(--gp-bar-gap) !important;
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset !important;
+}
+
+html.dark #personal-grid-card {
+    border-color: var(--gp-card-border) !important;
+    border-top-color: transparent !important;
+}
+
+html.dark #archive-grid-container {
+    border-color: var(--gp-card-border) !important;
+}
+
+/* Middle bar inner controls driven by tokens.css */
+html.dark .gp-middle-bar .custom-select-trigger:not(.gp-compact-trigger) {
+    height: var(--gp-ctrl-h) !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    line-height: 1 !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    background-color: transparent !important;
+    border-color: var(--gp-ctrl-border) !important;
+    color: var(--ln-text) !important;
+    box-sizing: border-box !important;
+}
+
+html.dark .gp-middle-bar .custom-select-trigger:not(.gp-compact-trigger):hover,
+html.dark .custom-select-wrapper:has(.custom-select-menu:not(.hidden)) .custom-select-trigger:not(.gp-compact-trigger),
+html.dark .custom-select-trigger:not(.gp-compact-trigger):hover {
+    background-color: var(--gp-active-bg) !important;
+    border-color: var(--gp-ctrl-border-hover) !important;
+    color: var(--ln-text) !important;
+}
+
+html.dark #grid-mode-toggle,
+html.dark #checklist-mode-toggle,
+html.dark #heatmap-filter-mode-toggle {
+    height: var(--gp-ctrl-h) !important;
+    padding: var(--gp-pill-pad) !important;
+    gap: var(--gp-pill-gap) !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    background-color: transparent !important;
+    border: 1px solid var(--gp-ctrl-border) !important;
+    box-sizing: border-box !important;
+}
+
+html.dark #grid-mode-toggle .grid-mode-btn,
+html.dark #checklist-mode-toggle .checklist-mode-btn,
+html.dark #heatmap-filter-mode-toggle .heatmap-mode-btn {
+    height: 100% !important;
+    padding: 0 var(--gp-pill-pad-x) !important;
+    border-radius: var(--gp-pill-inner-radius) !important;
+    font-size: var(--gp-ctrl-sm-font-size) !important;
+    font-weight: 600 !important;
+    color: var(--ln-text-secondary) !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+    transition: color 0.15s ease, background-color 0.15s ease !important;
+}
+
+@media (min-width: 640px) {
+    html.dark #matrix-today-btn,
+    html.dark #checklist-today-btn,
+    html.dark #heatmap-today-btn {
+        font-size: var(--gp-ctrl-font-size) !important;
+    }
+}
+
+html.dark #grid-mode-toggle .grid-mode-btn:hover:not(.active),
+html.dark #checklist-mode-toggle .checklist-mode-btn:hover:not(.active),
+html.dark #heatmap-filter-mode-toggle .heatmap-mode-btn:hover:not(.active) {
+    color: var(--ln-text) !important;
+    background-color: rgba(255, 255, 255, 0.04) !important;
+}
+
+html.dark #matrix-prev-btn,
+html.dark #matrix-next-btn,
+html.dark #checklist-prev-btn,
+html.dark #checklist-next-btn,
+html.dark #heatmap-prev-year-btn,
+html.dark #heatmap-next-year-btn {
+    height: var(--gp-ctrl-h) !important;
+    width: var(--gp-ctrl-h) !important;
+    padding: 0 !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    background-color: transparent !important;
+    border: 1px solid var(--gp-ctrl-border) !important;
+    color: var(--ln-text-secondary) !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+}
+
+html.dark #matrix-prev-btn:hover:not(:disabled),
+html.dark #matrix-next-btn:hover:not(:disabled),
+html.dark #checklist-prev-btn:hover:not(:disabled),
+html.dark #checklist-next-btn:hover:not(:disabled),
+html.dark #heatmap-prev-year-btn:hover:not(:disabled),
+html.dark #heatmap-next-year-btn:hover:not(:disabled) {
+    background-color: var(--gp-active-bg) !important;
+    border-color: var(--gp-ctrl-border-hover) !important;
+    color: var(--ln-text) !important;
+}
+
+html.dark #collab-actions-btn,
+html.dark #checklist-sort-btn,
+html.dark #checklist-edit-btn,
+html.dark #heatmap-bar-go-to-grid-btn,
+html.dark #heatmap-go-to-grid-btn,
+html.dark #analytics-post-update-btn,
+html.dark button[onclick="loadAdminAnalytics()"] {
+    height: var(--gp-ctrl-h) !important;
+    padding: 0 var(--gp-ctrl-pad-x) !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    background-color: transparent !important;
+    border: 1px solid var(--gp-ctrl-border) !important;
+    color: #e5e7eb !important;
+    font-size: var(--gp-ctrl-sm-font-size) !important;
+    font-weight: 500 !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+}
+
+html.dark #heatmap-bar-go-to-grid-btn i,
+html.dark #heatmap-bar-go-to-grid-btn svg,
+html.dark #heatmap-go-to-grid-btn i,
+html.dark #heatmap-go-to-grid-btn svg,
+html.dark #analytics-post-update-btn i,
+html.dark #analytics-post-update-btn svg,
+html.dark button[onclick="loadAdminAnalytics()"] i,
+html.dark button[onclick="loadAdminAnalytics()"] svg {
+    color: #60a5fa !important;
+}
+
+html.dark #collab-actions-btn:hover,
+html.dark #collab-actions-menu-wrap:has(#collab-actions-menu:not(.hidden)) #collab-actions-btn,
+html.dark #checklist-sort-btn:hover:not(:disabled),
+html.dark #checklist-edit-btn:hover:not(:disabled),
+html.dark #heatmap-bar-go-to-grid-btn:hover,
+html.dark #heatmap-go-to-grid-btn:hover,
+html.dark #analytics-post-update-btn:hover,
+html.dark button[onclick="loadAdminAnalytics()"]:hover {
+    background-color: rgba(255, 255, 255, 0.08) !important;
+    border-color: rgba(255, 255, 255, 0.24) !important;
+    color: #ffffff !important;
+}
+
+/* ---------- Cards, Modals & Popovers ---------- */
+html.dark .bg-slate-900,
+html.dark .bg-slate-900\/95,
+html.dark .bg-slate-900\/90,
+html.dark .bg-slate-900\/80 {
+    background-color: var(--ln-surface) !important;
+}
+
+html.dark .bg-slate-800,
+html.dark .bg-slate-800\/90,
+html.dark .bg-slate-800\/80,
+html.dark .bg-slate-800\/70,
+html.dark .bg-slate-800\/60,
+html.dark .bg-slate-800\/50 {
+    background-color: var(--ln-elevated) !important;
+}
+
+html.dark .border-slate-800,
+html.dark .border-slate-800\/80,
+html.dark .border-slate-800\/70,
+html.dark .border-slate-800\/60,
+html.dark .border-slate-700,
+html.dark .border-slate-700\/80,
+html.dark .border-slate-700\/70,
+html.dark .border-slate-700\/60 {
+    border-color: var(--ln-border) !important;
+}
+
+html.dark .divide-slate-800 > :not([hidden]) ~ :not([hidden]),
+html.dark .divide-slate-800\/70 > :not([hidden]) ~ :not([hidden]),
+html.dark .divide-slate-800\/60 > :not([hidden]) ~ :not([hidden]) {
+    border-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+html.dark .shadow-xl,
+html.dark .shadow-2xl {
+    box-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.04) inset !important;
+}
+
+/* Muted text tuning */
+html.dark .text-slate-400 {
+    color: var(--ln-text-secondary) !important;
+}
+
+html.dark .text-slate-500 {
+    color: var(--ln-text-muted) !important;
+}
+
+/* ---------- Frameless Linear-Style Navigation Tabs (Matches Landing Header) ---------- */
+html.dark #top-sticky-chrome header nav,
+html.dark header nav.bg-slate-800\/80,
+html.dark header nav.border-slate-700\/60 {
+    background-color: transparent !important;
+    border: 0 !important;
+    border-color: transparent !important;
+    outline: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    gap: 0.25rem !important;
+}
+
+html.dark #top-sticky-chrome header nav .view-tab,
+html.dark header nav .view-tab {
+    position: relative;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: var(--gp-ctrl-h) !important;
+    line-height: 1 !important;
+    box-sizing: border-box !important;
+    background-color: transparent !important;
+    border: 0 !important;
+    border-color: transparent !important;
+    outline: none !important;
+    box-shadow: none !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    color: var(--ln-text-secondary) !important;
+    padding: 0 var(--gp-header-tab-pad-x) !important;
+    font-size: var(--gp-ctrl-font-size) !important;
+    font-weight: 500;
+    transition: color 0.15s ease, background-color 0.15s ease !important;
+}
+
+html.dark #top-sticky-chrome header nav .view-tab i,
+html.dark #top-sticky-chrome header nav .view-tab svg,
+html.dark header nav .view-tab i,
+html.dark header nav .view-tab svg {
+    display: none !important;
+}
+
+html.dark #top-sticky-chrome header nav .view-tab:hover,
+html.dark header nav .view-tab:hover {
+    color: var(--ln-text) !important;
+    background-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+html.dark #top-sticky-chrome header nav .view-tab.active,
+html.dark header nav .view-tab.active {
+    color: #ffffff !important;
+    font-size: var(--gp-ctrl-font-size) !important;
+    font-weight: 600 !important;
+    background-color: var(--gp-active-bg) !important;
+    box-shadow: none !important;
+}
+
+html.dark #top-sticky-chrome header nav .view-tab.active:hover,
+html.dark header nav .view-tab.active:hover {
+    background-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+@media (min-width: 1024px) {
+    html.dark #top-sticky-chrome header nav,
+    html.dark header nav.bg-slate-800\/80 {
+        margin-left: var(--gp-header-nav-offset) !important;
+        gap: var(--gp-header-gap) !important;
+    }
+}
+
+html.dark #notifications-popover {
+    overflow: hidden !important;
+}
+
+html.dark #notifications-popover div:has(> .notif-tab-btn) {
+    background-color: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    gap: var(--gp-header-gap) !important;
+}
+
+html.dark #notifications-popover .notif-tab-btn {
+    border-radius: 0.55rem !important;
+    padding: 0.35rem 0.65rem !important;
+    background-color: transparent !important;
+    color: var(--ln-text-secondary) !important;
+    box-shadow: none !important;
+}
+
+html.dark #notifications-popover .notif-tab-btn:hover:not(.bg-blue-600) {
+    color: var(--ln-text) !important;
+    background-color: var(--gp-hover-bg) !important;
+}
+
+html.dark .grid-mode-btn.active,
+html.dark .heatmap-mode-btn.active,
+html.dark .checklist-mode-btn.active,
+html.dark #grid-mode-toggle .grid-mode-btn.active,
+html.dark #checklist-mode-toggle .checklist-mode-btn.active,
+html.dark #heatmap-filter-mode-toggle .heatmap-mode-btn.active,
+html.dark #notifications-popover .notif-tab-btn.bg-blue-600 {
+    background-color: var(--gp-active-bg) !important;
+    color: #ffffff !important;
+    box-shadow: none !important;
+}
+
+html.dark .view-tab-btn.active {
+    background-color: #2563eb !important;
+    color: #ffffff !important;
+    box-shadow: 0 2px 10px -2px rgba(37, 99, 235, 0.55) !important;
+}
+
+html.dark .view-tab-btn.active i,
+html.dark .view-tab-btn.active svg {
+    color: #ffffff !important;
+}
+
+/* ---------- Primary High-Contrast Buttons (Simple Linear White Pill) ---------- */
+html.dark #matrix-fab-add-btn {
+    background-color: var(--ln-pill-bg) !important;
+    color: var(--ln-pill-text) !important;
+    border-color: rgba(255, 255, 255, 0.2) !important;
+    box-shadow: 0 10px 30px -6px rgba(0, 0, 0, 0.85) !important;
+}
+
+@media (min-width: 640px) {
+    html.dark #matrix-fab-add-btn {
+        padding-left: var(--gp-fab-pad-l) !important;
+        padding-right: var(--gp-fab-pad-r) !important;
+        gap: var(--gp-fab-gap) !important;
+    }
+}
+
+html.dark #matrix-fab-add-btn:hover {
+    background-color: #ffffff !important;
+}
+
+html.dark #matrix-fab-add-btn i,
+html.dark #matrix-fab-add-btn svg {
+    color: var(--ln-pill-text) !important;
+}
+
+/* Modal Primary Submit Buttons */
+html.dark #login-submit-btn,
+html.dark #task-modal button[type="submit"],
+html.dark #collab-create-btn,
+html.dark #categories-modal button[type="submit"],
+html.dark #settings-modal button[type="submit"],
+html.dark #appearance-modal button[type="submit"] {
+    background-color: var(--ln-pill-bg) !important;
+    color: var(--ln-pill-text) !important;
+    box-shadow: none !important;
+}
+
+html.dark #login-submit-btn:hover,
+html.dark #task-modal button[type="submit"]:hover,
+html.dark #collab-create-btn:hover {
+    background-color: #ffffff !important;
+}
+
+/* Secondary & Neutral Controls */
+html.dark .hover\:bg-slate-700:hover,
+html.dark .hover\:bg-slate-700\/80:hover,
+html.dark .hover\:bg-slate-800:hover,
+html.dark .hover\:bg-slate-800\/80:hover {
+    background-color: var(--ln-hover) !important;
+}
+
+html.dark #matrix-today-btn,
+html.dark #checklist-today-btn,
+html.dark #heatmap-today-btn {
+    height: var(--gp-ctrl-h) !important;
+    padding: 0 var(--gp-ctrl-pad-x) !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    background-color: transparent !important;
+    border: 1px solid var(--gp-ctrl-border) !important;
+    color: #e5e7eb !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+}
+
+html.dark #matrix-today-btn:hover:not(:disabled),
+html.dark #checklist-today-btn:hover:not(:disabled),
+html.dark #heatmap-today-btn:hover:not(:disabled) {
+    background-color: var(--gp-active-bg) !important;
+    border-color: var(--gp-ctrl-border-hover) !important;
+    color: #ffffff !important;
+}
+
+/* ---------- Custom Themed Dropdowns ---------- */
+html.dark .custom-select-trigger:not(.gp-compact-trigger) {
+    background-color: var(--ln-elevated) !important;
+    border-color: var(--ln-border) !important;
+    color: var(--ln-text) !important;
+}
+
+html.dark .custom-select-trigger:not(.gp-compact-trigger):hover {
+    background-color: rgba(255, 255, 255, 0.07) !important;
+    border-color: var(--ln-border-strong) !important;
+}
+
+html.dark .custom-select-menu,
+html.dark #category-filter-menu,
+html.dark #user-dropdown-menu,
+html.dark #notifications-popover,
+html.dark #profile-search-popover,
+html.dark #collab-actions-menu {
+    background-color: #101216 !important;
+    border-color: var(--ln-border-strong) !important;
+    box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.92), 0 0 0 1px rgba(255, 255, 255, 0.04) inset !important;
+}
+
+html.dark #profile-search-popover {
+    padding: 0 !important;
+    overflow: hidden !important;
+}
+
+html.dark #profile-search-popover > div.sm\:hidden {
+    padding: 0.625rem 0.625rem 0.5rem !important;
+    margin-bottom: 0 !important;
+}
+
+html.dark #profile-search-suggestions {
+    padding: 0 !important;
+    max-height: var(--gp-search-list-max-h) !important;
+}
+
+html.dark #profile-search-suggestions > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 0 !important;
+}
+
+html.dark #profile-search-suggestions .profile-search-item {
+    border-radius: 0 !important;
+    padding: 0.55rem 0.875rem !important;
+}
+
+html.dark #profile-search-suggestions .profile-search-item:hover {
+    background-color: var(--gp-hover-bg) !important;
+}
+
+html.dark .custom-select-menu {
+    padding: var(--gp-menu-pad-y) var(--gp-menu-pad-x) !important;
+}
+
+html.dark .custom-select-option {
+    border-radius: 0 !important;
+}
+
+html.dark .custom-select-option:hover {
+    background-color: rgba(255, 255, 255, 0.06) !important;
+    color: var(--ln-text) !important;
+}
+
+html.dark .custom-select-option.selected {
+    background-color: rgba(255, 255, 255, 0.08) !important;
+    color: #ffffff !important;
+    font-weight: 600 !important;
+}
+
+html.dark .custom-select-option .custom-select-check {
+    display: none !important;
+}
+
+/* ---------- Inputs (exclude transparent inline inputs like Checklist rows) ---------- */
+html.dark input[type="text"]:not(.bg-transparent),
+html.dark input[type="email"]:not(.bg-transparent),
+html.dark input[type="password"]:not(.bg-transparent),
+html.dark textarea:not(.bg-transparent) {
+    background-color: #0b0c0e !important;
+    border-color: var(--ln-border) !important;
+    color: var(--ln-text) !important;
+}
+
+html.dark input[type="text"]:not(.bg-transparent):focus,
+html.dark input[type="email"]:not(.bg-transparent):focus,
+html.dark input[type="password"]:not(.bg-transparent):focus,
+html.dark textarea:not(.bg-transparent):focus {
+    border-color: rgba(255, 255, 255, 0.28) !important;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14) !important;
+}
+
+html.dark input.bg-transparent,
+html.dark textarea.bg-transparent {
+    background-color: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+
+/* ---------- Grid Table Surfaces (Keep Amber Target & Category Accents) ---------- */
+html.dark #matrix-scroll-corner-mask {
+    background-color: transparent !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+    box-shadow: 0 0 0 32px var(--ln-bg) !important;
+}
+
+html.dark #matrix-table thead th,
+html.dark #archive-matrix-table thead th,
+html.dark #matrix-table .sticky-col,
+html.dark #matrix-table .sticky-summary-col,
+html.dark #matrix-table .sticky-goal-left,
+html.dark #matrix-table .sticky-goal-summary,
+html.dark #matrix-table .sticky-fullday-left,
+html.dark #matrix-table .sticky-fullday-summary,
+html.dark #archive-matrix-table .sticky-col,
+html.dark #archive-matrix-table .sticky-summary-col {
+    background-color: var(--ln-surface) !important;
+}
+
+html.dark #matrix-table tr.subtask-row td,
+html.dark #archive-matrix-table tr.subtask-row td {
+    background-color: #0b0c0e !important;
+}
+
+/* Neutral obsidian surfaces for pinned Target & Full Day rows (no navy/blue tint) */
+html.dark tr.goal-row,
+html.dark .sticky-goal-left,
+html.dark .sticky-goal-cell,
+html.dark .sticky-goal-summary {
+    background-color: #121316 !important;
+}
+
+html.dark tr.fullday-row,
+html.dark .sticky-fullday-left,
+html.dark .sticky-fullday-cell,
+html.dark .sticky-fullday-summary {
+    background-color: #101114 !important;
+}
+
+/* Remove yellow left accent bars on Target & Full Day without shifting text */
+html.dark .sticky-goal-left,
+html.dark .sticky-fullday-left {
+    border-left-color: transparent !important;
+}
+
+html.dark tr.fullday-row,
+html.dark tr.fullday-row td {
+    border-bottom-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+html.dark #matrix-table td,
+html.dark #matrix-table th,
+html.dark #archive-matrix-table td,
+html.dark #archive-matrix-table th {
+    border-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+html.dark .matrix-checkbox:not(:checked) {
+    background-color: rgba(255, 255, 255, 0.03) !important;
+    border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+html.dark .matrix-checkbox:not(:checked):hover:not(:disabled) {
+    border-color: #3b82f6 !important;
+}
+
+/* Refined, smaller checkmarks for a crisp premium look */
+html.dark .matrix-checkbox:checked::before {
+    width: var(--gp-tick-w) !important;
+    height: var(--gp-tick-h) !important;
+    border-left-width: var(--gp-tick-stroke) !important;
+    border-bottom-width: var(--gp-tick-stroke) !important;
+    transform: rotate(-45deg) translate(0.5px, -0.5px) !important;
+}
+
+html.dark tr.subtask-row .matrix-checkbox:checked::before {
+    width: var(--gp-tick-sub-w) !important;
+    height: var(--gp-tick-sub-h) !important;
+    border-left-width: var(--gp-tick-sub-stroke) !important;
+    border-bottom-width: var(--gp-tick-sub-stroke) !important;
+    transform: rotate(-45deg) translate(0.5px, -0.5px) !important;
+}
+
+/* Folded top-right micro corner triangle for tasks/subtasks with a description */
+td.has-task-desc::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 0;
+    height: 0;
+    border-top: 6px solid rgba(255, 255, 255, 0.28);
+    border-left: 6px solid transparent;
+    pointer-events: none;
+    transition: border-top-color 0.15s ease;
+}
+
+tr:hover td.has-task-desc::after {
+    border-top-color: rgba(255, 255, 255, 0.55);
+}
+
+html:not(.dark) td.has-task-desc::after {
+    border-top-color: rgba(100, 116, 139, 0.42);
+}
+
+html:not(.dark) tr:hover td.has-task-desc::after {
+    border-top-color: rgba(71, 85, 105, 0.72);
+}
+
+/* App-themed floating tooltip (replaces native browser white tooltips) */
+#gp-app-tooltip {
+    position: fixed;
+    z-index: 9999;
+    pointer-events: none;
+    max-width: 260px;
+    padding: 0.35rem 0.6rem;
+    border-radius: 0.5rem;
+    font-size: 0.7rem;
+    font-weight: 500;
+    line-height: 1.35;
+    white-space: normal;
+    word-break: break-word;
+    background-color: #101216;
+    color: #e5e7eb;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.85);
+    opacity: 0;
+    transform: translateY(2px);
+    transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+#gp-app-tooltip.visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+html:not(.dark) #gp-app-tooltip {
+    background-color: #ffffff;
+    color: #0f172a;
+    border-color: #cbd5e1;
+    box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.14);
+}
+
+html.dark .today-pill {
+    background-color: rgba(255, 255, 255, 0.1) !important;
+    color: #ffffff !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+
+html.dark .today-cell {
+    background-color: rgba(255, 255, 255, 0.03) !important;
+}
+
+html.dark .weekend-header {
+    background-color: rgba(245, 158, 11, 0.06) !important;
+}
+
+html.dark .weekend-cell {
+    background-color: rgba(245, 158, 11, 0.025) !important;
+}
+
+/* ---------- Goal Count Boxes ---------- */
+html.dark .goal-count-box:not(.achieved) {
+    background-color: rgba(255, 255, 255, 0.04) !important;
+    border-color: rgba(255, 255, 255, 0.12) !important;
+    color: #c7cbd1 !important;
+}
+
+/* ---------- Streak Pill ---------- */
+html.dark #streak-pill:not(.streak-active) {
+    background-color: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+
+/* ---------- Ghost Header Controls (Linear-style: flat at rest, soft square on hover) ---------- */
+html.dark header .max-w-\[1550px\] > div:last-child {
+    display: flex;
+    align-items: center;
+    gap: var(--gp-header-gap) !important;
+}
+
+html.dark #profile-search-input {
+    height: var(--gp-ctrl-h) !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    line-height: 1 !important;
+    box-sizing: border-box !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+}
+
+/* Desktop only: collapse search bar into a header icon, smoothly expanding on hover/focus */
+@media (min-width: 640px) {
+    html.dark #profile-search-wrap > div.sm\:flex > i,
+    html.dark #profile-search-wrap > div.sm\:flex > svg {
+        width: 1rem !important;
+        height: 1rem !important;
+        left: 50% !important;
+        transform: translateX(-50%);
+        color: var(--ln-text-secondary) !important;
+        transition: left 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease !important;
+    }
+
+    html.dark #profile-search-input {
+        width: var(--gp-ctrl-h) !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+        background-color: transparent !important;
+        border-color: transparent !important;
+        color: transparent !important;
+        cursor: pointer;
+        box-shadow: none !important;
+        transition:
+            width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+            padding 0.22s ease,
+            background-color 0.2s ease,
+            border-color 0.2s ease,
+            color 0.18s ease !important;
+    }
+
+    html.dark #profile-search-input::placeholder {
+        color: transparent !important;
+        opacity: 0;
+        transition: opacity 0.18s ease, color 0.18s ease !important;
+    }
+
+    html.dark #profile-search-wrap:hover #profile-search-input,
+    html.dark #profile-search-wrap:focus-within #profile-search-input,
+    html.dark #profile-search-wrap:has(#profile-search-popover:not(.hidden)) #profile-search-input {
+        width: var(--gp-search-expanded-w) !important;
+        padding-left: 2.1rem !important;
+        padding-right: 0.75rem !important;
+        background-color: #0b0c0e !important;
+        border-color: var(--gp-ctrl-border) !important;
+        color: var(--ln-text) !important;
+        cursor: text;
+    }
+
+    html.dark #profile-search-wrap:hover #profile-search-input::placeholder,
+    html.dark #profile-search-wrap:focus-within #profile-search-input::placeholder,
+    html.dark #profile-search-wrap:has(#profile-search-popover:not(.hidden)) #profile-search-input::placeholder {
+        color: var(--ln-text-secondary) !important;
+        opacity: 1;
+    }
+
+    html.dark #profile-search-wrap:hover > div.sm\:flex > i,
+    html.dark #profile-search-wrap:hover > div.sm\:flex > svg,
+    html.dark #profile-search-wrap:focus-within > div.sm\:flex > i,
+    html.dark #profile-search-wrap:focus-within > div.sm\:flex > svg,
+    html.dark #profile-search-wrap:has(#profile-search-popover:not(.hidden)) > div.sm\:flex > i,
+    html.dark #profile-search-wrap:has(#profile-search-popover:not(.hidden)) > div.sm\:flex > svg {
+        left: 0.75rem !important;
+        transform: translateX(0);
+        color: var(--ln-text) !important;
+    }
+}
+
+html.dark #notifications-header-btn,
+html.dark #profile-search-toggle-btn,
+html.dark #streak-pill,
+html.dark #user-header-section > button,
+html.dark #user-menu-btn {
+    background-color: transparent !important;
+    border: 0 !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    color: var(--ln-text-secondary) !important;
+    height: var(--gp-ctrl-h) !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    line-height: 1 !important;
+    box-sizing: border-box !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    transition: background-color 0.15s ease, color 0.15s ease !important;
+}
+
+html.dark #notifications-header-btn,
+html.dark #profile-search-toggle-btn {
+    width: var(--gp-ctrl-h) !important;
+    padding: 0 !important;
+    border: 1px solid transparent !important;
+}
+
+html.dark #streak-pill {
+    padding-left: var(--gp-header-streak-pad-x) !important;
+    padding-right: var(--gp-header-streak-pad-x) !important;
+}
+
+html.dark #user-header-section > button,
+html.dark #user-menu-btn {
+    color: var(--ln-text) !important;
+    border: 1px solid transparent !important;
+    line-height: 1.4 !important;
+    padding-left: var(--gp-header-user-pad-x) !important;
+    padding-right: var(--gp-header-user-pad-x) !important;
+}
+
+html.dark #user-menu-btn span,
+html.dark #current-username-display {
+    line-height: 1.4 !important;
+    padding-top: 1px;
+    padding-bottom: 1px;
+}
+
+html.dark #user-menu-btn:hover,
+html.dark #user-header-section:has(#user-dropdown-menu:not(.hidden)) #user-menu-btn {
+    background-color: rgba(255, 255, 255, 0.1) !important;
+    border-color: rgba(255, 255, 255, 0.16) !important;
+    color: #ffffff !important;
+}
+
+html.dark #notifications-header-btn:hover,
+html.dark #profile-search-toggle-btn:hover,
+html.dark #streak-header-badge:hover #streak-pill,
+html.dark #user-header-section > button:hover,
+html.dark #user-menu-btn:hover,
+html.dark #user-header-section:has(#user-dropdown-menu:not(.hidden)) #user-menu-btn,
+html.dark #notifications-header-wrap:has(#notifications-popover:not(.hidden)) #notifications-header-btn {
+    background-color: var(--gp-active-bg-strong) !important;
+    border-color: var(--gp-ctrl-border) !important;
+    color: #ffffff !important;
+}
+
+html.dark #streak-header-badge:hover #streak-pill:not(.streak-active) i,
+html.dark #streak-header-badge:hover #streak-pill:not(.streak-active) svg {
+    color: var(--ln-text) !important;
+}
+
+html.dark #streak-pill.streak-active,
+html.dark #profile-other-streak-pill.streak-active {
+    background-color: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    color: #f59e0b !important;
+}
+
+html.dark #streak-pill.streak-active i,
+html.dark #streak-pill.streak-active svg,
+html.dark #streak-pill.streak-active span,
+html.dark #profile-other-streak-pill.streak-active i,
+html.dark #profile-other-streak-pill.streak-active svg,
+html.dark #profile-other-streak-pill.streak-active span {
+    color: #f59e0b !important;
+}
+
+html.dark #streak-header-badge:hover #streak-pill.streak-active {
+    background-color: rgba(255, 255, 255, 0.08) !important;
+    border-color: transparent !important;
+}
+
+html.dark #user-header-section {
+    border-left: none !important;
+    padding-left: 0 !important;
+}
+
+html.dark #user-header-section > button span,
+html.dark #user-menu-btn span {
+    color: inherit !important;
+}
+
+/* ---------- Subtle Scrollbars ---------- */
+html.dark .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14) !important;
+}
+
+html.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.24) !important;
+}
+
+html.dark #profile-search-suggestions,
+html.dark #category-filter-menu .custom-scrollbar {
+    border-radius: inherit;
+}
+
+html.dark #notifications-list {
+    border-radius: 0 !important;
+}
+
+html.dark .custom-select-menu {
+    border-radius: var(--gp-bar-radius) !important;
+    overflow: hidden;
+}
+
+html.dark .custom-select-menu::-webkit-scrollbar-track,
+html.dark #profile-search-suggestions::-webkit-scrollbar-track,
+html.dark #notifications-popover .custom-scrollbar::-webkit-scrollbar-track,
+html.dark #category-filter-menu .custom-scrollbar::-webkit-scrollbar-track {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    background: transparent !important;
+    border-radius: 9999px !important;
+}
+
+html.dark .custom-select-menu::-webkit-scrollbar-thumb,
+html.dark #profile-search-suggestions::-webkit-scrollbar-thumb,
+html.dark #notifications-popover .custom-scrollbar::-webkit-scrollbar-thumb,
+html.dark #category-filter-menu .custom-scrollbar::-webkit-scrollbar-thumb {
+    border-radius: 9999px !important;
+}

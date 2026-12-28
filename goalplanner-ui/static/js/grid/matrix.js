@@ -536,7 +536,7 @@ function renderMatrix(data, isRefitPass = false) {
         const leftStickyClass = isGoalTask ? "sticky-goal-left border-r border-b border-slate-800" : "sticky-fullday-left border-r border-b-2 border-slate-700/80";
         const cellStickyClass = isGoalTask ? "sticky-goal-cell border-r border-b border-slate-800/60" : "sticky-fullday-cell border-r border-b-2 border-slate-700/80";
         const rightStickyClass = isGoalTask ? "sticky-goal-summary border-l border-b border-slate-800" : "sticky-fullday-summary border-l border-b-2 border-slate-700/80";
-        const leftBorderColor = isGoalTask ? "#eab308" : "#f59e0b";
+        const leftBorderColor = "transparent";
 
         html += `<tr id="task-row-${task.id}" class="${rowClass} transition-colors group select-none" data-task-id="${task.id}" data-row-index="${rowIndex}" ondragover="onFixedRowDragOver(event)" ondragleave="onFixedRowDragLeave(event)" ondrop="onFixedRowDrop(event)">`;
 
@@ -677,15 +677,16 @@ function renderMatrix(data, isRefitPass = false) {
 
         // Left Sticky Cell: Task Title, Grip Handle, Collapse Toggle & Meta with category vertical line on leftmost edge
         const taskBorderColor = task.color || (isSubtask ? '#60a5fa' : '#3b82f6');
+        const hasDescClass = (task.description || "").trim() ? "has-task-desc" : "";
         html += `
-            <td class="${leftStickyClass} px-2 py-2 transition-colors" style="border-left: 3.5px solid ${taskBorderColor} !important;">
+            <td class="${leftStickyClass} ${hasDescClass} px-2 py-2 transition-colors" style="border-left: 3.5px solid ${taskBorderColor} !important;">
                 <div class="flex items-center justify-between gap-1">
                     <div class="flex items-center gap-1.5 overflow-hidden flex-1 min-w-0 ${isSubtask ? 'pl-4' : ''}">
                         <div class="drag-handle p-1 text-slate-500 hover:text-white rounded transition-colors flex items-center justify-center opacity-40 group-hover:opacity-100 flex-shrink-0" title="${isCollab ? 'Shared task' : (isSubtask ? 'Drag to reorder subtask position' : 'Drag to reorder task position')}">
                             <i data-lucide="grip-vertical" class="w-3.5 h-3.5"></i>
                         </div>
                         ${isSubtask ? `<i data-lucide="corner-down-right" class="w-3.5 h-3.5 text-blue-400/80 flex-shrink-0"></i>` : ''}
-                        <div class="truncate flex-1 min-w-0 ${hasSubtasks ? 'cursor-pointer select-none' : ''}" ${hasSubtasks ? `onclick="toggleParentSubtasks(${task.id}, event)" title="${isCollapsed ? `Click to show ${subtasks.length} subtask${subtasks.length > 1 ? 's' : ''}` : `Click to hide ${subtasks.length} subtask${subtasks.length > 1 ? 's' : ''}`}"` : ''}>
+                        <div class="truncate flex-1 min-w-0 ${hasSubtasks ? 'cursor-pointer select-none' : ''}" ${hasSubtasks ? `onclick="toggleParentSubtasks(${task.id}, event)" data-gp-tooltip="${isCollapsed ? `Click to show ${subtasks.length} subtask${subtasks.length > 1 ? 's' : ''}` : `Click to hide ${subtasks.length} subtask${subtasks.length > 1 ? 's' : ''}`}"` : ''}>
                             <div class="flex items-center gap-1 truncate">
                                 <span class="${isSubtask ? 'text-xs text-slate-300 font-normal leading-tight truncate' : 'font-bold text-xs sm:text-sm text-slate-100 truncate'}">
                                     ${task.title}
