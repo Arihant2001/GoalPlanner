@@ -17,10 +17,11 @@
         } catch (e) {}
     </script>
     <script src="https://unpkg.com/lucide@latest"></script>
-    <link rel="stylesheet" href="/static/css/components.css?v=13.59">
+    <link rel="stylesheet" href="/static/css/components.css?v=14.48">
     <link rel="stylesheet" href="/static/css/style.css?v=13.59">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=14.24">
-    <link rel="stylesheet" href="/static/css/linear_theme.css?v=14.24">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=14.44">
+    <link rel="stylesheet" href="/static/css/linear_theme.css?v=14.96">
+    <link rel="stylesheet" href="/static/css/mobile.css?v=14.65">
 </head>
 <body class="bg-slate-950 text-slate-200 min-h-screen flex flex-col font-sans antialiased">
     <!-- Top Sticky Chrome (Matches Main App Header) -->
@@ -66,7 +67,7 @@
                 <div class="order-2 lg:order-3 flex items-center gap-2 ml-auto">
                     <!-- Search Profile Bar (Desktop inline, Mobile icon + popover) -->
                     <div id="profile-search-wrap" class="relative flex items-center" onclick="event.stopPropagation()">
-                        <button id="profile-search-mobile-btn" type="button" onclick="toggleProfileSearchMenu(event)" class="sm:hidden h-9 w-9 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 border border-slate-700/60 text-slate-300 hover:text-white flex items-center justify-center shadow-sm transition-all" title="Search Profile" aria-label="Search Profile">
+                        <button id="profile-search-mobile-btn" type="button" onclick="toggleProfileSearchMenu(event)" class="sm:hidden h-9 w-9 rounded-xl bg-transparent hover:bg-white/[0.08] border border-transparent text-slate-300 hover:text-white flex items-center justify-center transition-colors focus:outline-none" title="Search Profile" aria-label="Search Profile">
                             <i data-lucide="search" class="w-4 h-4 text-blue-400"></i>
                         </button>
                         <div class="hidden sm:flex relative items-center">
@@ -104,6 +105,7 @@
                                     </button>
                                     <button type="button" data-notif-tab="updates" onclick="setNotificationsTab('updates', event)" class="notif-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white transition-all cursor-pointer flex items-center gap-1">
                                         <span>Updates</span>
+                                        <span id="notif-tab-count-updates" class="hidden min-w-[14px] h-3.5 px-1 rounded-full bg-white/20 text-[9px] font-bold flex items-center justify-center leading-none">0</span>
                                     </button>
                                 </div>
                                 <button id="notifications-mark-read-btn" type="button" onclick="markAllNotificationsRead(event)" class="p-1.5 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-slate-800 transition-colors cursor-pointer flex-shrink-0" title="Mark all as read" aria-label="Mark all as read">
@@ -144,7 +146,7 @@
                                 <i data-lucide="user" class="w-4 h-4 text-blue-400"></i>
                                 <span>Profile</span>
                             </a>
-                            <a href="/?view=matrix" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
+                            <a href="/?view=matrix&open_collab=1" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition-colors">
                                 <i data-lucide="users" class="w-4 h-4 text-indigo-400"></i>
                                 <span>Collab</span>
                             </a>
@@ -164,10 +166,12 @@
                                 <i data-lucide="settings" class="w-4 h-4 text-sky-400"></i>
                                 <span>Settings</span>
                             </button>
-                            <button id="admin-dummy-switch-btn" type="button" onclick="closeProfileHeaderMenu(); toggleAdminDummyProfile()" class="hidden user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-amber-400 hover:bg-amber-500/10 flex items-center gap-2.5 transition-colors">
+                            {% if viewer_user and (viewer_user.is_admin or viewer_user.is_dummy_session) %}
+                            <button id="admin-dummy-switch-btn" type="button" onclick="closeProfileHeaderMenu(); toggleAdminDummyProfile()" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-medium text-amber-400 hover:bg-amber-500/10 flex items-center gap-2.5 transition-colors">
                                 <i data-lucide="user-check" class="w-4 h-4 text-amber-400"></i>
-                                <span id="admin-dummy-switch-label">Dummy Profile</span>
+                                <span id="admin-dummy-switch-label">{{ 'Back to Admin' if viewer_user.is_dummy_session else 'Dummy Profile' }}</span>
                             </button>
+                            {% endif %}
                             <div class="my-1 border-t border-slate-800"></div>
                             <button type="button" onclick="logoutFromProfilePage()" class="user-menu-item w-full px-3.5 py-2 text-left text-xs font-semibold text-red-400 hover:bg-red-500/10 flex items-center gap-2.5 transition-colors">
                                 <i data-lucide="log-out" class="w-4 h-4 text-red-400"></i>
@@ -246,8 +250,8 @@
         if (window.lucide) lucide.createIcons();
     </script>
     <script src="/static/js/core/user_search.js?v=13.55"></script>
-    <script src="/static/js/core/app.js?v=14.20"></script>
+    <script src="/static/js/core/app.js?v=14.95"></script>
     <script src="/static/js/profile/heatmap.js?v=13.55"></script>
-    <script src="/static/js/collab/collab.js?v=13.55"></script>
+    <script src="/static/js/collab/collab.js?v=14.89"></script>
 </body>
 </html>

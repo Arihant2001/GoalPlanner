@@ -32,10 +32,11 @@
     </script>
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
-    <link rel="stylesheet" href="/static/css/components.css?v=13.59">
+    <link rel="stylesheet" href="/static/css/components.css?v=14.48">
     <link rel="stylesheet" href="/static/css/style.css?v=14.17">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=14.24">
-    <link rel="stylesheet" href="/static/css/linear_theme.css?v=14.24">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=14.44">
+    <link rel="stylesheet" href="/static/css/linear_theme.css?v=14.96">
+    <link rel="stylesheet" href="/static/css/mobile.css?v=14.65">
     <script>
         try {
             if (localStorage.getItem("goalplanner_grid_mode") === "yearly") {
@@ -95,7 +96,7 @@
             <div class="order-2 lg:order-3 flex items-center gap-2 ml-auto">
                 <!-- Search Profile Bar (Desktop inline, Mobile icon + popover) -->
                 <div id="profile-search-wrap" class="relative flex items-center" onclick="event.stopPropagation()">
-                    <button id="profile-search-mobile-btn" type="button" onclick="toggleProfileSearchMenu(event)" class="sm:hidden h-9 w-9 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 border border-slate-700/60 text-slate-300 hover:text-white flex items-center justify-center shadow-sm transition-all" title="Search Profile" aria-label="Search Profile">
+                    <button id="profile-search-mobile-btn" type="button" onclick="toggleProfileSearchMenu(event)" class="sm:hidden h-9 w-9 rounded-xl bg-transparent hover:bg-white/[0.08] border border-transparent text-slate-300 hover:text-white flex items-center justify-center transition-colors focus:outline-none" title="Search Profile" aria-label="Search Profile">
                         <i data-lucide="search" class="w-4 h-4 text-blue-400"></i>
                     </button>
                     <div class="hidden sm:flex relative items-center">
@@ -131,6 +132,7 @@
                                 </button>
                                 <button type="button" data-notif-tab="updates" onclick="setNotificationsTab('updates', event)" class="notif-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white transition-all cursor-pointer flex items-center gap-1">
                                     <span>Updates</span>
+                                    <span id="notif-tab-count-updates" class="hidden min-w-[14px] h-3.5 px-1 rounded-full bg-white/20 text-[9px] font-bold flex items-center justify-center leading-none">0</span>
                                 </button>
                             </div>
                             <button id="notifications-mark-read-btn" type="button" onclick="markAllNotificationsRead(event)" class="p-1.5 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-slate-800 transition-colors cursor-pointer flex-shrink-0" title="Mark all as read" aria-label="Mark all as read">
@@ -432,22 +434,22 @@
 
         <!-- ================= VIEW 4: ADMIN ANALYTICS (CREATOR ONLY) ================= -->
         <section id="view-analytics" class="hidden gp-section-stack pt-[0.625rem]">
-            <div class="gp-middle-bar flex-wrap gap-2">
-                <div id="analytics-online-pill" class="hidden h-7 px-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-xs flex items-center gap-1.5">
+            <div class="gp-middle-bar flex-nowrap gap-2">
+                <div id="analytics-online-pill" class="hidden h-9 px-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs flex items-center gap-1.5 whitespace-nowrap min-w-0">
                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 flex-shrink-0"></span>
                     <span class="text-slate-300 font-medium">Online Now (5m):</span>
                     <span id="analytics-online-visitors" class="text-emerald-400 font-bold">0</span>
                     <span class="text-slate-500">·</span>
                     <span id="analytics-online-users" class="text-slate-400">0 signed in</span>
                 </div>
-                <div class="ml-auto flex items-center gap-2">
-                    <button id="analytics-post-update-btn" type="button" onclick="openPostUpdateModal()" class="h-8 sm:h-9 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700/70 flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer">
-                        <i data-lucide="megaphone" class="w-3.5 h-3.5 text-blue-400"></i>
-                        <span>Post</span>
+                <div class="ml-auto flex items-center gap-2 flex-shrink-0">
+                    <button id="analytics-post-update-btn" type="button" onclick="openPostUpdateModal()" aria-label="Post Update" class="h-9 w-9 sm:w-auto sm:px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700/70 flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer">
+                        <i data-lucide="megaphone" class="w-4 h-4 sm:w-3.5 sm:h-3.5 text-blue-400 flex-shrink-0"></i>
+                        <span class="hidden sm:inline">Post</span>
                     </button>
-                    <button type="button" onclick="loadAdminAnalytics()" class="h-8 sm:h-9 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700/70 flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer">
-                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-blue-400"></i>
-                        <span>Refresh</span>
+                    <button type="button" onclick="loadAdminAnalytics()" aria-label="Refresh Analytics" class="h-9 w-9 sm:w-auto sm:px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700/70 flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer">
+                        <i data-lucide="refresh-cw" class="w-4 h-4 sm:w-3.5 sm:h-3.5 text-blue-400 flex-shrink-0"></i>
+                        <span class="hidden sm:inline">Refresh</span>
                     </button>
                 </div>
             </div>
@@ -462,7 +464,8 @@
 
     <!-- Add / Edit Task Modal -->
     <div id="task-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto custom-scrollbar p-6 shadow-2xl space-y-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full max-h-[90vh] overflow-hidden shadow-2xl">
+            <div class="gp-modal-scroll max-h-[90vh] overflow-y-auto custom-scrollbar p-6 space-y-4">
             <div class="flex items-center justify-between pb-3 border-b border-slate-800">
                 <h3 id="task-modal-title" class="text-base font-bold text-white flex items-center gap-2">
                     <i data-lucide="plus-circle" class="w-5 h-5 text-blue-400"></i>
@@ -478,14 +481,13 @@
                 <input type="hidden" id="task-parent-id-input" value="">
 
                 <!-- Task Type Selector Toggle (Main Habit vs Subtask) -->
-                <div id="task-type-selector-group" class="space-y-1.5">
-                    <label class="block text-xs font-semibold text-slate-300">Task Type</label>
-                    <div class="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
-                        <button type="button" id="type-btn-main" onclick="setTaskTypeSelection('main')" class="py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 bg-blue-600 text-white shadow-sm">
+                <div id="task-type-selector-group">
+                    <div class="grid grid-cols-2 gap-1">
+                        <button type="button" id="type-btn-main" onclick="setTaskTypeSelection('main')" class="h-9 px-3 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 bg-white/[0.08] text-white cursor-pointer">
                             <i data-lucide="check-square" class="w-3.5 h-3.5"></i>
                             <span>Task</span>
                         </button>
-                        <button type="button" id="type-btn-subtask" onclick="setTaskTypeSelection('subtask')" class="py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 text-slate-400 hover:text-white">
+                        <button type="button" id="type-btn-subtask" onclick="setTaskTypeSelection('subtask')" class="h-9 px-3 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 text-slate-400 hover:text-white hover:bg-white/[0.06] cursor-pointer">
                             <i data-lucide="corner-down-right" class="w-3.5 h-3.5"></i>
                             <span>Subtask</span>
                         </button>
@@ -500,23 +502,39 @@
                     </select>
                 </div>
 
-                <!-- Subtask Information Banner (shown when adding or editing a subtask) -->
-                <div id="task-parent-info" class="hidden text-xs text-blue-300 bg-blue-500/10 p-2.5 rounded-xl border border-blue-500/20 flex items-start gap-2">
-                    <i data-lucide="corner-down-right" class="w-4 h-4 text-blue-400 flex-shrink-0 mt-0.5"></i>
+                <!-- Subtask Information Text (shown when adding or editing a subtask) -->
+                <div id="task-parent-info" class="hidden !mt-1.5 px-0.5 text-[11px] text-slate-400 flex items-start gap-1.5 leading-snug">
+                    <i data-lucide="info" class="w-3.5 h-3.5 text-slate-400 flex-shrink-0 mt-0.5"></i>
                     <div id="task-parent-info-text">Subtask</div>
                 </div>
 
                 <div>
                     <label id="task-title-label" class="block text-xs font-semibold text-slate-300 mb-1">Task Title *</label>
-                    <input type="text" id="task-title-input" required placeholder="e.g. System Design, DSA, Fitness..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <input type="text" id="task-title-input" required autocomplete="off" placeholder="e.g. System Design, DSA, Fitness..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
 
                 <div>
                     <div class="flex items-center justify-between mb-1">
                         <label for="task-description-input" class="block text-xs font-semibold text-slate-300">Description <span class="text-slate-500 font-normal">(optional)</span></label>
-                        <span id="task-description-counter" class="text-[11px] text-slate-500 tabular-nums">0 / 1000</span>
+                        <div class="flex items-center gap-2.5">
+                            <button type="button" id="task-desc-add-link-btn" onclick="toggleTaskDescLinkBar()" class="text-[11px] font-medium text-blue-400 hover:text-blue-300 flex items-center gap-1 transition-colors cursor-pointer">
+                                <i data-lucide="link-2" class="w-3 h-3"></i>
+                                <span>Add link</span>
+                            </button>
+                            <span id="task-description-counter" class="text-[11px] text-slate-500 tabular-nums">0 / 1000</span>
+                        </div>
                     </div>
-                    <textarea id="task-description-input" maxlength="1000" rows="3" oninput="updateTaskDescriptionCounter()" placeholder="Add notes, links, or details..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white placeholder-slate-500 resize-none focus:outline-none focus:ring-1 focus:ring-slate-500 custom-scrollbar"></textarea>
+                    <div id="task-desc-link-bar" class="hidden mb-2 p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input type="text" id="task-desc-link-label" placeholder="Label (optional)" maxlength="60" onkeydown="if (event.key === 'Enter') { event.preventDefault(); insertTaskDescLink(); }" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500">
+                            <input type="text" id="task-desc-link-url" placeholder="https://example.com" maxlength="300" onkeydown="if (event.key === 'Enter') { event.preventDefault(); insertTaskDescLink(); }" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500">
+                        </div>
+                        <div class="flex items-center justify-end gap-1.5">
+                            <button type="button" onclick="toggleTaskDescLinkBar(false)" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-300 cursor-pointer">Cancel</button>
+                            <button type="button" onclick="insertTaskDescLink()" class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-950 cursor-pointer">Insert</button>
+                        </div>
+                    </div>
+                    <div id="task-description-input" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="Add notes or links" oninput="onTaskDescriptionInput()" onpaste="onTaskDescriptionPaste(event)" onclick="onTaskDescriptionClick(event)" class="w-full min-h-[84px] max-h-[180px] overflow-y-auto bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white whitespace-pre-wrap break-words focus:outline-none focus:ring-1 focus:ring-slate-500 custom-scrollbar"></div>
                 </div>
 
                 <div id="task-category-group">
@@ -536,57 +554,57 @@
                 </div>
 
                 <!-- Active Time Range -->
-                <div id="task-range-group" class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2.5">
+                <div id="task-range-group" class="space-y-1.5">
                     <label class="block text-xs font-semibold text-slate-300">Active Period</label>
-                    <div class="grid grid-cols-[54px_1fr] items-center gap-2">
-                        <span class="text-[11px] text-slate-400 font-medium">Start</span>
-                        <div class="grid grid-cols-[1.45fr_1fr_1fr] items-center gap-2">
-                            <select id="task-start-mode" onchange="onRangeModeChange('task-start')" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer">
-                                <option value="beginning">Beginning</option>
-                                <option value="month">From Month</option>
-                            </select>
-                            <select id="task-start-month" class="hidden w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
-                            <select id="task-start-year" class="hidden w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                    <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2.5">
+                        <div class="grid grid-cols-[34px_1fr] items-center gap-1.5">
+                            <span class="text-[11px] text-slate-400 font-medium">From</span>
+                            <div class="grid grid-cols-[1fr_0.85fr_1.05fr] items-center gap-1.5">
+                                <select id="task-start-mode" onchange="onRangeModeChange('task-start')" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer">
+                                    <option value="beginning">Start</option>
+                                    <option value="month">Month</option>
+                                </select>
+                                <select id="task-start-month" class="hidden w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                                <select id="task-start-year" class="hidden w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                            </div>
                         </div>
-                    </div>
-                    <div class="grid grid-cols-[54px_1fr] items-center gap-2">
-                        <span class="text-[11px] text-slate-400 font-medium">End</span>
-                        <div class="grid grid-cols-[1.45fr_1fr_1fr] items-center gap-2">
-                            <select id="task-end-mode" onchange="onRangeModeChange('task-end')" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer">
-                                <option value="all_time">All Time</option>
-                                <option value="month">Until Month</option>
-                            </select>
-                            <select id="task-end-month" class="hidden w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
-                            <select id="task-end-year" class="hidden w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                        <div class="grid grid-cols-[34px_1fr] items-center gap-1.5">
+                            <span class="text-[11px] text-slate-400 font-medium">Until</span>
+                            <div class="grid grid-cols-[1fr_0.85fr_1.05fr] items-center gap-1.5">
+                                <select id="task-end-mode" onchange="onRangeModeChange('task-end')" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer">
+                                    <option value="all_time">End</option>
+                                    <option value="month">Month</option>
+                                </select>
+                                <select id="task-end-month" class="hidden w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                                <select id="task-end-year" class="hidden w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <div class="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex items-center gap-2">
-                        <button type="button" id="task-delete-btn" onclick="handleTaskDelete()" class="hidden text-xs text-red-400 hover:text-red-300 px-2 py-1 rounded transition-colors font-medium flex items-center gap-1">
-                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                            <span>Delete</span>
+                <div class="pt-3 border-t border-slate-800 flex flex-nowrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                        <button type="button" id="task-delete-btn" onclick="handleTaskDelete()" data-gp-tooltip="Delete" aria-label="Delete" class="hidden whitespace-nowrap text-[11px] text-red-400 hover:text-red-300 bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.12] hover:border-white/[0.20] px-2 sm:px-2.5 py-1.5 rounded-lg transition-colors font-semibold flex items-center gap-1 cursor-pointer">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5 flex-shrink-0"></i>
+                            <span class="task-action-label">Delete</span>
                         </button>
-                        <button type="button" id="task-archive-period-btn" onclick="openArchivePeriodModal()" class="hidden text-xs text-amber-400 hover:text-amber-300 px-2 py-1 rounded transition-colors font-medium flex items-center gap-1">
-                            <i data-lucide="archive" class="w-3.5 h-3.5"></i>
-                            <span>Archive</span>
+                        <button type="button" id="task-archive-period-btn" onclick="openArchivePeriodModal()" data-gp-tooltip="Archive" aria-label="Archive" class="hidden whitespace-nowrap text-[11px] text-amber-400 hover:text-amber-300 bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.12] hover:border-white/[0.20] px-2 sm:px-2.5 py-1.5 rounded-lg transition-colors font-semibold flex items-center gap-1 cursor-pointer">
+                            <i data-lucide="archive" class="w-3.5 h-3.5 flex-shrink-0"></i>
+                            <span class="task-action-label">Archive</span>
                         </button>
-                        <button type="button" id="task-add-subtask-modal-btn" onclick="openAddSubtaskFromEditModal()" class="hidden text-xs text-emerald-400 hover:text-emerald-300 px-2 py-1 rounded transition-colors font-medium flex items-center gap-1">
-                            <i data-lucide="corner-down-right" class="w-3.5 h-3.5"></i>
-                            <span>Subtask</span>
+                        <button type="button" id="task-add-subtask-modal-btn" onclick="openAddSubtaskFromEditModal()" data-gp-tooltip="Subtask" aria-label="Subtask" class="hidden whitespace-nowrap text-[11px] text-emerald-400 hover:text-emerald-300 bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.12] hover:border-white/[0.20] px-2 sm:px-2.5 py-1.5 rounded-lg transition-colors font-semibold flex items-center gap-1 cursor-pointer">
+                            <i data-lucide="corner-down-right" class="w-3.5 h-3.5 flex-shrink-0"></i>
+                            <span class="task-action-label">Subtask</span>
                         </button>
                     </div>
-                    <div class="flex items-center gap-2 ml-auto">
-                        <button type="button" onclick="closeTaskModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition-all">
-                            Cancel
-                        </button>
-                        <button type="submit" id="task-submit-btn" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shadow-md shadow-blue-600/30 transition-all">
+                    <div class="flex items-center gap-2 ml-auto flex-shrink-0">
+                        <button type="submit" id="task-submit-btn" class="whitespace-nowrap px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shadow-md shadow-blue-600/30 transition-all">
                             Save
                         </button>
                     </div>
                 </div>
             </form>
+            </div>
         </div>
     </div>
 
@@ -607,9 +625,9 @@
             </div>
 
             <div class="space-y-2.5">
-                <div class="grid grid-cols-[54px_1fr] items-center gap-2">
+                <div class="grid grid-cols-[34px_1fr] items-center gap-1.5">
                     <span class="text-[11px] text-slate-400 font-medium">Start</span>
-                    <div class="grid grid-cols-[1.45fr_1fr_1fr] items-center gap-2">
+                    <div class="grid grid-cols-[1.25fr_0.85fr_1fr] items-center gap-1.5">
                         <select id="archive-start-mode" onchange="onRangeModeChange('archive-start')" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer">
                             <option value="beginning">Beginning</option>
                             <option value="month" selected>From Month</option>
@@ -618,9 +636,9 @@
                         <select id="archive-start-year" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
                     </div>
                 </div>
-                <div class="grid grid-cols-[54px_1fr] items-center gap-2">
+                <div class="grid grid-cols-[34px_1fr] items-center gap-1.5">
                     <span class="text-[11px] text-slate-400 font-medium">End</span>
-                    <div class="grid grid-cols-[1.45fr_1fr_1fr] items-center gap-2">
+                    <div class="grid grid-cols-[1.25fr_0.85fr_1fr] items-center gap-1.5">
                         <select id="archive-end-mode" onchange="onRangeModeChange('archive-end')" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer">
                             <option value="all_time">All Time</option>
                             <option value="month" selected>Until Month</option>
@@ -659,9 +677,9 @@
             </div>
 
             <div class="space-y-2.5">
-                <div class="grid grid-cols-[54px_1fr] items-center gap-2">
+                <div class="grid grid-cols-[34px_1fr] items-center gap-1.5">
                     <span class="text-[11px] text-slate-400 font-medium">Start</span>
-                    <div class="grid grid-cols-[1.45fr_1fr_1fr] items-center gap-2">
+                    <div class="grid grid-cols-[1.25fr_0.85fr_1fr] items-center gap-1.5">
                         <select id="edit-archive-start-mode" onchange="onEditArchivePeriodInputChange('edit-archive-start', true)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer">
                             <option value="beginning">Beginning</option>
                             <option value="month" selected>From Month</option>
@@ -670,9 +688,9 @@
                         <select id="edit-archive-start-year" onchange="onEditArchivePeriodInputChange('edit-archive-start', false)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer"></select>
                     </div>
                 </div>
-                <div class="grid grid-cols-[54px_1fr] items-center gap-2">
+                <div class="grid grid-cols-[34px_1fr] items-center gap-1.5">
                     <span class="text-[11px] text-slate-400 font-medium">End</span>
-                    <div class="grid grid-cols-[1.45fr_1fr_1fr] items-center gap-2">
+                    <div class="grid grid-cols-[1.25fr_0.85fr_1fr] items-center gap-1.5">
                         <select id="edit-archive-end-mode" onchange="onEditArchivePeriodInputChange('edit-archive-end', true)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white cursor-pointer">
                             <option value="all_time">All Time</option>
                             <option value="month" selected>Until Month</option>
@@ -996,7 +1014,6 @@
                     </div>
                 </div>
                 <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
-                    <button type="button" onclick="closeChecklistAddModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">Cancel</button>
                     <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white shadow-lg shadow-blue-600/20">Add Task</button>
                 </div>
             </form>
@@ -1045,7 +1062,6 @@
                     </div>
                 </div>
                 <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
-                    <button type="button" onclick="closeChecklistMoveModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">Cancel</button>
                     <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white shadow-lg shadow-blue-600/20">Move</button>
                 </div>
             </form>
@@ -1124,12 +1140,11 @@
                         <label for="post-update-message" class="block text-xs font-semibold text-slate-300">Message *</label>
                         <span id="post-update-counter" class="text-[11px] text-slate-500 tabular-nums">0 / 500</span>
                     </div>
-                    <textarea id="post-update-message" maxlength="500" rows="4" required oninput="updatePostUpdateCounter()" placeholder="Write an update for all GoalPlanner users..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 resize-none focus:outline-none focus:ring-1 focus:ring-slate-500 custom-scrollbar"></textarea>
+                    <textarea id="post-update-message" maxlength="500" rows="4" required oninput="updatePostUpdateCounter()" placeholder="Write updates for all GoalPlanner users" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 resize-none focus:outline-none focus:ring-1 focus:ring-slate-500 custom-scrollbar"></textarea>
                 </div>
-                <p class="text-[11px] text-slate-500">Sent to every user's <span class="text-slate-300 font-medium">Updates</span> notifications tab.</p>
+                <p class="!mt-1.5 text-[11px] text-slate-500 flex items-start gap-1.5 leading-snug"><i data-lucide="info" class="w-3.5 h-3.5 text-slate-400 flex-shrink-0 mt-0.5"></i><span>This will be sent to every user's <span class="text-slate-300 font-medium">Updates</span> notification tab.</span></p>
                 <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
-                    <button type="button" onclick="closePostUpdateModal()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 cursor-pointer">Cancel</button>
-                    <button id="post-update-submit-btn" type="submit" class="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-xs font-semibold text-slate-950 transition-all active:scale-95 cursor-pointer">Post Update</button>
+                    <button id="post-update-submit-btn" type="submit" disabled class="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-xs font-semibold text-slate-950 transition-all opacity-40 cursor-not-allowed pointer-events-none">Post</button>
                 </div>
             </form>
         </div>
@@ -1153,7 +1168,7 @@
             <form onsubmit="submitCollabCreate(event)" class="space-y-3">
                 <div>
                     <label class="block text-xs font-semibold text-slate-300 mb-1">Collab Title *</label>
-                    <input type="text" id="collab-create-name" required maxlength="20" placeholder="e.g., Fitness Group" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white capitalize placeholder:normal-case focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <input type="text" id="collab-create-name" required autocomplete="off" maxlength="20" oninput="updateCollabCreateBtnState()" placeholder="e.g., Fitness Group" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white capitalize placeholder:normal-case focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
                 <div class="relative">
                     <label class="block text-xs font-semibold text-slate-300 mb-1">Invite Members <span class="text-slate-500 font-normal">(optional)</span></label>
@@ -1162,8 +1177,7 @@
                     <div id="collab-selected-members" class="hidden mt-2 flex flex-wrap gap-1.5 max-h-24 overflow-y-auto custom-scrollbar pr-1"></div>
                 </div>
                 <div class="flex items-center justify-end gap-2 pt-2">
-                    <button type="button" onclick="closeCollabCreateModal()" class="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800">Cancel</button>
-                    <button type="submit" id="collab-create-btn" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white">Create</button>
+                    <button type="submit" id="collab-create-btn" disabled class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white opacity-40 cursor-not-allowed pointer-events-none">Create</button>
                 </div>
             </form>
         </div>
@@ -1191,7 +1205,6 @@
                 <div id="collab-leave-selected-admin" class="hidden"></div>
             </div>
             <div class="flex items-center justify-end gap-2 pt-2">
-                <button type="button" onclick="closeCollabLeaveModal()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 cursor-pointer">Cancel</button>
                 <button type="button" id="collab-leave-confirm-btn" onclick="confirmLeaveCollab()" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-bold text-white cursor-pointer">Leave</button>
             </div>
         </div>
@@ -1238,7 +1251,6 @@
                     <div id="collab-invite-selected-members" class="hidden mt-2 flex flex-wrap gap-1.5 max-h-24 overflow-y-auto custom-scrollbar pr-1"></div>
                 </div>
                 <div class="flex items-center justify-end gap-2 pt-2">
-                    <button type="button" onclick="closeCollabInviteModal()" class="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800">Cancel</button>
                     <button type="submit" id="collab-invite-submit-btn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white">Send Invite</button>
                 </div>
             </form>
@@ -1275,7 +1287,6 @@
                 <div class="flex items-center justify-between gap-2 pt-2">
                     <button type="button" id="collab-task-delete-btn" class="hidden px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/25 text-xs font-semibold transition-all">Delete</button>
                     <div class="flex items-center gap-2 ml-auto">
-                        <button type="button" onclick="closeCollabTaskModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">Cancel</button>
                         <button type="submit" id="collab-task-submit-btn" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white shadow-lg shadow-blue-600/20">Add Task</button>
                     </div>
                 </div>
@@ -1284,11 +1295,11 @@
     </div>
 
     <script src="/static/js/core/user_search.js?v=13.58"></script>
-    <script src="/static/js/core/app.js?v=14.20"></script>
-    <script src="/static/js/grid/matrix.js?v=14.15"></script>
-    <script src="/static/js/checklist/checklist.js?v=13.58"></script>
+    <script src="/static/js/core/app.js?v=14.95"></script></script>
+    <script src="/static/js/grid/matrix.js?v=14.17"></script>
+    <script src="/static/js/checklist/checklist.js?v=14.86"></script>
     <script src="/static/js/profile/heatmap.js?v=13.58"></script>
-    <script src="/static/js/collab/collab.js?v=14.23"></script>
+    <script src="/static/js/collab/collab.js?v=14.89"></script>
     <script>
         document.addEventListener("DOMContentLoaded", () => {
             lucide.createIcons();

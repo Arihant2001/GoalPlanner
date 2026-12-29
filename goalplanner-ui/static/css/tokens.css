@@ -53,6 +53,11 @@
     --gp-tick-sub-w: 7px;
     --gp-tick-sub-h: 4px;
     --gp-tick-sub-stroke: 1.6px;
+
+    /* ---------- Motion ---------- */
+    --gp-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --gp-dur-fast: 140ms;
+    --gp-dur-med: 200ms;
 }
 
 /* Dark-theme surface, border & interactive state tokens */

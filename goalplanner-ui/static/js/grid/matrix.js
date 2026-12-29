@@ -591,11 +591,14 @@ function renderMatrix(data, isRefitPass = false) {
             const isDone = row.cells[dayIndex] || false;
             if (isGoalTask) {
                 const dayCount = computeDayRegularDoneCount(taskRows, dayIndex, data.archived_matrix || [], isYearlyMode);
+                const domColor = isDone ? (getDayDominantColor(taskRows, dayIndex, data.archived_matrix || [], isYearlyMode) || "#eab308") : null;
+                const goalStyle = isDone ? `background-color: ${domColor}; border-color: ${domColor}; box-shadow: 0 0 10px ${hexToRgba(domColor, 0.45)};` : "";
                 html += `
                     <td class="text-center p-0 matrix-day-cell ${cellStickyClass}">
                         <div class="w-full h-full py-1.5 px-0.5 flex items-center justify-center">
                             <div id="goal-cell-${dayIndex}"
                                 class="goal-count-box ${isDone ? 'achieved' : ''}"
+                                style="${goalStyle}"
                                 title="Target on ${d.date}: ${dayCount} completed (${isDone ? 'Achieved!' : 'Not achieved yet'})">${dayCount}</div>
                         </div>
                     </td>
@@ -610,6 +613,7 @@ function renderMatrix(data, isRefitPass = false) {
                 });
                 const canCheckFullDay = regDone >= 1;
                 const isFullDayActive = isDone && canCheckFullDay;
+                const fdColor = isFullDayActive ? (getDayDominantColor(taskRows, dayIndex, data.archived_matrix || [], isYearlyMode) || "#f59e0b") : null;
 
                 html += `
                     <td class="text-center p-0 matrix-day-cell ${cellStickyClass}">
@@ -625,7 +629,7 @@ function renderMatrix(data, isRefitPass = false) {
                                 data-row-index="${rowIndex}" 
                                 data-day-index="${dayIndex}"
                                 onchange="onMatrixCellChange(this)"
-                                style="${isFullDayActive ? `background-color: #f59e0b; border-color: #f59e0b; box-shadow: 0 0 8px rgba(245, 158, 11, 0.4);` : ''}"
+                                style="${isFullDayActive ? `background-color: ${fdColor}; border-color: ${fdColor}; box-shadow: 0 0 8px ${hexToRgba(fdColor, 0.4)};` : ''}"
                                 title="${canCheckFullDay ? `Full Day on ${d.date}: ${isFullDayActive ? 'Marked' : 'Check if 1 major habit took the entire day'}` : 'Check at least 1 habit first before marking Full Day'}">
                         </div>
                     </td>
@@ -1035,6 +1039,69 @@ function syncMatrixHorizontalScroll() {
     });
 }
 
+function hexToRgba(hex, alpha) {
+    if (!hex || typeof hex !== "string") return `rgba(234, 179, 8, ${alpha})`;
+    let c = hex.trim().replace(/^#/, "");
+    if (c.length === 3) c = c.split("").map(ch => ch + ch).join("");
+    if (!/^[0-9a-fA-F]{6}$/.test(c)) return `rgba(234, 179, 8, ${alpha})`;
+    const r = parseInt(c.slice(0, 2), 16);
+    const g = parseInt(c.slice(2, 4), 16);
+    const b = parseInt(c.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function getDayDominantColor(rows, dayIndex, archivedRows = [], isYearly = false) {
+    const allRows = [...(rows || []), ...(archivedRows || [])];
+    const parentColorById = new Map();
+    const subtaskParentsChecked = new Set();
+
+    allRows.forEach(r => {
+        if (!r || !r.task) return;
+        const t = (r.task.title || "").trim().toLowerCase();
+        if (t === "goal" || t === "full day") return;
+        if (!r.task.parent_id && r.task.color) {
+            parentColorById.set(r.task.id, r.task.color);
+        }
+        if (r.task.parent_id && r.cells && r.cells[dayIndex]) {
+            subtaskParentsChecked.add(r.task.parent_id);
+        }
+    });
+
+    const stats = new Map();
+    allRows.forEach((r, idx) => {
+        if (!r || !r.task || !r.cells || !r.cells[dayIndex]) return;
+        const t = (r.task.title || "").trim().toLowerCase();
+        if (t === "goal" || t === "full day") return;
+        if (isYearly) {
+            if (r.task.parent_id) return;
+        } else {
+            if (!r.task.parent_id && subtaskParentsChecked.has(r.task.id)) return;
+        }
+        const rawColor = r.task.parent_id
+            ? (parentColorById.get(r.task.parent_id) || r.task.color || "#3b82f6")
+            : (r.task.color || "#3b82f6");
+        const key = String(rawColor).trim().toLowerCase();
+        const prev = stats.get(key);
+        if (prev) {
+            prev.count += 1;
+        } else {
+            stats.set(key, { color: rawColor, count: 1, firstIdx: idx });
+        }
+    });
+
+    let best = null;
+    stats.forEach(entry => {
+        if (
+            !best ||
+            entry.count > best.count ||
+            (entry.count === best.count && entry.firstIdx < best.firstIdx)
+        ) {
+            best = entry;
+        }
+    });
+    return best ? best.color : null;
+}
+
 async function onMatrixCellChange(checkbox) {
     const taskId = parseInt(checkbox.dataset.taskId);
     const dateStr = checkbox.dataset.date;
@@ -1112,9 +1179,10 @@ async function onMatrixCellChange(checkbox) {
 
     if (taskTitle === "full day") {
         if (isChecked) {
-            checkbox.style.backgroundColor = "#f59e0b";
-            checkbox.style.borderColor = "#f59e0b";
-            checkbox.style.boxShadow = "0 0 8px rgba(245, 158, 11, 0.4)";
+            const fdColor = getDayDominantColor(currentMatrixData.matrix, dayIndex, currentMatrixData.archived_matrix || [], isYearlyScope) || "#f59e0b";
+            checkbox.style.backgroundColor = fdColor;
+            checkbox.style.borderColor = fdColor;
+            checkbox.style.boxShadow = `0 0 8px ${hexToRgba(fdColor, 0.4)}`;
         } else {
             checkbox.style.backgroundColor = "transparent";
             checkbox.style.borderColor = "rgba(148, 163, 184, 0.4)";
@@ -1151,10 +1219,10 @@ async function onMatrixCellChange(checkbox) {
         rowTotalCell.innerHTML = `<span class="font-bold ${totalColorClass} text-sm">${newRowTotal}</span><span class="text-slate-500 text-[11px] font-normal">/${numDays}</span>`;
     }
 
-    // Automatic parent tick:
-    // - Monthly: ticking a subtask automatically ticks the parent
+    // Automatic parent tick/untick:
+    // - Monthly: ticking any subtask ticks the parent; unticking the last checked subtask unticks the parent
     // - Yearly: parent is ticked automatically iff ALL active subtasks in that month are ticked
-    if (task.parent_id && (isYearlyScope || isChecked)) {
+    if (task.parent_id) {
         const parentRowIndex = currentMatrixData.matrix.findIndex(r => r.task.id === task.parent_id);
         if (parentRowIndex !== -1) {
             const parentRow = currentMatrixData.matrix[parentRowIndex];
@@ -1165,6 +1233,11 @@ async function onMatrixCellChange(checkbox) {
                     isYearlyRowActiveInMonth(r, dayIndex, currentMatrixData)
                 );
                 targetParentState = siblingSubs.length > 0 && siblingSubs.every(r => r.cells[dayIndex]);
+            } else {
+                const siblingSubs = currentMatrixData.matrix.filter(r =>
+                    r.task && r.task.parent_id === task.parent_id
+                );
+                targetParentState = isChecked ? true : siblingSubs.some(r => r.cells[dayIndex]);
             }
             if (Boolean(parentRow.cells[dayIndex]) !== targetParentState) {
                 parentRow.cells[dayIndex] = targetParentState;
@@ -1235,11 +1308,29 @@ async function onMatrixCellChange(checkbox) {
     if (goalRowIndex !== -1) {
         currentMatrixData.matrix[goalRowIndex].cells[dayIndex] = shouldGoalBeDone;
         
+        const domColor = getDayDominantColor(currentMatrixData.matrix, dayIndex, currentMatrixData.archived_matrix || [], isYearlyScope) || "#eab308";
+
         const goalCell = document.getElementById(`goal-cell-${dayIndex}`);
         if (goalCell) {
             goalCell.textContent = String(regularDoneOnThisDay);
             goalCell.classList.toggle("achieved", shouldGoalBeDone);
+            if (shouldGoalBeDone) {
+                goalCell.style.backgroundColor = domColor;
+                goalCell.style.borderColor = domColor;
+                goalCell.style.boxShadow = `0 0 10px ${hexToRgba(domColor, 0.45)}`;
+            } else {
+                goalCell.style.backgroundColor = "";
+                goalCell.style.borderColor = "";
+                goalCell.style.boxShadow = "";
+            }
             goalCell.title = `Target on ${dateStr}: ${regularDoneOnThisDay} completed (${shouldGoalBeDone ? 'Achieved!' : 'Not achieved yet'})`;
+        }
+
+        if (fullDayCb && fullDayCb.checked) {
+            const fdColor = domColor || "#f59e0b";
+            fullDayCb.style.backgroundColor = fdColor;
+            fullDayCb.style.borderColor = fdColor;
+            fullDayCb.style.boxShadow = `0 0 8px ${hexToRgba(fdColor, 0.4)}`;
         }
 
         let goalTotal = 0;

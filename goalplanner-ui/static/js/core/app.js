@@ -95,6 +95,7 @@ function onAuthSuccess(user) {
     hideAuthModal();
     const urlParams = new URLSearchParams(window.location.search);
     const reqView = urlParams.get("view");
+    const reqOpenCollab = urlParams.get("open_collab") === "1";
     const reqGridMode = urlParams.get("grid_mode");
     const reqYear = parseInt(urlParams.get("year"), 10);
     const reqMonth = parseInt(urlParams.get("month"), 10);
@@ -124,6 +125,16 @@ function onAuthSuccess(user) {
     loadCategories().then(() => {
         loadTasks();
     });
+    if (reqOpenCollab) {
+        try {
+            urlParams.delete("open_collab");
+            const qs = urlParams.toString();
+            window.history.replaceState({}, "", window.location.pathname + (qs ? `?${qs}` : ""));
+        } catch (e) {}
+        setTimeout(() => {
+            if (typeof openCollabCreateModal === "function") openCollabCreateModal();
+        }, 120);
+    }
     loadThreshold();
     refreshHeaderStreak();
     switchView(initialView);
@@ -1236,7 +1247,7 @@ function updateTaskModalLabels(isSubtask) {
     const deleteBtn = document.getElementById("task-delete-btn");
     const submitBtn = document.getElementById("task-submit-btn") || document.querySelector("#task-form button[type='submit']");
     if (titleLabel) titleLabel.textContent = isSubtask ? "Subtask Title *" : "Task Title *";
-    if (deleteBtn) deleteBtn.innerHTML = '<i data-lucide="trash-2" class="w-3.5 h-3.5"></i><span>Delete</span>';
+    if (deleteBtn) deleteBtn.innerHTML = '<i data-lucide="trash-2" class="w-3.5 h-3.5 flex-shrink-0"></i><span class="task-action-label">Delete</span>';
     if (submitBtn) submitBtn.textContent = "Save";
 }
 
@@ -1253,10 +1264,10 @@ function setTaskTypeSelection(type) {
 
     if (type === "subtask") {
         if (mainBtn) {
-            mainBtn.className = "py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 text-slate-400 hover:text-white";
+            mainBtn.className = "h-9 px-3 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 text-slate-400 hover:text-white hover:bg-white/[0.06] cursor-pointer";
         }
         if (subtaskBtn) {
-            subtaskBtn.className = "py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 bg-blue-600 text-white shadow-sm";
+            subtaskBtn.className = "h-9 px-3 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 bg-white/[0.08] text-white cursor-pointer";
         }
         if (parentSelectGroup) parentSelectGroup.classList.remove("hidden");
         if (categoryGroup) categoryGroup.classList.add("hidden");
@@ -1275,10 +1286,10 @@ function setTaskTypeSelection(type) {
         }
     } else {
         if (mainBtn) {
-            mainBtn.className = "py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 bg-blue-600 text-white shadow-sm";
+            mainBtn.className = "h-9 px-3 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 bg-white/[0.08] text-white cursor-pointer";
         }
         if (subtaskBtn) {
-            subtaskBtn.className = "py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 text-slate-400 hover:text-white";
+            subtaskBtn.className = "h-9 px-3 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 text-slate-400 hover:text-white hover:bg-white/[0.06] cursor-pointer";
         }
         if (parentSelectGroup) parentSelectGroup.classList.add("hidden");
         if (parentInfo) parentInfo.classList.add("hidden");
@@ -1301,26 +1312,319 @@ function onParentSelectChange(selectedId) {
 let _currentEditingTask = null;
 let _returnToEditTaskOnCancel = null;
 
+function _sanitizeSafeHttpUrl(rawUrl) {
+    let url = (rawUrl || "").trim();
+    if (!url) return null;
+    if (!/^https?:\/\//i.test(url)) {
+        if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url)) return null; // block javascript:, data:, etc.
+        url = "https://" + url;
+    }
+    try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+        return parsed.href;
+    } catch (e) {
+        return null;
+    }
+}
+
+function _serializeTaskDescNode(node) {
+    if (!node) return "";
+    if (node.nodeType === Node.TEXT_NODE) {
+        return node.nodeValue || "";
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return "";
+    const tag = node.tagName.toLowerCase();
+    if (tag === "br") return "\n";
+    if (tag === "a") {
+        const href = _sanitizeSafeHttpUrl(node.getAttribute("href") || "");
+        const label = (node.textContent || "").trim();
+        if (!href) return label;
+        if (!label || label === href) return href;
+        const cleanLabel = label.replace(/[\[\]()]/g, "");
+        return `[${cleanLabel}](${href})`;
+    }
+    let out = "";
+    node.childNodes.forEach(child => {
+        out += _serializeTaskDescNode(child);
+    });
+    if (tag === "div" || tag === "p") {
+        return "\n" + out;
+    }
+    return out;
+}
+
+function getTaskDescriptionValue() {
+    const el = document.getElementById("task-description-input");
+    if (!el) return "";
+    let raw = "";
+    el.childNodes.forEach(child => {
+        raw += _serializeTaskDescNode(child);
+    });
+    return raw.replace(/\r/g, "").replace(/^\n/, "").trim().slice(0, 1000);
+}
+
+function setTaskDescriptionValue(rawText) {
+    const el = document.getElementById("task-description-input");
+    if (!el) return;
+    const text = String(rawText || "");
+    if (!text) {
+        el.innerHTML = "";
+        updateTaskDescriptionCounter();
+        return;
+    }
+    // Safely escape plain text and convert only verified http/https markdown or bare URLs into inline clickable <a>
+    const tokenRegex = /\[([^\]]{1,80})\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s)]+)/gi;
+    let html = "";
+    let lastIdx = 0;
+    let m;
+    while ((m = tokenRegex.exec(text)) !== null) {
+        if (m.index > lastIdx) {
+            html += escapeHtmlSafe(text.slice(lastIdx, m.index));
+        }
+        if (m[1] && m[2]) {
+            const safeUrl = _sanitizeSafeHttpUrl(m[2]);
+            html += safeUrl
+                ? `<a href="${escapeHtmlSafe(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtmlSafe(m[1].trim())}</a>`
+                : escapeHtmlSafe(m[0]);
+        } else if (m[3]) {
+            const safeUrl = _sanitizeSafeHttpUrl(m[3]);
+            html += safeUrl
+                ? `<a href="${escapeHtmlSafe(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtmlSafe(safeUrl)}</a>`
+                : escapeHtmlSafe(m[0]);
+        }
+        lastIdx = tokenRegex.lastIndex;
+    }
+    if (lastIdx < text.length) {
+        html += escapeHtmlSafe(text.slice(lastIdx));
+    }
+    el.innerHTML = html.replace(/\n/g, "<br>");
+    updateTaskDescriptionCounter();
+    if (typeof updateTaskSubmitButtonState === "function") updateTaskSubmitButtonState();
+}
+
+function onTaskDescriptionInput() {
+    const el = document.getElementById("task-description-input");
+    if (el) {
+        const val = getTaskDescriptionValue();
+        if (val.length > 1000) {
+            setTaskDescriptionValue(val.slice(0, 1000));
+            return;
+        }
+    }
+    updateTaskDescriptionCounter();
+    if (typeof updateTaskSubmitButtonState === "function") updateTaskSubmitButtonState();
+}
+window.onTaskDescriptionInput = onTaskDescriptionInput;
+
+function onTaskDescriptionPaste(event) {
+    event.preventDefault();
+    const text = (event.clipboardData || window.clipboardData)?.getData("text/plain") || "";
+    const el = document.getElementById("task-description-input");
+    if (!el) return;
+    const safeUrl = _sanitizeSafeHttpUrl(text.trim());
+    if (safeUrl && /^https?:\/\/\S+$/i.test(text.trim())) {
+        const a = document.createElement("a");
+        a.href = safeUrl;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = safeUrl;
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0 && el.contains(sel.anchorNode)) {
+            const range = sel.getRangeAt(0);
+            range.deleteContents();
+            range.insertNode(a);
+            range.setStartAfter(a);
+            range.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(range);
+        } else {
+            el.appendChild(a);
+        }
+    } else {
+        document.execCommand("insertText", false, text);
+    }
+    updateTaskDescriptionCounter();
+    if (typeof updateTaskSubmitButtonState === "function") updateTaskSubmitButtonState();
+}
+window.onTaskDescriptionPaste = onTaskDescriptionPaste;
+
+function onTaskDescriptionClick(event) {
+    const link = event.target.closest("a[href]");
+    if (!link) return;
+    const safeUrl = _sanitizeSafeHttpUrl(link.getAttribute("href"));
+    if (safeUrl) {
+        event.preventDefault();
+        window.open(safeUrl, "_blank", "noopener,noreferrer");
+    }
+}
+window.onTaskDescriptionClick = onTaskDescriptionClick;
+
+let _savedTaskDescRange = null;
+
+document.addEventListener("selectionchange", () => {
+    const descEl = document.getElementById("task-description-input");
+    if (!descEl) return;
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && descEl.contains(sel.anchorNode)) {
+        _savedTaskDescRange = sel.getRangeAt(0).cloneRange();
+    }
+});
+
+function toggleTaskDescLinkBar(forceState) {
+    const bar = document.getElementById("task-desc-link-bar");
+    const descEl = document.getElementById("task-description-input");
+    if (!bar) return;
+    const show = typeof forceState === "boolean" ? forceState : bar.classList.contains("hidden");
+    if (show) {
+        const sel = window.getSelection();
+        if (descEl && sel && sel.rangeCount > 0 && descEl.contains(sel.anchorNode)) {
+            _savedTaskDescRange = sel.getRangeAt(0).cloneRange();
+        }
+    } else {
+        _savedTaskDescRange = null;
+    }
+    bar.classList.toggle("hidden", !show);
+    if (show) {
+        const lbl = document.getElementById("task-desc-link-label");
+        const url = document.getElementById("task-desc-link-url");
+        if (lbl) lbl.value = "";
+        if (url) url.value = "";
+        setTimeout(() => (url || lbl)?.focus(), 40);
+    }
+}
+window.toggleTaskDescLinkBar = toggleTaskDescLinkBar;
+
+function insertTaskDescLink() {
+    const el = document.getElementById("task-description-input");
+    const lblEl = document.getElementById("task-desc-link-label");
+    const urlEl = document.getElementById("task-desc-link-url");
+    if (!el || !urlEl) return;
+    const safeUrl = _sanitizeSafeHttpUrl(urlEl.value);
+    if (!safeUrl) {
+        showToast("Please enter a valid http:// or https:// link.", "error");
+        return;
+    }
+    const label = (lblEl?.value || "").trim().replace(/[\[\]()]/g, "");
+    const a = document.createElement("a");
+    a.href = safeUrl;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = label || safeUrl;
+
+    const spaceAfter = document.createTextNode(" ");
+    const saved = _savedTaskDescRange;
+    _savedTaskDescRange = null;
+
+    toggleTaskDescLinkBar(false);
+    el.focus();
+
+    let range = null;
+    if (saved && el.contains(saved.startContainer)) {
+        range = saved;
+    } else {
+        range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(false); // default to end of text
+    }
+
+    const beforeText = (() => {
+        try {
+            const pre = document.createRange();
+            pre.setStart(el, 0);
+            pre.setEnd(range.startContainer, range.startOffset);
+            return pre.toString();
+        } catch (e) {
+            return "";
+        }
+    })();
+
+    const spaceBefore = beforeText && !/\s$/.test(beforeText) ? document.createTextNode(" ") : null;
+
+    range.deleteContents();
+    if (spaceBefore) {
+        range.insertNode(spaceBefore);
+        range.setStartAfter(spaceBefore);
+        range.collapse(true);
+    }
+    range.insertNode(a);
+    range.setStartAfter(a);
+    range.collapse(true);
+    range.insertNode(spaceAfter);
+    range.setStartAfter(spaceAfter);
+    range.collapse(true);
+
+    const sel = window.getSelection();
+    if (sel) {
+        sel.removeAllRanges();
+        sel.addRange(range);
+    }
+
+    updateTaskDescriptionCounter();
+    if (typeof updateTaskSubmitButtonState === "function") updateTaskSubmitButtonState();
+}
+window.insertTaskDescLink = insertTaskDescLink;
+
 function updateTaskDescriptionCounter() {
-    const inp = document.getElementById("task-description-input");
     const counter = document.getElementById("task-description-counter");
     if (!counter) return;
-    const len = inp ? inp.value.length : 0;
-    counter.textContent = `${len} / 1000`;
+    const val = getTaskDescriptionValue();
+    counter.textContent = `${val.length} / 1000`;
 }
 window.updateTaskDescriptionCounter = updateTaskDescriptionCounter;
+
+let _taskModalInitialSnapshot = null;
+let _taskModalDirtyListenersBound = false;
+
+function getTaskModalFormSnapshot() {
+    const startMode = document.getElementById("task-start-mode")?.value || "beginning";
+    const endMode = document.getElementById("task-end-mode")?.value || "all_time";
+    return JSON.stringify({
+        title: (document.getElementById("task-title-input")?.value || "").trim(),
+        description: typeof getTaskDescriptionValue === "function" ? getTaskDescriptionValue() : "",
+        category: document.getElementById("task-category-select")?.value || "",
+        startMode,
+        startMonth: startMode === "month" ? (document.getElementById("task-start-month")?.value || "") : "",
+        startYear: startMode === "month" ? (document.getElementById("task-start-year")?.value || "") : "",
+        endMode,
+        endMonth: endMode === "month" ? (document.getElementById("task-end-month")?.value || "") : "",
+        endYear: endMode === "month" ? (document.getElementById("task-end-year")?.value || "") : ""
+    });
+}
+
+function updateTaskSubmitButtonState() {
+    const btn = document.getElementById("task-submit-btn");
+    if (!btn) return;
+    const isDirty = _taskModalInitialSnapshot === null
+        ? true
+        : getTaskModalFormSnapshot() !== _taskModalInitialSnapshot;
+    btn.disabled = !isDirty;
+    btn.classList.toggle("opacity-40", !isDirty);
+    btn.classList.toggle("cursor-not-allowed", !isDirty);
+    btn.classList.toggle("pointer-events-none", !isDirty);
+}
+
+function bindTaskModalDirtyListeners() {
+    if (_taskModalDirtyListenersBound) return;
+    const form = document.getElementById("task-form");
+    if (!form) return;
+    _taskModalDirtyListenersBound = true;
+    form.addEventListener("input", updateTaskSubmitButtonState);
+    form.addEventListener("change", updateTaskSubmitButtonState);
+}
 
 function openAddTaskModal() {
     _currentEditingTask = null;
     _returnToEditTaskOnCancel = null;
+    _taskModalInitialSnapshot = null;
+    bindTaskModalDirtyListeners();
     document.getElementById("task-modal-title").innerHTML = '<i data-lucide="plus-circle" class="w-5 h-5 text-blue-400"></i> Add New Task/Subtask';
     document.getElementById("task-id-input").value = "";
     document.getElementById("task-parent-id-input").value = "";
     document.getElementById("task-title-input").value = "";
     document.getElementById("task-title-input").disabled = false;
-    const descInp = document.getElementById("task-description-input");
-    if (descInp) descInp.value = "";
-    updateTaskDescriptionCounter();
+    setTaskDescriptionValue("");
+    toggleTaskDescLinkBar(false);
     document.getElementById("task-delete-btn").classList.add("hidden");
     document.getElementById("task-add-subtask-modal-btn").classList.add("hidden");
     const archBtn = document.getElementById("task-archive-period-btn");
@@ -1337,20 +1641,23 @@ function openAddTaskModal() {
 
     populateCategoryDropdowns();
     document.getElementById("task-modal").classList.remove("hidden");
+    updateTaskSubmitButtonState();
     lucide.createIcons();
     setTimeout(() => document.getElementById("task-title-input").focus(), 100);
 }
 
 function openAddSubtaskModal(parentId, parentTitle) {
     _returnToEditTaskOnCancel = null;
+    _taskModalInitialSnapshot = null;
+    bindTaskModalDirtyListeners();
+    updateTaskSubmitButtonState();
     document.getElementById("task-modal-title").innerHTML = '<i data-lucide="corner-down-right" class="w-5 h-5 text-emerald-400"></i> Add Subtask';
     document.getElementById("task-id-input").value = "";
     document.getElementById("task-parent-id-input").value = parentId;
     document.getElementById("task-title-input").value = "";
     document.getElementById("task-title-input").disabled = false;
-    const descInp = document.getElementById("task-description-input");
-    if (descInp) descInp.value = "";
-    updateTaskDescriptionCounter();
+    setTaskDescriptionValue("");
+    toggleTaskDescLinkBar(false);
     document.getElementById("task-delete-btn").classList.add("hidden");
     document.getElementById("task-add-subtask-modal-btn").classList.add("hidden");
     const archBtn = document.getElementById("task-archive-period-btn");
@@ -1384,6 +1691,7 @@ function openAddSubtaskModal(parentId, parentTitle) {
     if (parentInfo) parentInfo.classList.remove("hidden");
 
     document.getElementById("task-modal").classList.remove("hidden");
+    updateTaskSubmitButtonState();
     lucide.createIcons();
     setTimeout(() => document.getElementById("task-title-input").focus(), 100);
 }
@@ -1411,9 +1719,8 @@ function openEditTaskModal(task) {
     document.getElementById("task-id-input").value = task.id;
     document.getElementById("task-title-input").value = task.title;
     document.getElementById("task-title-input").disabled = false;
-    const descInp = document.getElementById("task-description-input");
-    if (descInp) descInp.value = task.description || "";
-    updateTaskDescriptionCounter();
+    setTaskDescriptionValue(task.description || "");
+    toggleTaskDescLinkBar(false);
     document.getElementById("task-delete-btn").classList.remove("hidden");
 
     // Hide Task Type selector while editing existing task
@@ -1460,6 +1767,9 @@ function openEditTaskModal(task) {
     const curYm = `${state.currentYear}-${String(state.currentMonth).padStart(2, "0")}`;
     setRangeMonthValue("archive-start", curYm);
     setRangeMonthValue("archive-end", curYm);
+    bindTaskModalDirtyListeners();
+    _taskModalInitialSnapshot = getTaskModalFormSnapshot();
+    updateTaskSubmitButtonState();
     lucide.createIcons();
 }
 
@@ -1863,7 +2173,7 @@ async function handleTaskSubmit(event) {
         return;
     }
 
-    const description = (document.getElementById("task-description-input")?.value || "").trim().slice(0, 1000);
+    const description = getTaskDescriptionValue();
     const payload = {
         title,
         description,
@@ -2437,10 +2747,10 @@ function updateThemeOptionsUI(activeMode = getThemeMode()) {
         const isActive = m === activeMode;
         btn.classList.toggle("active", isActive);
         if (isActive) {
-            btn.classList.add("bg-blue-600", "text-white", "shadow-sm");
-            btn.classList.remove("text-slate-400", "hover:text-white");
+            btn.classList.add("bg-white/[0.10]", "text-white");
+            btn.classList.remove("bg-blue-600", "shadow-sm", "text-slate-400", "hover:text-white");
         } else {
-            btn.classList.remove("bg-blue-600", "text-white", "shadow-sm");
+            btn.classList.remove("bg-white/[0.10]", "bg-blue-600", "shadow-sm", "text-white");
             btn.classList.add("text-slate-400", "hover:text-white");
         }
     });
@@ -2485,6 +2795,8 @@ function rebuildCustomSelectMenu(selectId) {
     const isCompact = selectId === "goal-threshold-select";
     const isRangeSelect = RANGE_SELECT_IDS.includes(selectId);
     menu.innerHTML = "";
+    const scrollBox = document.createElement("div");
+    scrollBox.className = "custom-select-scroll custom-scrollbar";
     Array.from(select.options).forEach(opt => {
         const item = document.createElement("button");
         item.type = "button";
@@ -2500,8 +2812,9 @@ function rebuildCustomSelectMenu(selectId) {
             syncCustomSelectUI(selectId);
             select.dispatchEvent(new Event("change", { bubbles: true }));
         });
-        menu.appendChild(item);
+        scrollBox.appendChild(item);
     });
+    menu.appendChild(scrollBox);
     syncCustomSelectUI(selectId);
 }
 
@@ -2539,7 +2852,7 @@ function initCustomSelects() {
         } else if (isRangeSelect) {
             trigger.className = "custom-select-trigger custom-range-trigger w-full h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-white text-xs leading-normal font-medium flex items-center justify-between gap-1.5 transition-colors cursor-pointer";
         } else if (selectId === "matrix-month-select" || selectId === "checklist-month-select") {
-            trigger.className = "custom-select-trigger w-full sm:w-[68px] md:w-[128px] h-7 sm:h-9 px-2 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-2 transition-colors cursor-pointer";
+            trigger.className = "custom-select-trigger w-full sm:w-[86px] md:w-[128px] h-7 sm:h-9 px-2 sm:px-2.5 md:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-0.5 sm:gap-1 md:gap-2 transition-colors cursor-pointer";
         } else if (selectId === "heatmap-task-filter") {
             trigger.className = "custom-select-trigger w-full sm:w-[205px] h-7 sm:h-9 px-2 sm:px-3 rounded-lg sm:rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700/60 text-white text-[11px] sm:text-sm leading-normal font-semibold flex items-center justify-between gap-1 sm:gap-2 transition-colors cursor-pointer";
         } else if (selectId === "heatmap-year-select") {
@@ -2571,23 +2884,20 @@ function initCustomSelects() {
         const menu = document.createElement("div");
         menu.id = `${selectId}-menu`;
         menu.className = isFixedMenu
-            ? "custom-select-menu hidden fixed min-w-[50px] max-h-52 overflow-y-auto custom-scrollbar rounded-xl bg-slate-900 border border-slate-800 shadow-2xl py-1 z-[9999]"
-            : "custom-select-menu hidden absolute left-0 top-full mt-1.5 min-w-full w-max rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl py-1.5 z-50";
+            ? "custom-select-menu hidden fixed min-w-[50px] rounded-xl bg-slate-900 border border-slate-800 shadow-2xl z-[9999]"
+            : "custom-select-menu hidden absolute left-0 top-full mt-1.5 min-w-full w-max rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl z-50";
 
         trigger.addEventListener("click", (e) => {
             e.stopPropagation();
             const wasMenuHidden = menu.classList.contains("hidden");
             closeAllCustomSelectMenus();
             if (wasMenuHidden) {
-                if (isFixedMenu) {
+                if (isFixedMenu && isRangeSelect) {
                     const rect = trigger.getBoundingClientRect();
-                    menu.style.left = `${rect.left}px`;
-                    menu.style.top = `${rect.bottom + 6}px`;
-                    if (isRangeSelect) {
-                        menu.style.minWidth = `${rect.width}px`;
-                    }
+                    menu.style.minWidth = `${rect.width}px`;
                 }
                 menu.classList.remove("hidden");
+                clampDropdownMenuToViewport(trigger, menu, isFixedMenu);
             }
         });
 
@@ -2600,6 +2910,77 @@ function initCustomSelects() {
         select.parentNode.insertBefore(wrapper, select.nextSibling);
         rebuildCustomSelectMenu(selectId);
     });
+}
+
+function clampDropdownMenuToViewport(trigger, menu, isFixedMenu) {
+    const pad = 12;
+    const gap = 6;
+    const rect = trigger.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom - gap - pad;
+    const spaceAbove = rect.top - gap - pad;
+    const scrollBox = menu.querySelector(".custom-select-scroll") || menu;
+
+    // Reset previous positioning constraints before measuring
+    menu.style.top = "";
+    menu.style.bottom = "";
+    menu.style.left = "";
+    menu.style.right = "";
+    menu.style.marginTop = "";
+    menu.style.marginBottom = "";
+    menu.style.maxHeight = "";
+    menu.style.transformOrigin = "";
+    scrollBox.style.maxHeight = "";
+
+    const naturalH = scrollBox.scrollHeight + 2; // account for outer 1px top/bottom border
+    const capH = Math.max(120, window.innerHeight - pad * 2);
+    const openBelow = spaceBelow >= Math.min(naturalH, capH) || spaceBelow >= 180 || spaceBelow >= spaceAbove;
+
+    if (openBelow) {
+        const maxH = Math.max(88, Math.min(capH, Math.floor(spaceBelow)));
+        scrollBox.style.maxHeight = `${Math.max(86, maxH - 2)}px`;
+        menu.style.transformOrigin = "top center";
+        if (isFixedMenu) {
+            menu.style.top = `${Math.round(rect.bottom + gap)}px`;
+        } else {
+            menu.style.top = "100%";
+            menu.style.bottom = "auto";
+            menu.style.marginTop = `${gap}px`;
+            menu.style.marginBottom = "0";
+        }
+    } else {
+        const maxH = Math.max(88, Math.min(capH, Math.floor(spaceAbove)));
+        scrollBox.style.maxHeight = `${Math.max(86, maxH - 2)}px`;
+        menu.style.transformOrigin = "bottom center";
+        if (isFixedMenu) {
+            menu.style.top = "auto";
+            menu.style.bottom = `${Math.round(window.innerHeight - rect.top + gap)}px`;
+        } else {
+            menu.style.top = "auto";
+            menu.style.bottom = "100%";
+            menu.style.marginTop = "0";
+            menu.style.marginBottom = `${gap}px`;
+        }
+    }
+
+    // Clamp horizontally so menus never clip past left/right screen edges
+    if (isFixedMenu) {
+        const menuW = menu.offsetWidth || rect.width;
+        let left = rect.left;
+        if (left + menuW > window.innerWidth - pad) {
+            left = Math.max(pad, window.innerWidth - pad - menuW);
+        }
+        if (left < pad) left = pad;
+        menu.style.left = `${Math.round(left)}px`;
+    } else {
+        const mRect = menu.getBoundingClientRect();
+        if (mRect.right > window.innerWidth - pad) {
+            menu.style.left = "auto";
+            menu.style.right = "0";
+        } else if (mRect.left < pad) {
+            menu.style.left = "0";
+            menu.style.right = "auto";
+        }
+    }
 }
 
 function closeAllCustomSelectMenus() {
@@ -2876,7 +3257,17 @@ window.closePostUpdateModal = function() {
 window.updatePostUpdateCounter = function() {
     const inp = document.getElementById("post-update-message");
     const counter = document.getElementById("post-update-counter");
-    if (counter) counter.textContent = `${inp ? inp.value.length : 0} / 500`;
+    const btn = document.getElementById("post-update-submit-btn");
+    const val = inp ? inp.value : "";
+    if (counter) counter.textContent = `${val.length} / 500`;
+    if (btn) {
+        const hasText = val.trim().length > 0;
+        btn.disabled = !hasText;
+        btn.classList.toggle("opacity-40", !hasText);
+        btn.classList.toggle("cursor-not-allowed", !hasText);
+        btn.classList.toggle("pointer-events-none", !hasText);
+        btn.classList.toggle("cursor-pointer", hasText);
+    }
 };
 
 window.submitPostUpdate = async function(event) {
@@ -2906,11 +3297,23 @@ window.submitPostUpdate = async function(event) {
     } catch (e) {
         showToast("Network error. Please try again.", "error");
     } finally {
-        if (btn) btn.disabled = false;
+        updatePostUpdateCounter();
     }
 };
 
-document.addEventListener("click", () => closeAllCustomSelectMenus());
+document.addEventListener("click", (e) => {
+    closeAllCustomSelectMenus();
+    // Global click-outside-to-close for all modal popups (skip mandatory auth modal)
+    const el = e.target;
+    if (el && el.nodeType === 1 && el.matches("div.fixed.inset-0.z-50:not(.hidden)") && el.id !== "auth-modal") {
+        const closeBtn = el.querySelector('button[aria-label="Close"], button[onclick*="close"]');
+        if (closeBtn && !closeBtn.hasAttribute("disabled")) {
+            closeBtn.click();
+        } else {
+            el.classList.add("hidden");
+        }
+    }
+});
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAllCustomSelectMenus(); });
 
 // App-themed floating tooltip controller for [data-gp-tooltip] elements
@@ -3328,7 +3731,22 @@ function formatCreatedDateLabel(createdAtStr, fallbackYear) {
     return String(fallbackYear || new Date().getFullYear());
 }
 
-function openAccountModal() {
+function updateAccountEmailSaveBtn() {
+    const inp = document.getElementById("account-email-input");
+    const btn = document.getElementById("account-email-save-btn");
+    if (!btn) return;
+    const saved = ((state.user && state.user.email) || "").trim();
+    const cur = (inp ? inp.value : "").trim();
+    const isDirty = cur !== saved;
+    btn.disabled = !isDirty;
+    btn.classList.toggle("opacity-40", !isDirty);
+    btn.classList.toggle("cursor-not-allowed", !isDirty);
+    btn.classList.toggle("pointer-events-none", !isDirty);
+    btn.classList.toggle("cursor-pointer", isDirty);
+}
+window.updateAccountEmailSaveBtn = updateAccountEmailSaveBtn;
+
+async function openAccountModal() {
     const modal = document.getElementById("account-modal");
     if (!modal) return;
     const createdLabel = document.getElementById("account-created-at-label");
@@ -3337,9 +3755,26 @@ function openAccountModal() {
     }
     const emailInp = document.getElementById("account-email-input");
     if (emailInp) emailInp.value = (state.user && state.user.email) ? state.user.email : "";
+    updateAccountEmailSaveBtn();
     modal.classList.remove("hidden");
     if (window.lucide) lucide.createIcons();
     loadDeletedTasks();
+
+    // Always sync fresh user email/created_at from server so saved recovery email is guaranteed visible
+    try {
+        const res = await fetch("/api/auth/me");
+        const json = await res.json();
+        if (json && json.success && json.user) {
+            state.user = json.user;
+            if (createdLabel) {
+                createdLabel.textContent = formatCreatedDateLabel(json.user.created_at, state.createdYear);
+            }
+            if (emailInp && document.activeElement !== emailInp) {
+                emailInp.value = json.user.email || "";
+            }
+            updateAccountEmailSaveBtn();
+        }
+    } catch (e) {}
 }
 
 function openDeleteAccountModal() {
@@ -3442,60 +3877,192 @@ function escapeHtmlSafe(str) {
     return div.innerHTML;
 }
 
+const _binSelectedIds = new Set();
+
+function openBinModal() {
+    _binSelectedIds.clear();
+    const modal = document.getElementById("bin-modal");
+    if (!modal) return;
+    modal.classList.remove("hidden");
+    updateBinSelectionUI();
+    if (window.lucide) lucide.createIcons();
+    loadDeletedTasks();
+}
+window.openBinModal = openBinModal;
+
+function closeBinModal() {
+    _binSelectedIds.clear();
+    document.getElementById("bin-modal")?.classList.add("hidden");
+}
+window.closeBinModal = closeBinModal;
+
+function updateBinSelectionUI() {
+    const items = state.deletedTasks || [];
+    const validIds = new Set(items.map(t => Number(t.id)));
+    Array.from(_binSelectedIds).forEach(id => {
+        if (!validIds.has(id)) _binSelectedIds.delete(id);
+    });
+    const selCount = _binSelectedIds.size;
+    const allChecked = items.length > 0 && selCount === items.length;
+
+    const selectBar = document.getElementById("bin-select-bar");
+    const selectAllCb = document.getElementById("bin-select-all");
+    const selectedLabel = document.getElementById("bin-selected-label");
+    const delBtn = document.getElementById("bin-delete-selected-btn");
+    const resBtn = document.getElementById("bin-restore-selected-btn");
+    const binTotalBadge = document.getElementById("bin-total-count");
+
+    if (binTotalBadge) binTotalBadge.textContent = String(items.length);
+    if (selectBar) selectBar.classList.toggle("hidden", items.length === 0);
+    if (selectAllCb) {
+        selectAllCb.checked = allChecked;
+        selectAllCb.indeterminate = selCount > 0 && !allChecked;
+    }
+    if (selectedLabel) selectedLabel.textContent = `${selCount} selected`;
+
+    [delBtn, resBtn].forEach(btn => {
+        if (!btn) return;
+        const disabled = selCount === 0;
+        btn.disabled = disabled;
+        btn.classList.toggle("opacity-40", disabled);
+        btn.classList.toggle("cursor-not-allowed", disabled);
+        btn.classList.toggle("pointer-events-none", disabled);
+        btn.classList.toggle("cursor-pointer", !disabled);
+    });
+}
+
+function toggleBinItemSelection(taskId, checked) {
+    const id = Number(taskId);
+    if (checked) _binSelectedIds.add(id);
+    else _binSelectedIds.delete(id);
+    updateBinSelectionUI();
+}
+window.toggleBinItemSelection = toggleBinItemSelection;
+
+function toggleBinSelectAll(checked) {
+    const items = state.deletedTasks || [];
+    _binSelectedIds.clear();
+    if (checked) {
+        items.forEach(t => _binSelectedIds.add(Number(t.id)));
+    }
+    document.querySelectorAll(".bin-item-checkbox").forEach(cb => {
+        cb.checked = Boolean(checked);
+    });
+    updateBinSelectionUI();
+}
+window.toggleBinSelectAll = toggleBinSelectAll;
+
+async function restoreSelectedBinTasks() {
+    const ids = Array.from(_binSelectedIds);
+    if (!ids.length) return;
+    const resBtn = document.getElementById("bin-restore-selected-btn");
+    const delBtn = document.getElementById("bin-delete-selected-btn");
+    if (resBtn) resBtn.disabled = true;
+    if (delBtn) delBtn.disabled = true;
+
+    let restored = 0;
+    for (const id of ids) {
+        try {
+            const res = await fetch(`/api/tasks/${id}/restore`, { method: "POST" });
+            const json = await res.json();
+            if (json.success) restored++;
+        } catch (e) {}
+    }
+    _binSelectedIds.clear();
+    if (restored > 0) {
+        showToast(`Restored ${restored} item${restored === 1 ? "" : "s"}!`, "success");
+        loadTasks();
+        if (window.loadMatrix) window.loadMatrix();
+        if (window.loadHeatmap) window.loadHeatmap(false);
+    } else {
+        showToast("Failed to restore selected items", "error");
+    }
+    await loadDeletedTasks();
+}
+window.restoreSelectedBinTasks = restoreSelectedBinTasks;
+
+function deleteSelectedBinTasks() {
+    const ids = Array.from(_binSelectedIds);
+    if (!ids.length) return;
+    const count = ids.length;
+    const msg = count === 1
+        ? "Permanently delete the selected item and all its check-in history? This cannot be undone."
+        : `Permanently delete ${count} selected items and all their check-in history? This cannot be undone.`;
+
+    showConfirmModal(
+        "Delete Forever",
+        msg,
+        async () => {
+            let deleted = 0;
+            for (const id of ids) {
+                try {
+                    const res = await fetch(`/api/tasks/${id}?hard=true`, { method: "DELETE" });
+                    const json = await res.json();
+                    if (json.success) deleted++;
+                } catch (e) {}
+            }
+            _binSelectedIds.clear();
+            if (deleted > 0) {
+                showToast(`Permanently deleted ${deleted} item${deleted === 1 ? "" : "s"}`, "info");
+            } else {
+                showToast("Failed to delete selected items", "error");
+            }
+            await loadDeletedTasks();
+        }
+    );
+}
+window.deleteSelectedBinTasks = deleteSelectedBinTasks;
+
 async function loadDeletedTasks() {
     const container = document.getElementById("deleted-tasks-list");
     const countBadge = document.getElementById("deleted-tasks-count");
-    if (!container) return;
+    const binTotalBadge = document.getElementById("bin-total-count");
+    if (!container && !countBadge) return;
 
-    container.innerHTML = `<div class="text-center py-6 text-xs text-slate-500">Loading deleted items...</div>`;
+    if (container) container.innerHTML = `<div class="text-center py-8 text-xs text-slate-500">Loading...</div>`;
     try {
         const res = await fetch("/api/tasks/deleted");
         const json = await res.json();
         if (!json.success) {
-            container.innerHTML = `<div class="text-center py-4 text-xs text-red-400">Failed to load deleted items</div>`;
+            if (container) container.innerHTML = `<div class="text-center py-4 text-xs text-red-400">Failed to load items</div>`;
             return;
         }
         const items = json.tasks || [];
         state.deletedTasks = items;
         if (countBadge) countBadge.textContent = String(items.length);
+        if (binTotalBadge) binTotalBadge.textContent = String(items.length);
 
+        if (!container) return;
         if (items.length === 0) {
-            container.innerHTML = `<div class="text-center py-6 text-xs text-slate-500">No deleted tasks or subtasks.</div>`;
+            container.innerHTML = `<div class="text-center py-8 text-xs text-slate-500">Bin is empty.</div>`;
+            updateBinSelectionUI();
             return;
         }
 
         container.innerHTML = "";
         items.forEach(item => {
             const isSub = Boolean(item.parent_id);
-            const row = document.createElement("div");
-            row.className = "flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-950/60 border border-slate-800";
+            const isSelected = _binSelectedIds.has(Number(item.id));
+            const row = document.createElement("label");
+            row.className = "flex items-center gap-3 p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.10] cursor-pointer select-none transition-colors";
             const subLabel = isSub
-                ? `<span class="text-[10px] text-blue-400 font-medium">Subtask${item.parent_title ? ` of ${escapeHtmlSafe(item.parent_title)}` : ""}</span>`
-                : `<span class="text-[10px] text-slate-400">${escapeHtmlSafe(item.category || "General")}</span>`;
+                ? `<span class="text-[11px] text-blue-400 font-medium">Subtask${item.parent_title ? ` of ${escapeHtmlSafe(item.parent_title)}` : ""}</span>`
+                : `<span class="text-[11px] text-slate-400">${escapeHtmlSafe(item.category || "General")}</span>`;
 
             row.innerHTML = `
-                <div class="flex items-center gap-2 min-w-0 flex-1">
-                    <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${isSub ? "#3b82f6" : (item.color || "#64748b")}"></span>
-                    <div class="min-w-0 flex-1">
-                        <div class="text-xs font-semibold text-white truncate">${escapeHtmlSafe(item.title)}</div>
-                        <div>${subLabel}</div>
-                    </div>
-                </div>
-                <div class="flex items-center gap-1 flex-shrink-0">
-                    <button type="button" onclick="restoreDeletedTask(${item.id})" class="px-2 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-[11px] font-semibold flex items-center gap-1 transition-colors" title="Restore">
-                        <i data-lucide="rotate-ccw" class="w-3 h-3"></i>
-                        <span>Restore</span>
-                    </button>
-                    <button type="button" onclick="permanentDeleteTask(${item.id})" class="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 transition-colors" title="Delete Forever">
-                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                    </button>
+                <input type="checkbox" class="matrix-checkbox bin-item-checkbox flex-shrink-0 cursor-pointer" data-task-id="${item.id}" ${isSelected ? "checked" : ""} onchange="toggleBinItemSelection(${item.id}, this.checked)">
+                <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: ${isSub ? "#3b82f6" : (item.color || "#64748b")}"></span>
+                <div class="min-w-0 flex-1">
+                    <div class="text-xs font-semibold text-white truncate">${escapeHtmlSafe(item.title)}</div>
+                    <div class="truncate">${subLabel}</div>
                 </div>
             `;
             container.appendChild(row);
         });
+        updateBinSelectionUI();
         if (window.lucide) lucide.createIcons();
     } catch (err) {
-        container.innerHTML = `<div class="text-center py-4 text-xs text-red-400">Error loading deleted items</div>`;
+        if (container) container.innerHTML = `<div class="text-center py-4 text-xs text-red-400">Error loading items</div>`;
     }
 }
 
@@ -4354,3 +4921,11 @@ window.showResetPasswordForm = showResetPasswordForm;
 window.handleForgotPassword = handleForgotPassword;
 window.handleResetPassword = handleResetPassword;
 window.handleSaveAccountEmail = handleSaveAccountEmail;
+
+
+// Disable browser history autofill popups on all non-auth modal inputs
+document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll('div.fixed.inset-0.z-50:not(#auth-modal) input[type="text"], div.fixed.inset-0.z-50:not(#auth-modal) textarea').forEach(el => {
+        if (!el.getAttribute("autocomplete")) el.setAttribute("autocomplete", "off");
+    });
+});

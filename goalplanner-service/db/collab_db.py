@@ -712,6 +712,21 @@ def toggle_collab_completion(collab_id: int, user_id: int, task_id: int, date_st
             "DELETE FROM collab_completions WHERE collaboration_id = ? AND task_id = ? AND date = ?",
             (collab_id, task_id, date_str),
         )
+        if task["parent_id"]:
+            remaining_sub = cursor.execute(
+                """
+                SELECT c.task_id FROM collab_completions c
+                JOIN collab_tasks t ON t.id = c.task_id
+                WHERE c.collaboration_id = ? AND t.parent_id = ? AND c.date = ? AND c.completed = 1 AND t.is_archived = 0
+                LIMIT 1
+                """,
+                (collab_id, task["parent_id"], date_str),
+            ).fetchone()
+            if not remaining_sub:
+                cursor.execute(
+                    "DELETE FROM collab_completions WHERE collaboration_id = ? AND task_id = ? AND date = ?",
+                    (collab_id, task["parent_id"], date_str),
+                )
 
     goal_info = _recompute_collab_goal(cursor, collab_id, date_str, task["scope"] if "scope" in task.keys() else "monthly")
     conn.commit()

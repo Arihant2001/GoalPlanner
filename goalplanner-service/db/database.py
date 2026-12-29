@@ -626,7 +626,7 @@ def get_user_by_username(username):
 def get_user_by_id(user_id):
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT id, username, display_name, created_at FROM users WHERE id = ?", (user_id,))
+    cursor.execute("SELECT id, username, display_name, email, has_password, created_at FROM users WHERE id = ?", (user_id,))
     row = cursor.fetchone()
     conn.close()
     return dict(row) if row else None
@@ -3161,6 +3161,23 @@ def toggle_completion(user_id, task_id, date_str, target_state=None):
             VALUES (?, ?, ?, 1, CURRENT_TIMESTAMP)
             ON CONFLICT(task_id, date) DO UPDATE SET completed = 1, updated_at = CURRENT_TIMESTAMP
             """, (user_id, parent_id, date_str))
+        else:
+            cursor.execute("""
+            SELECT COUNT(*) AS cnt
+            FROM completions c
+            JOIN tasks t ON c.task_id = t.id
+            WHERE c.user_id = ?
+              AND t.parent_id = ?
+              AND t.is_archived = 0
+              AND c.date = ?
+              AND c.completed = 1
+            """, (user_id, parent_id, date_str))
+            if cursor.fetchone()["cnt"] == 0:
+                cursor.execute("""
+                UPDATE completions
+                SET completed = 0, updated_at = CURRENT_TIMESTAMP
+                WHERE user_id = ? AND task_id = ? AND date = ?
+                """, (user_id, parent_id, date_str))
         
     conn.commit()
     if task_scope == "yearly":
@@ -4215,6 +4232,8 @@ def _is_checklist_descendant(cursor, user_id: int, ancestor_id: int, candidate_i
 
 def create_checklist_item(user_id: int, year: int, month: int, title: str, parent_id: int = None, after_id: int = None, deadline: str = None, grid_task_id: int = None):
     clean_title = (title or "").strip()
+    if clean_title:
+        clean_title = clean_title[0].upper() + clean_title[1:]
     has_grid_link = grid_task_id is not None and str(grid_task_id).strip() != ""
     if not clean_title and not has_grid_link:
         return None, "Task title cannot be empty"
@@ -4349,6 +4368,8 @@ def update_checklist_item(user_id: int, item_id: int, fields: dict):
 
     if "title" in fields:
         clean_title = (fields["title"] or "").strip()
+        if clean_title:
+            clean_title = clean_title[0].upper() + clean_title[1:]
         if not clean_title and effective_grid_id is None:
             conn.close()
             return None, "Task title cannot be empty"
@@ -4455,6 +4476,41 @@ def update_checklist_item(user_id: int, item_id: int, fields: dict):
         cursor.execute(f"UPDATE checklist_items SET {', '.join(updates)} WHERE id = ? AND user_id = ?", params)
         conn.commit()
 
+    # Auto-complete parent(s) if all children are now marked done, using the most recently completed child's date
+    auto_completed_parents = []
+    if ("is_completed" in fields or "completed_date" in fields):
+        cursor.execute("SELECT parent_id, is_completed, completed_date FROM checklist_items WHERE id = ? AND user_id = ?", (item_id, user_id))
+        cur_item = cursor.fetchone()
+        cur_parent_id = cur_item["parent_id"] if (cur_item and cur_item["is_completed"]) else None
+        for _ in range(5):
+            if not cur_parent_id:
+                break
+            cursor.execute(
+                "SELECT id, parent_id, is_completed, completed_date FROM checklist_items WHERE user_id = ? AND parent_id = ?",
+                (user_id, cur_parent_id)
+            )
+            children = cursor.fetchall()
+            if not children or not all(bool(c["is_completed"]) for c in children):
+                break
+            latest_date = max(
+                (c["completed_date"] for c in children if c["completed_date"]),
+                default=(cur_item["completed_date"] or "")
+            )
+            cursor.execute(
+                "UPDATE checklist_items SET is_completed = 1, completed_date = ? WHERE id = ? AND user_id = ?",
+                (latest_date or None, cur_parent_id, user_id)
+            )
+            auto_completed_parents.append({
+                "id": cur_parent_id,
+                "is_completed": 1,
+                "completed_date": latest_date or None
+            })
+            cursor.execute("SELECT parent_id FROM checklist_items WHERE id = ? AND user_id = ?", (cur_parent_id, user_id))
+            prow = cursor.fetchone()
+            cur_parent_id = prow["parent_id"] if prow else None
+        if auto_completed_parents:
+            conn.commit()
+
     cursor.execute("""
         SELECT c.*, t.title AS grid_task_title
         FROM checklist_items c
@@ -4462,6 +4518,8 @@ def update_checklist_item(user_id: int, item_id: int, fields: dict):
         WHERE c.id = ? AND c.user_id = ?
     """, (item_id, user_id))
     updated = dict(cursor.fetchone())
+    if auto_completed_parents:
+        updated["auto_completed_parents"] = auto_completed_parents
     old_grid_id, _ = _get_effective_checklist_grid_task(cursor, user_id, row)
     old_completed = bool(row["is_completed"])
     old_date = row["completed_date"]

@@ -39,125 +39,189 @@
     </div>
 
     <!-- Backup & Export Modal (z-60 to stack cleanly over Account Modal) -->
-    <div id="backup-modal" class="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div id="backup-modal" class="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeBackupModal()">
         <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
-            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
-                <h3 class="text-base font-bold text-white flex items-center gap-2">
-                    <i data-lucide="database" class="w-5 h-5 text-indigo-400"></i>
-                    Data Backup & Export
-                </h3>
-                <button onclick="closeBackupModal()" class="text-slate-400 hover:text-white p-1">
-                    <i data-lucide="x" class="w-5 h-5"></i>
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-white/[0.06] text-indigo-400 border border-white/[0.12] flex items-center justify-center flex-shrink-0">
+                        <i data-lucide="database" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-white leading-tight">Data Backup & Export</h3>
+                        <p class="text-[11px] text-slate-400 mt-0.5">Download or restore your progress history</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeBackupModal()" aria-label="Close" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer">
+                    <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
             </div>
 
-            <p class="text-xs text-slate-400">You can download your entire progress history or import an existing backup file anytime.</p>
+            <div class="grid grid-cols-2 gap-2.5">
+                <a href="/api/export?format=json" download class="py-3 px-3 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.12] hover:border-white/[0.20] text-xs font-semibold text-slate-200 transition-colors flex flex-col items-center justify-center gap-1.5">
+                    <div class="w-8 h-8 rounded-lg bg-white/[0.06] text-amber-400 border border-white/[0.10] flex items-center justify-center">
+                        <i data-lucide="file-json" class="w-4 h-4"></i>
+                    </div>
+                    <span>Export JSON</span>
+                </a>
+                <a href="/api/export?format=csv" download class="py-3 px-3 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.12] hover:border-white/[0.20] text-xs font-semibold text-slate-200 transition-colors flex flex-col items-center justify-center gap-1.5">
+                    <div class="w-8 h-8 rounded-lg bg-white/[0.06] text-emerald-400 border border-white/[0.10] flex items-center justify-center">
+                        <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                    </div>
+                    <span>Export CSV</span>
+                </a>
+            </div>
 
-            <div class="space-y-3 pt-2">
-                <div class="flex gap-2">
-                    <a href="/api/export?format=json" download class="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-xs font-semibold text-center text-slate-200 transition-all flex items-center justify-center gap-2">
-                        <i data-lucide="file-json" class="w-4 h-4 text-amber-400"></i>
-                        Export JSON Backup
-                    </a>
-                    <a href="/api/export?format=csv" download class="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-xs font-semibold text-center text-slate-200 transition-all flex items-center justify-center gap-2">
-                        <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-400"></i>
-                        Export CSV
-                    </a>
+            <div class="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.12] space-y-3">
+                <div class="flex items-center justify-between">
+                    <label for="backup-file-input" class="block text-xs font-semibold text-slate-200">Restore / Import Backup</label>
+                    <span class="text-[11px] text-slate-500">.json file</span>
+                </div>
+                <input type="file" id="backup-file-input" accept=".json" class="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-white/[0.12] file:text-xs file:font-semibold file:bg-white/[0.08] file:text-slate-100 hover:file:bg-white/[0.14] file:transition-colors file:cursor-pointer cursor-pointer">
+                <button type="button" onclick="handleBackupImport()" class="w-full h-10 rounded-xl bg-white hover:bg-slate-100 text-sm font-semibold text-slate-950 transition-colors cursor-pointer">
+                    Upload & Restore Data
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Account Modal (Deleted Tasks & Subtasks, Change Password, Backup & Export) -->
+    <div id="account-modal" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full max-h-[88vh] overflow-hidden shadow-2xl flex flex-col">
+            <div class="gp-modal-scroll flex-1 overflow-y-auto custom-scrollbar p-6 space-y-4">
+                <div class="flex items-center justify-between pb-1 border-b border-slate-800">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-white/[0.06] text-amber-400 border border-white/[0.12] flex items-center justify-center flex-shrink-0">
+                            <i data-lucide="shield" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-base font-bold text-white leading-tight">Account & Data</h3>
+                            <p class="text-[11px] text-slate-400 mt-0.5">Joined <span id="account-created-at-label" class="text-slate-200 font-medium">-</span></p>
+                        </div>
+                    </div>
+                    <button type="button" onclick="closeAccountModal()" aria-label="Close" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
                 </div>
 
-                <div class="border-t border-slate-800 pt-4">
-                    <label class="block text-xs font-semibold text-slate-300 mb-2">Restore / Import Backup</label>
-                    <input type="file" id="backup-file-input" accept=".json" class="block w-full text-xs text-slate-400 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-500 cursor-pointer">
-                    <button onclick="handleBackupImport()" class="w-full mt-2.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition-all">
-                        Upload & Restore Data
+                <!-- Recovery Email -->
+                <form onsubmit="handleSaveAccountEmail(event)" class="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.12] space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <label for="account-email-input" class="block text-xs font-semibold text-slate-200">Recovery Email</label>
+                        <span class="text-[11px] text-slate-500">For password reset</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <input type="email" id="account-email-input" autocomplete="off" maxlength="120" oninput="updateAccountEmailSaveBtn()" placeholder="you@example.com" class="flex-1 min-w-0 h-9 bg-slate-950 border border-white/[0.12] rounded-lg px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500">
+                        <button type="submit" id="account-email-save-btn" class="h-9 px-4 rounded-lg bg-white hover:bg-slate-100 text-xs font-semibold text-slate-950 transition-colors cursor-pointer flex-shrink-0">
+                            Save
+                        </button>
+                    </div>
+                </form>
+
+                <!-- Quick Actions: Change Password, Backup & Export, Bin -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button type="button" onclick="openChangePasswordModal()" class="p-3 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.12] hover:border-white/[0.20] text-left transition-colors flex items-center gap-3 cursor-pointer">
+                        <div class="w-8 h-8 rounded-lg bg-white/[0.06] text-amber-400 border border-white/[0.10] flex items-center justify-center flex-shrink-0">
+                            <i data-lucide="key" class="w-3.5 h-3.5"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-xs font-semibold text-white">Change Password</div>
+                            <div class="text-[11px] text-slate-400">Update login password</div>
+                        </div>
+                    </button>
+
+                    <button type="button" onclick="openBackupModal()" class="p-3 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.12] hover:border-white/[0.20] text-left transition-colors flex items-center gap-3 cursor-pointer">
+                        <div class="w-8 h-8 rounded-lg bg-white/[0.06] text-indigo-400 border border-white/[0.10] flex items-center justify-center flex-shrink-0">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-xs font-semibold text-white">Backup & Export</div>
+                            <div class="text-[11px] text-slate-400">JSON / CSV & restore</div>
+                        </div>
+                    </button>
+
+                    <button type="button" onclick="openBinModal()" class="sm:col-span-2 p-3 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.12] hover:border-white/[0.20] text-left transition-colors flex items-center justify-between gap-3 group cursor-pointer">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-8 h-8 rounded-lg bg-white/[0.06] text-red-400 border border-white/[0.10] flex items-center justify-center flex-shrink-0">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <div class="text-xs font-semibold text-white">Bin</div>
+                                <div class="text-[11px] text-slate-400">Restore or permanently delete items</div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 flex-shrink-0">
+                            <span id="deleted-tasks-count" class="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.08] text-slate-300 font-medium tabular-nums">0</span>
+                            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 group-hover:text-slate-300 group-hover:translate-x-0.5 transition-all"></i>
+                        </div>
+                    </button>
+                </div>
+
+                <!-- Danger Zone: Delete Account -->
+                <div class="pt-1">
+                    <button type="button" onclick="openDeleteAccountModal()" class="w-full p-3 rounded-xl bg-red-500/[0.07] hover:bg-red-500/[0.12] border border-red-500/20 text-left transition-colors flex items-center justify-between gap-3 group cursor-pointer">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-8 h-8 rounded-lg bg-red-500/15 text-red-400 border border-red-500/25 flex items-center justify-center flex-shrink-0">
+                                <i data-lucide="user-x" class="w-3.5 h-3.5"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <div class="text-xs font-semibold text-red-300">Delete Account</div>
+                                <div class="text-[11px] text-red-300/65">Permanently erase your account and all data</div>
+                            </div>
+                        </div>
+                        <i data-lucide="chevron-right" class="w-4 h-4 text-red-400/70 group-hover:translate-x-0.5 transition-transform flex-shrink-0"></i>
                     </button>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Account Modal (Deleted Tasks & Subtasks, Change Password, Backup & Export) -->
-    <div id="account-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 max-h-[88vh] flex flex-col animate-in fade-in zoom-in-95 duration-200">
-            <div class="flex items-center justify-between pb-3 border-b border-slate-800 flex-shrink-0">
-                <div>
-                    <h3 class="text-base font-bold text-white flex items-center gap-2">
-                        <div class="p-2 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                            <i data-lucide="shield" class="w-4 h-4"></i>
+    <!-- Bin Modal (z-60 to stack cleanly over Account Modal) -->
+    <div id="bin-modal" class="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeBinModal()">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full max-h-[85vh] overflow-hidden shadow-2xl flex flex-col">
+            <div class="p-5 pb-3 flex items-center justify-between flex-shrink-0">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-white/[0.06] text-red-400 border border-white/[0.12] flex items-center justify-center flex-shrink-0">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h3 class="text-base font-bold text-white leading-tight">Bin</h3>
+                            <span id="bin-total-count" class="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.08] text-slate-300 font-medium tabular-nums">0</span>
                         </div>
-                        Account & Data
-                    </h3>
-                    <p class="text-[11px] text-slate-400 mt-1">Account created: <span id="account-created-at-label" class="text-slate-200 font-semibold">-</span></p>
+                        <p class="text-[11px] text-slate-400 mt-0.5">Select items to restore or delete permanently</p>
+                    </div>
                 </div>
-                <button type="button" onclick="closeAccountModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
+                <button type="button" onclick="closeBinModal()" aria-label="Close" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer">
                     <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
             </div>
 
-            <div class="space-y-4 overflow-y-auto custom-scrollbar pr-1 flex-1">
-                <!-- Recovery Email -->
-                <form onsubmit="handleSaveAccountEmail(event)" class="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2">
-                    <label for="account-email-input" class="block text-xs font-bold text-slate-300">Recovery Email (for password reset)</label>
-                    <div class="flex items-center gap-2">
-                        <input type="email" id="account-email-input" maxlength="120" placeholder="you@example.com" class="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-                        <button type="submit" id="account-email-save-btn" class="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition-all">
-                            Save
-                        </button>
-                    </div>
-                </form>
+            <!-- Select All Bar -->
+            <div id="bin-select-bar" class="hidden px-5 pb-2.5 flex items-center justify-between flex-shrink-0">
+                <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-300 cursor-pointer select-none">
+                    <input type="checkbox" id="bin-select-all" onchange="toggleBinSelectAll(this.checked)" class="matrix-checkbox cursor-pointer">
+                    <span>Select All</span>
+                </label>
+                <span id="bin-selected-label" class="text-[11px] text-slate-400 tabular-nums">0 selected</span>
+            </div>
 
-                <!-- Quick Actions: Change Password & Backup -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button type="button" onclick="openChangePasswordModal()" class="p-3.5 rounded-2xl bg-slate-950/60 hover:bg-slate-800/80 border border-slate-800 text-left transition-all flex items-center gap-3 group">
-                        <div class="p-2.5 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 group-hover:scale-105 transition-transform">
-                            <i data-lucide="key" class="w-4 h-4"></i>
-                        </div>
-                        <div>
-                            <div class="text-xs font-bold text-white">Change Password</div>
-                            <div class="text-[11px] text-slate-400">Update login password</div>
-                        </div>
-                    </button>
-
-                    <button type="button" onclick="openBackupModal()" class="p-3.5 rounded-2xl bg-slate-950/60 hover:bg-slate-800/80 border border-slate-800 text-left transition-all flex items-center gap-3 group">
-                        <div class="p-2.5 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 group-hover:scale-105 transition-transform">
-                            <i data-lucide="download" class="w-4 h-4"></i>
-                        </div>
-                        <div>
-                            <div class="text-xs font-bold text-white">Backup & Export</div>
-                            <div class="text-[11px] text-slate-400">JSON / CSV & restore</div>
-                        </div>
-                    </button>
+            <!-- Scrollable List -->
+            <div class="gp-modal-scroll flex-1 overflow-y-auto custom-scrollbar px-5 pb-2">
+                <div id="deleted-tasks-list" class="space-y-1.5">
+                    <div class="text-center py-8 text-xs text-slate-500">Loading...</div>
                 </div>
+            </div>
 
-                <!-- Deleted Tasks & Subtasks -->
-                <div class="border-t border-slate-800 pt-4 space-y-2.5">
-                    <div class="flex items-center justify-between">
-                        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                            <i data-lucide="trash-2" class="w-3.5 h-3.5 text-slate-400"></i>
-                            Deleted Tasks & Subtasks
-                        </h4>
-                        <span id="deleted-tasks-count" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-medium">0</span>
-                    </div>
-                    <div id="deleted-tasks-list" class="space-y-2 max-h-60 overflow-y-auto custom-scrollbar pr-1">
-                        <div class="text-center py-6 text-xs text-slate-500">Loading...</div>
-                    </div>
-                </div>
-
-                <!-- Danger Zone: Delete Account -->
-                <div class="border-t border-slate-800 pt-4">
-                    <button type="button" onclick="openDeleteAccountModal()" class="w-full p-3.5 rounded-2xl bg-red-500/10 hover:bg-red-500/15 border border-red-500/25 text-left transition-all flex items-center justify-between gap-3 group">
-                        <div class="flex items-center gap-3">
-                            <div class="p-2 rounded-xl bg-red-500/15 text-red-400 border border-red-500/25">
-                                <i data-lucide="user-x" class="w-4 h-4"></i>
-                            </div>
-                            <div>
-                                <div class="text-xs font-bold text-red-300">Delete Account</div>
-                                <div class="text-[11px] text-red-300/70">Permanently erase your account and all data</div>
-                            </div>
-                        </div>
-                        <i data-lucide="chevron-right" class="w-4 h-4 text-red-400/70 group-hover:translate-x-0.5 transition-transform"></i>
-                    </button>
-                </div>
+            <!-- Common Actions Footer -->
+            <div class="p-5 pt-3 flex items-center justify-between gap-2.5 flex-shrink-0">
+                <button type="button" id="bin-delete-selected-btn" onclick="deleteSelectedBinTasks()" disabled class="flex-1 h-9 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-xs font-semibold text-red-400 transition-colors flex items-center justify-center gap-1.5 opacity-40 cursor-not-allowed pointer-events-none">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                    <span>Delete</span>
+                </button>
+                <button type="button" id="bin-restore-selected-btn" onclick="restoreSelectedBinTasks()" disabled class="flex-1 h-9 rounded-xl bg-white hover:bg-slate-100 text-xs font-semibold text-slate-950 transition-colors flex items-center justify-center gap-1.5 opacity-40 cursor-not-allowed pointer-events-none">
+                    <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                    <span>Restore</span>
+                </button>
             </div>
         </div>
     </div>
@@ -190,7 +254,6 @@
                     <input type="text" id="delete-account-confirm" required placeholder="DELETE" autocomplete="off" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-red-500">
                 </div>
                 <div class="flex items-center justify-end gap-2 pt-2">
-                    <button type="button" onclick="closeDeleteAccountModal()" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">Cancel</button>
                     <button type="submit" id="delete-account-submit-btn" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 font-bold text-xs text-white shadow-lg shadow-red-600/25 transition-all active:scale-95">Delete Forever</button>
                 </div>
             </form>
@@ -198,36 +261,36 @@
     </div>
 
     <!-- Settings Modal -->
-    <div id="settings-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
-            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
-                <h3 class="text-base font-bold text-white flex items-center gap-2">
-                    <div class="p-2 rounded-xl bg-sky-500/10 text-sky-400 border border-sky-500/20">
+    <div id="settings-modal" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeSettingsModal()">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-white/[0.06] text-sky-400 border border-white/[0.12] flex items-center justify-center flex-shrink-0">
                         <i data-lucide="settings" class="w-4 h-4"></i>
                     </div>
-                    Settings
-                </h3>
-                <button type="button" onclick="closeSettingsModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
+                    <div>
+                        <h3 class="text-base font-bold text-white leading-tight">Settings</h3>
+                        <p class="text-[11px] text-slate-400 mt-0.5">Configure planner preferences</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeSettingsModal()" aria-label="Close" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer">
                     <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
             </div>
 
-            <div class="space-y-2.5">
+            <div class="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.12] space-y-2.5">
                 <div class="flex items-center justify-between">
-                    <label for="settings-start-year-select" class="text-xs font-bold uppercase tracking-wider text-slate-400">Planner Start Year</label>
-                    <button type="button" onclick="resetSettingsStartYear()" class="text-[11px] font-medium text-sky-400 hover:text-sky-300 transition-colors">Reset to Default</button>
+                    <label for="settings-start-year-select" class="text-[11px] font-semibold uppercase tracking-wider text-slate-300">Planner Start Year</label>
+                    <button type="button" onclick="resetSettingsStartYear()" class="text-[11px] font-medium text-sky-400 hover:text-sky-300 transition-colors cursor-pointer">Reset to Default</button>
                 </div>
                 <p class="text-[11px] text-slate-400 leading-relaxed">
-                    Defaults to the year your account was created (<span id="settings-created-year-label" class="text-slate-200 font-semibold">2026</span>).
+                    Defaults to the year your account was created (<span id="settings-created-year-label" class="text-slate-200 font-medium">2026</span>).
                 </p>
-                <select id="settings-start-year-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white cursor-pointer"></select>
+                <select id="settings-start-year-select" class="w-full bg-slate-950 border border-white/[0.12] rounded-lg px-3 py-2 text-xs text-white cursor-pointer"></select>
             </div>
 
-            <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
-                <button type="button" onclick="closeSettingsModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition-all">
-                    Cancel
-                </button>
-                <button type="button" onclick="saveSettingsModal()" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shadow-md shadow-blue-600/30 transition-all cursor-pointer">
+            <div class="flex items-center justify-end pt-1">
+                <button type="button" onclick="saveSettingsModal()" class="w-full h-10 rounded-xl bg-white hover:bg-slate-100 text-sm font-semibold text-slate-950 transition-colors cursor-pointer">
                     Save
                 </button>
             </div>
@@ -235,65 +298,68 @@
     </div>
 
     <!-- Appearance Modal (Header Visibility Toggles) -->
-    <div id="appearance-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
-            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
-                <h3 class="text-base font-bold text-white flex items-center gap-2">
-                    <div class="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+    <div id="appearance-modal" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeAppearanceModal()">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-white/[0.06] text-emerald-400 border border-white/[0.12] flex items-center justify-center flex-shrink-0">
                         <i data-lucide="sliders" class="w-4 h-4"></i>
                     </div>
-                    Appearance
-                </h3>
-                <button type="button" onclick="closeAppearanceModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
+                    <div>
+                        <h3 class="text-base font-bold text-white leading-tight">Appearance</h3>
+                        <p class="text-[11px] text-slate-400 mt-0.5">Theme & header layout</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeAppearanceModal()" aria-label="Close" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer">
                     <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
             </div>
 
             <!-- Theme Selector -->
             <div class="space-y-2">
-                <div class="text-xs font-bold uppercase tracking-wider text-slate-400">Theme</div>
-                <div class="grid grid-cols-3 gap-2 p-1 rounded-2xl bg-slate-950/60 border border-slate-800">
-                    <button type="button" id="theme-opt-system" onclick="setThemeMode('system')" class="theme-mode-btn py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all text-slate-400 hover:text-white">
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-0.5">Theme</div>
+                <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.12]">
+                    <button type="button" id="theme-opt-system" onclick="setThemeMode('system')" class="theme-mode-btn h-8 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors text-slate-400 hover:text-white cursor-pointer">
                         <i data-lucide="monitor" class="w-3.5 h-3.5"></i>
                         <span>System</span>
                     </button>
-                    <button type="button" id="theme-opt-light" onclick="setThemeMode('light')" class="theme-mode-btn py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all text-slate-400 hover:text-white">
+                    <button type="button" id="theme-opt-light" onclick="setThemeMode('light')" class="theme-mode-btn h-8 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors text-slate-400 hover:text-white cursor-pointer">
                         <i data-lucide="sun" class="w-3.5 h-3.5"></i>
                         <span>Light</span>
                     </button>
-                    <button type="button" id="theme-opt-dark" onclick="setThemeMode('dark')" class="theme-mode-btn py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all text-slate-400 hover:text-white">
+                    <button type="button" id="theme-opt-dark" onclick="setThemeMode('dark')" class="theme-mode-btn h-8 px-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors text-slate-400 hover:text-white cursor-pointer">
                         <i data-lucide="moon" class="w-3.5 h-3.5"></i>
                         <span>Dark</span>
                     </button>
                 </div>
             </div>
 
-            <div class="border-t border-slate-800 pt-3 space-y-2.5">
-                <div class="text-xs font-bold uppercase tracking-wider text-slate-400">Header Items</div>
-                <p class="text-[11px] text-slate-400">Grid and Heatmap always remain pinned in the header.</p>
-                <label class="flex items-center justify-between p-3 rounded-2xl bg-slate-950/60 border border-slate-800 cursor-pointer hover:border-slate-700 transition-colors">
+            <div class="pt-1 space-y-2">
+                <div class="flex items-center justify-between px-0.5">
+                    <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Header Items</div>
+                    <span class="text-[10px] text-slate-500">Grid & Heatmap pinned</span>
+                </div>
+                <label class="flex items-center justify-between p-3 rounded-xl bg-white/[0.03] border border-white/[0.12] hover:border-white/[0.20] cursor-pointer transition-colors">
                     <div class="flex items-center gap-2.5">
-                        <i data-lucide="check-square" class="w-4 h-4 text-blue-400"></i>
+                        <div class="w-7 h-7 rounded-lg bg-white/[0.06] text-blue-400 border border-white/[0.10] flex items-center justify-center">
+                            <i data-lucide="check-square" class="w-3.5 h-3.5"></i>
+                        </div>
                         <span class="text-xs font-semibold text-slate-200">Checklist</span>
                     </div>
                     <input type="checkbox" id="toggle-header-today" onchange="onAppearanceToggleChange()" class="appearance-toggle-input sr-only">
                     <span class="appearance-switch"></span>
                 </label>
 
-                <label class="flex items-center justify-between p-3 rounded-2xl bg-slate-950/60 border border-slate-800 cursor-pointer hover:border-slate-700 transition-colors">
+                <label class="flex items-center justify-between p-3 rounded-xl bg-white/[0.03] border border-white/[0.12] hover:border-white/[0.20] cursor-pointer transition-colors">
                     <div class="flex items-center gap-2.5">
-                        <i data-lucide="flame" class="w-4 h-4 text-amber-400"></i>
+                        <div class="w-7 h-7 rounded-lg bg-white/[0.06] text-amber-400 border border-white/[0.10] flex items-center justify-center">
+                            <i data-lucide="flame" class="w-3.5 h-3.5"></i>
+                        </div>
                         <span class="text-xs font-semibold text-slate-200">Daily Streak Badge</span>
                     </div>
                     <input type="checkbox" id="toggle-header-streak" onchange="onAppearanceToggleChange()" class="appearance-toggle-input sr-only">
                     <span class="appearance-switch"></span>
                 </label>
-            </div>
-
-            <div class="flex justify-end pt-1">
-                <button type="button" onclick="closeAppearanceModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition-colors">
-                    Done
-                </button>
             </div>
         </div>
     </div>
@@ -322,29 +388,32 @@
     </div>
 
     <!-- Change Password Modal (z-60 to stack cleanly over Account Modal) -->
-    <div id="password-modal" class="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
+    <div id="password-modal" class="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4" onclick="if (event.target === this) closeChangePasswordModal()">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
             <!-- Modal Header -->
             <div class="flex items-center justify-between">
-                <h3 class="text-base font-bold text-white flex items-center gap-2">
-                    <div class="p-2 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-white/[0.06] text-amber-400 border border-white/[0.12] flex items-center justify-center flex-shrink-0">
                         <i data-lucide="key" class="w-4 h-4"></i>
                     </div>
-                    Change Password
-                </h3>
-                <button type="button" onclick="closeChangePasswordModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
+                    <div>
+                        <h3 class="text-base font-bold text-white leading-tight">Change Password</h3>
+                        <p class="text-[11px] text-slate-400 mt-0.5">Update your account password</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeChangePasswordModal()" aria-label="Close" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer">
                     <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
             </div>
 
             <!-- Error Notification Box -->
-            <div id="password-error-box" class="hidden p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
+            <div id="password-error-box" class="hidden p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-red-300 text-xs flex items-center gap-2">
                 <i data-lucide="alert-circle" class="w-4 h-4 flex-shrink-0 text-red-400"></i>
                 <span id="password-error-text"></span>
             </div>
 
             <!-- Success Notification Box -->
-            <div id="password-success-box" class="hidden p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2">
+            <div id="password-success-box" class="hidden p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs flex items-center gap-2">
                 <i data-lucide="check-circle" class="w-4 h-4 flex-shrink-0 text-emerald-400"></i>
                 <span id="password-success-text"></span>
             </div>
@@ -352,23 +421,19 @@
             <!-- Form -->
             <form id="change-password-form" onsubmit="handleAuthChangePassword(event)" class="space-y-3.5">
                 <div>
-                    <label class="block text-xs font-semibold text-slate-300 mb-1">Current Password *</label>
-                    <input type="password" id="change-current-password" required placeholder="••••••••" autocomplete="current-password" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                    <label for="change-current-password" class="block text-xs font-medium text-slate-300 mb-1.5">Current Password *</label>
+                    <input type="password" id="change-current-password" required autocomplete="current-password" class="w-full h-10 bg-slate-950 border border-white/[0.12] rounded-xl px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-300 mb-1">New Password *</label>
-                    <input type="password" id="change-new-password" required placeholder="at least 6 characters" autocomplete="new-password" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                    <label for="change-new-password" class="block text-xs font-medium text-slate-300 mb-1.5">New Password *</label>
+                    <input type="password" id="change-new-password" required placeholder="At least 6 characters" autocomplete="new-password" class="w-full h-10 bg-slate-950 border border-white/[0.12] rounded-xl px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-300 mb-1">Confirm New Password *</label>
-                    <input type="password" id="change-confirm-password" required placeholder="re-enter new password" autocomplete="new-password" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                    <label for="change-confirm-password" class="block text-xs font-medium text-slate-300 mb-1.5">Confirm New Password *</label>
+                    <input type="password" id="change-confirm-password" required autocomplete="new-password" class="w-full h-10 bg-slate-950 border border-white/[0.12] rounded-xl px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500">
                 </div>
-                <div class="flex items-center justify-end gap-2 pt-2">
-                    <button type="button" onclick="closeChangePasswordModal()" class="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
-                        Cancel
-                    </button>
-                    <button type="submit" id="change-password-submit-btn" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 font-bold text-xs text-slate-950 shadow-md shadow-amber-500/20 transition-all active:scale-95 flex items-center gap-1.5">
-                        <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                <div class="pt-1">
+                    <button type="submit" id="change-password-submit-btn" class="w-full h-10 rounded-xl bg-white hover:bg-slate-100 font-semibold text-sm text-slate-950 transition-colors cursor-pointer flex items-center justify-center gap-1.5">
                         <span>Update Password</span>
                     </button>
                 </div>

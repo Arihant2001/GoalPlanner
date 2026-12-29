@@ -160,6 +160,21 @@ html.dark #heatmap-next-year-btn:hover:not(:disabled) {
     color: var(--ln-text) !important;
 }
 
+html.dark #analytics-online-pill {
+    height: var(--gp-ctrl-h) !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    padding: 0 var(--gp-ctrl-pad-x) !important;
+    box-sizing: border-box !important;
+}
+
+@media (max-width: 639px) {
+    html.dark #analytics-post-update-btn,
+    html.dark button[onclick="loadAdminAnalytics()"] {
+        width: var(--gp-ctrl-h) !important;
+        padding: 0 !important;
+    }
+}
+
 html.dark #collab-actions-btn,
 html.dark #checklist-sort-btn,
 html.dark #checklist-edit-btn,
@@ -264,10 +279,14 @@ html.dark header nav.border-slate-700\/60 {
     gap: 0.25rem !important;
 }
 
+html.dark #top-sticky-chrome header nav .view-tab:not(.hidden),
+html.dark header nav .view-tab:not(.hidden) {
+    display: inline-flex !important;
+}
+
 html.dark #top-sticky-chrome header nav .view-tab,
 html.dark header nav .view-tab {
     position: relative;
-    display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
     height: var(--gp-ctrl-h) !important;
@@ -491,9 +510,86 @@ html.dark #profile-search-suggestions .profile-search-item:hover {
     background-color: var(--gp-hover-bg) !important;
 }
 
-html.dark .custom-select-menu {
-    padding: var(--gp-menu-pad-y) var(--gp-menu-pad-x) !important;
+/* Mobile-only: floating frameless search bar with smooth entrance (no outer box) */
+@keyframes gpMobileSearchIn {
+    from {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.985);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
 }
+
+@media (max-width: 639px) {
+    html.dark #profile-search-wrap:has(#profile-search-popover:not(.hidden)) #profile-search-mobile-btn {
+        background-color: var(--gp-active-bg-strong) !important;
+        border-color: var(--gp-ctrl-border) !important;
+        outline: none !important;
+        box-shadow: none !important;
+        color: #ffffff !important;
+    }
+
+    html.dark #profile-search-popover {
+        left: 0.75rem !important;
+        right: 0.75rem !important;
+        top: 3.75rem !important;
+        width: auto !important;
+        max-width: none !important;
+        background-color: transparent !important;
+        border: 0 !important;
+        box-shadow: none !important;
+        overflow: visible !important;
+        animation: gpMobileSearchIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    html.dark #profile-search-popover > div.sm\:hidden {
+        padding: 0 !important;
+        margin-bottom: 0 !important;
+    }
+
+    html.dark #profile-search-popover > div.sm\:hidden > i,
+    html.dark #profile-search-popover > div.sm\:hidden > svg {
+        color: var(--ln-text-secondary) !important;
+        left: 0.875rem !important;
+        transition: color 0.15s ease !important;
+    }
+
+    html.dark #profile-search-popover > div.sm\:hidden:focus-within > i,
+    html.dark #profile-search-popover > div.sm\:hidden:focus-within > svg {
+        color: var(--ln-text) !important;
+    }
+
+    html.dark #profile-search-input-mobile {
+        height: 2.5rem !important;
+        padding-left: 2.35rem !important;
+        padding-right: 0.875rem !important;
+        border-radius: var(--gp-ctrl-radius) !important;
+        background-color: #0f1012 !important;
+        border: 1px solid var(--gp-ctrl-border) !important;
+        color: var(--ln-text) !important;
+        box-shadow: 0 16px 40px -10px rgba(0, 0, 0, 0.9) !important;
+        transition: border-color 0.18s ease, box-shadow 0.18s ease !important;
+    }
+
+    html.dark #profile-search-input-mobile:focus {
+        border-color: rgba(255, 255, 255, 0.28) !important;
+        box-shadow: 0 16px 40px -10px rgba(0, 0, 0, 0.92), 0 0 0 1px rgba(255, 255, 255, 0.12) !important;
+    }
+
+    html.dark #profile-search-suggestions:not(:empty) {
+        margin-top: 0.5rem !important;
+        background-color: #101216 !important;
+        border: 1px solid var(--gp-card-border) !important;
+        border-radius: var(--gp-bar-radius) !important;
+        box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.92) !important;
+        overflow-y: auto !important;
+        animation: gpMobileSearchIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+}
+
+/* Dropdown menu shell & scrollbar rules live in components.css (single source of truth). */
 
 html.dark .custom-select-option {
     border-radius: 0 !important;
@@ -537,6 +633,51 @@ html.dark textarea.bg-transparent {
     background-color: transparent !important;
     border-color: transparent !important;
     box-shadow: none !important;
+}
+
+/* Rich inline description editor (clickable links inside the box) */
+#task-description-input {
+    background-color: #0b0c0e;
+    border-color: var(--gp-card-border);
+    color: #f7f8f8;
+    line-height: 1.5;
+    cursor: text;
+}
+
+#task-description-input:focus {
+    border-color: rgba(255, 255, 255, 0.28);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+#task-description-input:empty::before {
+    content: attr(data-placeholder);
+    color: #62666d;
+    pointer-events: none;
+}
+
+#task-description-input a {
+    color: #60a5fa;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+
+#task-description-input a:hover {
+    color: #93c5fd;
+}
+
+html:not(.dark) #task-description-input {
+    background-color: #ffffff;
+    border-color: #cbd5e1;
+    color: #0f172a;
+}
+
+html:not(.dark) #task-description-input:empty::before {
+    color: #94a3b8;
+}
+
+html:not(.dark) #task-description-input a {
+    color: #2563eb;
 }
 
 /* ---------- Grid Table Surfaces (Keep Amber Target & Category Accents) ---------- */
@@ -854,16 +995,45 @@ html.dark #user-header-section:has(#user-dropdown-menu:not(.hidden)) #user-menu-
     color: #ffffff !important;
 }
 
-html.dark #notifications-header-btn:hover,
-html.dark #profile-search-toggle-btn:hover,
-html.dark #streak-header-badge:hover #streak-pill,
-html.dark #user-header-section > button:hover,
-html.dark #user-menu-btn:hover,
 html.dark #user-header-section:has(#user-dropdown-menu:not(.hidden)) #user-menu-btn,
 html.dark #notifications-header-wrap:has(#notifications-popover:not(.hidden)) #notifications-header-btn {
     background-color: var(--gp-active-bg-strong) !important;
     border-color: var(--gp-ctrl-border) !important;
     color: #ffffff !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    html.dark #notifications-header-btn:hover,
+    html.dark #streak-header-badge:hover #streak-pill,
+    html.dark #user-header-section > button:hover,
+    html.dark #user-menu-btn:hover {
+        background-color: var(--gp-active-bg-strong) !important;
+        border-color: var(--gp-ctrl-border) !important;
+        color: #ffffff !important;
+    }
+
+    html.dark #profile-search-toggle-btn:hover {
+        background-color: var(--gp-active-bg-strong) !important;
+        border-color: transparent !important;
+        outline: none !important;
+        box-shadow: none !important;
+        color: #ffffff !important;
+    }
+}
+
+html.dark #profile-search-wrap:has(#profile-search-popover.hidden) #profile-search-mobile-btn,
+html.dark #profile-search-mobile-btn:focus,
+html.dark #profile-search-mobile-btn:focus-visible,
+html.dark #profile-search-toggle-btn,
+html.dark #profile-search-toggle-btn:focus,
+html.dark #profile-search-toggle-btn:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+    border-color: transparent !important;
+}
+
+html.dark #profile-search-wrap:has(#profile-search-popover.hidden) #profile-search-mobile-btn {
+    background-color: transparent !important;
 }
 
 html.dark #streak-header-badge:hover #streak-pill:not(.streak-active) i,
@@ -921,24 +1091,320 @@ html.dark #notifications-list {
     border-radius: 0 !important;
 }
 
-html.dark .custom-select-menu {
-    border-radius: var(--gp-bar-radius) !important;
-    overflow: hidden;
+/* ==========================================================================
+   Global Smooth Motion System (Clicks, Dropdowns, Popovers, Ticks, Modals)
+   ========================================================================== */
+@keyframes gpPopoverIn {
+    from {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.985);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
 }
 
-html.dark .custom-select-menu::-webkit-scrollbar-track,
-html.dark #profile-search-suggestions::-webkit-scrollbar-track,
-html.dark #notifications-popover .custom-scrollbar::-webkit-scrollbar-track,
-html.dark #category-filter-menu .custom-scrollbar::-webkit-scrollbar-track {
+@keyframes gpBackdropIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes gpModalIn {
+    from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.975);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes gpTickIn {
+    from {
+        opacity: 0;
+        transform: rotate(-45deg) translate(0.5px, -0.5px) scale(0.45);
+    }
+    to {
+        opacity: 1;
+        transform: rotate(-45deg) translate(0.5px, -0.5px) scale(1);
+    }
+}
+
+@keyframes gpViewIn {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+/* Dropdowns & Popovers */
+.custom-select-menu:not(.hidden),
+#user-dropdown-menu:not(.hidden),
+#notifications-popover:not(.hidden),
+#category-filter-menu:not(.hidden),
+#collab-actions-menu:not(.hidden) {
+    transform-origin: top center;
+    animation: gpPopoverIn var(--gp-dur-med) var(--gp-ease) both;
+}
+
+@media (min-width: 640px) {
+    #profile-search-popover:not(.hidden) {
+        transform-origin: top center;
+        animation: gpPopoverIn var(--gp-dur-med) var(--gp-ease) both;
+    }
+}
+
+/* Lock background scrolling whenever any modal/pop-up is open */
+html:has(div.fixed.inset-0.z-50:not(.hidden)),
+body:has(div.fixed.inset-0.z-50:not(.hidden)) {
+    overflow: hidden !important;
+}
+
+/* Two-layer modal scrolling: outer card clips rounded corners, inner container scrolls flush top-to-bottom */
+.gp-modal-scroll {
+    border-radius: inherit;
+    overscroll-behavior: contain;
+}
+
+.gp-modal-scroll::-webkit-scrollbar-track {
     margin-top: 0 !important;
     margin-bottom: 0 !important;
     background: transparent !important;
+    border-radius: 0 !important;
+}
+
+.gp-modal-scroll::-webkit-scrollbar-thumb {
     border-radius: 9999px !important;
 }
 
-html.dark .custom-select-menu::-webkit-scrollbar-thumb,
-html.dark #profile-search-suggestions::-webkit-scrollbar-thumb,
-html.dark #notifications-popover .custom-scrollbar::-webkit-scrollbar-thumb,
-html.dark #category-filter-menu .custom-scrollbar::-webkit-scrollbar-thumb {
-    border-radius: 9999px !important;
+div.fixed.inset-0.z-50 > div .gp-modal-scroll > .border-b {
+    border-bottom-width: 0 !important;
+    padding-bottom: 0.125rem !important;
+}
+
+div.fixed.inset-0.z-50 > div .gp-modal-scroll > form > .border-t {
+    border-top-width: 0 !important;
+    padding-top: 0.125rem !important;
+}
+
+/* Keep modal scrollbars tucked cleanly inside rounded card corners */
+div.fixed.inset-0.z-50 > div.custom-scrollbar::-webkit-scrollbar-track {
+    margin-top: 1rem !important;
+    margin-bottom: 1rem !important;
+    background: transparent !important;
+}
+
+/* Modals / Pop-ups (Backdrop + Inner Card) */
+div.fixed.inset-0.z-50:not(.hidden) {
+    animation: gpBackdropIn var(--gp-dur-fast) ease-out both;
+    overscroll-behavior: contain;
+}
+
+/* Keep Active Period / Archive Period dropdown text fully visible (no year truncation) */
+#task-range-group .custom-select-trigger,
+#archive-period-modal .custom-select-trigger,
+#edit-archive-period-modal .custom-select-trigger {
+    padding-left: 0.625rem !important;
+    padding-right: 0.5rem !important;
+    gap: 0.25rem !important;
+}
+
+div.fixed.inset-0.z-50:not(.hidden) > div {
+    animation: gpModalIn var(--gp-dur-med) var(--gp-ease) both;
+}
+
+/* Remove header bottom & footer top horizontal divider lines from all popups */
+div.fixed.inset-0.z-50 > div > .border-b,
+div.fixed.inset-0.z-50 > div > .border-t,
+div.fixed.inset-0.z-50 > div form > .border-b,
+div.fixed.inset-0.z-50 > div form > .border-t {
+    border-bottom-width: 0 !important;
+    border-top-width: 0 !important;
+}
+
+/* Tighter, cleaner vertical rhythm between title, content, and footer in all popups */
+div.fixed.inset-0.z-50 > div > .border-b {
+    padding-bottom: 0.125rem !important;
+}
+
+div.fixed.inset-0.z-50 > div > .border-t,
+div.fixed.inset-0.z-50 > div form > .border-t {
+    padding-top: 0.125rem !important;
+}
+
+div.fixed.inset-0.z-50 > div.space-y-4 > :not([hidden]) ~ :not([hidden]),
+div.fixed.inset-0.z-50 > div.space-y-5 > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 0.75rem !important;
+}
+
+/* Checkboxes & Ticks */
+.matrix-checkbox {
+    transition: background-color var(--gp-dur-fast) var(--gp-ease),
+                border-color var(--gp-dur-fast) var(--gp-ease),
+                box-shadow var(--gp-dur-fast) var(--gp-ease) !important;
+}
+
+.matrix-checkbox:checked::before {
+    animation: gpTickIn 160ms var(--gp-ease) both;
+}
+
+/* Smooth hover & state transitions (no inward press shrink) */
+button,
+.view-tab,
+.custom-select-trigger,
+.grid-mode-btn,
+.checklist-mode-btn,
+.heatmap-mode-btn,
+.notif-tab-btn {
+    transition: background-color var(--gp-dur-fast) var(--gp-ease),
+                border-color var(--gp-dur-fast) var(--gp-ease),
+                color var(--gp-dur-fast) var(--gp-ease),
+                box-shadow var(--gp-dur-fast) var(--gp-ease);
+}
+
+/* Smooth view switching */
+#view-matrix:not(.hidden),
+#view-today:not(.hidden),
+#view-profile:not(.hidden),
+#view-analytics:not(.hidden) {
+    animation: gpViewIn var(--gp-dur-med) var(--gp-ease) both;
+}
+
+/* Accessibility: respect user reduced-motion preference */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
+
+
+/* Prevent browser autocomplete/autofill from turning dark inputs bright white */
+html.dark input:autofill,
+html.dark input:autofill:hover,
+html.dark input:autofill:focus,
+html.dark input:autofill:active,
+html.dark textarea:autofill,
+html.dark input:-webkit-autofill,
+html.dark input:-webkit-autofill:hover,
+html.dark input:-webkit-autofill:focus,
+html.dark input:-webkit-autofill:active,
+html.dark textarea:-webkit-autofill,
+html.dark textarea:-webkit-autofill:hover,
+html.dark textarea:-webkit-autofill:focus {
+    background-color: #0b0c0f !important;
+    background-image: none !important;
+    color: var(--ln-text) !important;
+    -webkit-text-fill-color: var(--ln-text) !important;
+    -webkit-box-shadow: 0 0 0 1000px #0b0c0f inset !important;
+    box-shadow: 0 0 0 1000px #0b0c0f inset !important;
+    caret-color: var(--ln-text) !important;
+    filter: none !important;
+    transition: background-color 99999s ease-in-out 0s, color 99999s ease-in-out 0s !important;
+}
+
+
+/* Checklist drag-and-drop reorder indicators */
+.checklist-row.dragging-row {
+    opacity: 0.45;
+}
+.checklist-row.drag-over-top {
+    box-shadow: inset 0 2px 0 0 rgba(255, 255, 255, 0.45);
+}
+.checklist-row.drag-over-bottom {
+    box-shadow: inset 0 -2px 0 0 rgba(255, 255, 255, 0.45);
+}
+html:not(.dark) .checklist-row.drag-over-top {
+    box-shadow: inset 0 2px 0 0 rgba(15, 23, 42, 0.35);
+}
+html:not(.dark) .checklist-row.drag-over-bottom {
+    box-shadow: inset 0 -2px 0 0 rgba(15, 23, 42, 0.35);
+}
+
+.checklist-drag-handle {
+    touch-action: none;
+}
+
+
+/* Remove brief white/blue tap highlight & focus flash when clicking checklist rows/tasks */
+button,
+a,
+input,
+select,
+textarea,
+.checklist-row,
+.checklist-drag-handle,
+[role="button"] {
+    -webkit-tap-highlight-color: transparent;
+}
+
+.checklist-row:focus,
+.checklist-row:focus-visible,
+.checklist-notepad-input:focus,
+.checklist-notepad-input:focus-visible,
+.checklist-drag-handle:focus,
+.checklist-drag-handle:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+
+/* Uniform row height across draft, bottom blank, and real checklist rows (zero vertical jump on create) */
+.checklist-row {
+    min-height: 2.25rem;
+    background-color: transparent;
+    transition: none !important;
+}
+
+.checklist-row:focus-within {
+    background-color: rgba(255, 255, 255, 0.04) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .checklist-row:hover {
+        background-color: rgba(255, 255, 255, 0.04) !important;
+    }
+}
+
+html:not(.dark) .checklist-row:focus-within {
+    background-color: rgba(15, 23, 42, 0.04) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    html:not(.dark) .checklist-row:hover {
+        background-color: rgba(15, 23, 42, 0.04) !important;
+    }
+}
+
+
+/* Vertically center the checklist bottom input & placeholder inside its row */
+.checklist-bottom-row {
+    display: flex !important;
+    align-items: center !important;
+}
+
+.checklist-bottom-row input {
+    height: 1.5rem !important;
+    line-height: 1.5rem !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+}
+
+.checklist-bottom-row input::placeholder {
+    line-height: 1.5rem !important;
+}
+
+
+/* Refined monochrome toggle switches in Appearance modal (dark mode) */
+html.dark .appearance-toggle-input:checked + .appearance-switch {
+    background-color: #f4f4f5 !important;
+}
+
+html.dark .appearance-toggle-input:checked + .appearance-switch::after {
+    background-color: #0b0c0f !important;
 }

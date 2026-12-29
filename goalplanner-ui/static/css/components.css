@@ -60,7 +60,13 @@
     margin-top: 0.625rem;
 }
 
-/* Canonical Custom Themed Dropdowns (Dark + Light Mode) */
+/* ==========================================================================
+   Canonical Dropdown & Scrollbar Architecture (Single Source of Truth)
+   Change ALL dropdown menu & scrollbar design rules ONLY in this section.
+   - Outer shell (.custom-select-menu) clips cleanly to rounded corners.
+   - Inner scroll box (.custom-select-scroll) scrolls flush from top border
+     to bottom border, touching the border without ever poking outside.
+   ========================================================================== */
 .custom-select-trigger {
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
@@ -68,6 +74,35 @@
 .custom-select-menu {
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
+    border-radius: var(--gp-bar-radius, 0.75rem) !important;
+    overflow: hidden !important;
+    padding: 0 !important;
+}
+
+.custom-select-scroll {
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    border-radius: inherit;
+    padding: var(--gp-menu-pad-y, 0.25rem) var(--gp-menu-pad-x, 0.25rem);
+}
+
+/* Flush top-to-bottom scrollbar touching the rounded border (clipped by outer shell) */
+.custom-select-scroll::-webkit-scrollbar-track,
+#profile-search-suggestions::-webkit-scrollbar-track,
+#notifications-popover .custom-scrollbar::-webkit-scrollbar-track,
+#category-filter-menu .custom-scrollbar::-webkit-scrollbar-track {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    background: transparent !important;
+    border-radius: 0 !important;
+}
+
+.custom-select-scroll::-webkit-scrollbar-thumb,
+#profile-search-suggestions::-webkit-scrollbar-thumb,
+#notifications-popover .custom-scrollbar::-webkit-scrollbar-thumb,
+#category-filter-menu .custom-scrollbar::-webkit-scrollbar-thumb {
+    border-radius: 9999px !important;
 }
 
 /* Left-align Grid collaboration dropdown menu now that it sits at the leftmost edge */

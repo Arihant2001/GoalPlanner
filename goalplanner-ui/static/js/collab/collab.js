@@ -241,6 +241,20 @@ function startNotificationsPolling() {
     }, 15000);
 }
 
+function getFirstUnreadNotificationsTab() {
+    const invites = collabState.invites || [];
+    const notifs = collabState.notifications || [];
+    const readInviteSet = getReadInviteIds();
+    const counts = {
+        collab: invites.filter(inv => !readInviteSet.has(Number(inv.collaboration_id))).length
+            + notifs.filter(n => (n.type || "").startsWith("collab_") && !n.is_read).length,
+        social: notifs.filter(n => !(n.type || "").startsWith("collab_") && n.type !== "system_update" && !n.is_read).length,
+        updates: notifs.filter(n => n.type === "system_update" && !n.is_read).length
+    };
+    if (counts[activeNotificationsTab] > 0) return activeNotificationsTab;
+    return ["collab", "social", "updates"].find(tab => counts[tab] > 0) || activeNotificationsTab;
+}
+
 function toggleNotificationsPopover(event) {
     if (event) {
         event.preventDefault();
@@ -252,7 +266,7 @@ function toggleNotificationsPopover(event) {
     if (window.closeAllHeaderPopovers) window.closeAllHeaderPopovers(willOpen ? "notifications-popover" : null);
     if (willOpen) {
         pop.classList.remove("hidden");
-        renderCollabInvites();
+        setNotificationsTab(getFirstUnreadNotificationsTab());
         refreshCollabInvitesOnly();
         if (window.lucide) lucide.createIcons();
     } else {
@@ -298,12 +312,14 @@ function renderCollabInvites() {
     const readInviteSet = getReadInviteIds();
     const unreadInvitesCount = invites.filter(inv => !readInviteSet.has(Number(inv.collaboration_id))).length;
     const collabNotifs = notifs.filter(n => (n.type || "").startsWith("collab_") && !n.is_read);
+    const updatesUnreadTotal = notifs.filter(n => n.type === "system_update" && !n.is_read).length;
     const unreadNotifsCount = notifs.filter(n => !n.is_read).length;
     const collabUnreadTotal = unreadInvitesCount + collabNotifs.length;
     const totalUnread = unreadInvitesCount + unreadNotifsCount;
 
     const badge = document.getElementById("notifications-badge");
     const collabTabCount = document.getElementById("notif-tab-count-collab");
+    const updatesTabCount = document.getElementById("notif-tab-count-updates");
     const markReadBtn = document.getElementById("notifications-mark-read-btn");
     const list = document.getElementById("notifications-list");
 
@@ -322,6 +338,14 @@ function renderCollabInvites() {
             collabTabCount.classList.remove("hidden");
         } else {
             collabTabCount.classList.add("hidden");
+        }
+    }
+    if (updatesTabCount) {
+        if (updatesUnreadTotal > 0) {
+            updatesTabCount.textContent = updatesUnreadTotal > 9 ? "9+" : String(updatesUnreadTotal);
+            updatesTabCount.classList.remove("hidden");
+        } else {
+            updatesTabCount.classList.add("hidden");
         }
     }
     if (markReadBtn) {
@@ -771,21 +795,54 @@ function openCollabCreateModal() {
     }
     collabSelectedMembers = [];
     renderCollabSelectedMemberBadges();
+    updateCollabCreateBtnState();
     document.getElementById("collab-create-modal")?.classList.remove("hidden");
     if (window.lucide) lucide.createIcons();
 }
 
+let _isSubmittingCollabCreate = false;
+
+function updateCollabCreateBtnState() {
+    const btn = document.getElementById("collab-create-btn");
+    if (!btn || _isSubmittingCollabCreate) return;
+    const hasName = Boolean((document.getElementById("collab-create-name")?.value || "").trim());
+    btn.disabled = !hasName;
+    btn.classList.toggle("opacity-40", !hasName);
+    btn.classList.toggle("cursor-not-allowed", !hasName);
+    btn.classList.toggle("pointer-events-none", !hasName);
+    btn.classList.toggle("cursor-pointer", hasName);
+}
+window.updateCollabCreateBtnState = updateCollabCreateBtnState;
+
+function resetCollabCreateButton() {
+    const btn = document.getElementById("collab-create-btn");
+    if (!btn) return;
+    btn.textContent = "Create";
+    btn.classList.remove("opacity-60");
+    updateCollabCreateBtnState();
+}
+
 function closeCollabCreateModal() {
     document.getElementById("collab-create-modal")?.classList.add("hidden");
+    resetCollabCreateButton();
 }
 
 async function submitCollabCreate(event) {
     event.preventDefault();
+    if (_isSubmittingCollabCreate) return;
     const name = (document.getElementById("collab-create-name")?.value || "").trim();
     const rawMembers = (document.getElementById("collab-create-members")?.value || "").trim();
     const errBox = document.getElementById("collab-create-error");
+    const btn = document.getElementById("collab-create-btn");
     if (errBox) errBox.classList.add("hidden");
     if (!name) return;
+
+    _isSubmittingCollabCreate = true;
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Creating...";
+        btn.classList.add("opacity-60", "cursor-not-allowed", "pointer-events-none");
+    }
 
     const usernames = [];
     const seen = new Set();
@@ -859,6 +916,9 @@ async function submitCollabCreate(event) {
             errBox.textContent = "Network error.";
             errBox.classList.remove("hidden");
         }
+    } finally {
+        _isSubmittingCollabCreate = false;
+        resetCollabCreateButton();
     }
 }
 
