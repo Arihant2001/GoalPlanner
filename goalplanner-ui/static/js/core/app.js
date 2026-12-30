@@ -109,18 +109,27 @@ function onAuthSuccess(user) {
     if (reqGridMode || !Number.isNaN(reqYear) || !Number.isNaN(reqMonth)) {
         updateDateSelects();
     }
-    if (window.location.search && window.history && window.history.replaceState) {
-        window.history.replaceState({}, "", "/");
+    const pathName = window.location.pathname;
+    if (window.location.search && pathName !== "/tour" && window.history && window.history.replaceState) {
+        window.history.replaceState({}, "", pathName);
     }
     const reqOpenModal = urlParams.get("open");
     let savedView = "matrix";
     const isAdminUser = Boolean(user && user.is_admin);
-    try {
-        const storedView = localStorage.getItem("goalplanner_active_view");
-        if (storedView === "today" || (storedView === "analytics" && isAdminUser)) {
-            savedView = storedView;
-        }
-    } catch (e) {}
+    if (pathName === "/checklist") {
+        savedView = "today";
+    } else if (pathName === "/analytics" && isAdminUser) {
+        savedView = "analytics";
+    } else if (pathName === "/grid" || pathName === "/tour") {
+        savedView = "matrix";
+    } else {
+        try {
+            const storedView = localStorage.getItem("goalplanner_active_view");
+            if (storedView === "today" || (storedView === "analytics" && isAdminUser)) {
+                savedView = storedView;
+            }
+        } catch (e) {}
+    }
     const initialView = (reqView === "today" || reqView === "matrix" || (reqView === "analytics" && isAdminUser)) ? reqView : savedView;
     loadCategories().then(() => {
         loadTasks();
@@ -964,13 +973,23 @@ function switchView(viewName, profileUsername = null, pushHistory = true) {
         }
         return;
     }
+    document.getElementById("user-menu-btn")?.classList.remove("gp-own-profile-active");
 
-    document.title = viewName === "analytics" ? "GoalPlanner - App Analytics" : "GoalPlanner - Daily Goal Matrix";
+    const titleMap = {
+        matrix: "Grid - GoalPlanner",
+        today: "Checklist - GoalPlanner",
+        analytics: "Analytics - GoalPlanner"
+    };
+    document.title = titleMap[viewName] || "GoalPlanner";
     if (viewName === "matrix" || viewName === "today" || viewName === "analytics") {
         try { localStorage.setItem("goalplanner_active_view", viewName); } catch (e) {}
     }
-    if (pushHistory && window.location.pathname !== "/" && window.history && window.history.pushState) {
-        window.history.pushState({ view: viewName }, "", "/");
+    if (pushHistory && window.history && window.history.pushState) {
+        const routeMap = { matrix: "/grid", today: "/checklist", analytics: "/analytics" };
+        const targetPath = routeMap[viewName];
+        if (targetPath && window.location.pathname !== targetPath && window.location.pathname !== "/tour") {
+            window.history.pushState({ view: viewName }, "", targetPath);
+        }
     }
 
     if (viewName === "matrix") {
@@ -983,14 +1002,34 @@ function switchView(viewName, profileUsername = null, pushHistory = true) {
     }
 }
 
-window.addEventListener("popstate", (event) => {
-    if (!document.getElementById("view-profile")) return;
-    const path = window.location.pathname.replace(/^\/+|\/+$/g, "");
-    if (path) {
-        switchView("profile", decodeURIComponent(path), false);
+window.addEventListener("popstate", () => {
+    const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, "");
+    if (rawPath === "grid") {
+        if (document.getElementById("view-matrix")) switchView("matrix", null, false);
+        else window.location.reload();
+    } else if (rawPath === "checklist") {
+        if (document.getElementById("view-today")) switchView("today", null, false);
+        else window.location.reload();
+    } else if (rawPath === "analytics") {
+        if (document.getElementById("view-analytics")) switchView("analytics", null, false);
+        else window.location.reload();
+    } else if (rawPath === "tour") {
+        if (document.getElementById("view-matrix") && typeof window.startAppTour === "function") {
+            const sp = parseInt(new URLSearchParams(window.location.search).get("step"), 10);
+            window.startAppTour(Number.isFinite(sp) && sp >= 1 ? sp : 1);
+        } else {
+            window.location.reload();
+        }
+    } else if (rawPath.startsWith("u/")) {
+        const uname = decodeURIComponent(rawPath.slice(2));
+        if (uname && document.getElementById("view-profile")) {
+            switchView("profile", uname, false);
+        } else {
+            window.location.reload();
+        }
     } else {
-        const v = (event.state && event.state.view === "today") ? "today" : "matrix";
-        switchView(v, null, false);
+        // Landing page (/), /privacy, or any standalone/unknown route
+        window.location.reload();
     }
 });
 
@@ -1087,7 +1126,7 @@ function onDateSelectChange() {
 
 function navigateToDailyGrid(year, month) {
     if (!document.getElementById("view-matrix")) {
-        window.location.href = `/?view=matrix&grid_mode=monthly&year=${encodeURIComponent(year)}&month=${encodeURIComponent(month)}`;
+        window.location.href = `/grid?grid_mode=monthly&year=${encodeURIComponent(year)}&month=${encodeURIComponent(month)}`;
         return;
     }
     state.gridMode = "monthly";
@@ -1114,7 +1153,7 @@ window.navigateToDailyGrid = navigateToDailyGrid;
 
 function navigateToMonthlyGrid(year) {
     if (!document.getElementById("view-matrix")) {
-        window.location.href = `/?view=matrix&grid_mode=yearly&year=${encodeURIComponent(year)}`;
+        window.location.href = `/grid?grid_mode=yearly&year=${encodeURIComponent(year)}`;
         return;
     }
     state.gridMode = "yearly";
@@ -1219,7 +1258,7 @@ function populateParentHabitDropdown(selectedId = null) {
     if (regularHabits.length === 0) {
         const opt = document.createElement("option");
         opt.value = "";
-        opt.textContent = "No main habits found - create a main habit first";
+        opt.textContent = "No main tasks found - create a main task first";
         parentSelect.appendChild(opt);
         return;
     }
@@ -1280,8 +1319,8 @@ function setTaskTypeSelection(type) {
             parentInfo.classList.remove("hidden");
             const infoText = document.getElementById("task-parent-info-text");
             if (infoText && parentSelect) {
-                const parentTitle = parentSelect.options[parentSelect.selectedIndex] ? parentSelect.options[parentSelect.selectedIndex].text : "Parent habit";
-                infoText.innerHTML = `Subtask will be nested under <strong class="text-white">${parentTitle}</strong>. Checking it automatically ticks the parent habit.`;
+                const parentTitle = parentSelect.options[parentSelect.selectedIndex] ? parentSelect.options[parentSelect.selectedIndex].text : "Parent task";
+                infoText.innerHTML = `Subtask will be nested under <strong class="text-white">${parentTitle}</strong>. Checking it automatically ticks the parent task.`;
             }
         }
     } else {
@@ -1304,8 +1343,8 @@ function onParentSelectChange(selectedId) {
     const infoText = document.getElementById("task-parent-info-text");
     const parentSelect = document.getElementById("task-parent-select");
     if (infoText && parentSelect) {
-        const parentTitle = parentSelect.options[parentSelect.selectedIndex] ? parentSelect.options[parentSelect.selectedIndex].text : "Parent habit";
-        infoText.innerHTML = `Subtask will be nested under <strong class="text-white">${parentTitle}</strong>. Checking it automatically ticks the parent habit.`;
+        const parentTitle = parentSelect.options[parentSelect.selectedIndex] ? parentSelect.options[parentSelect.selectedIndex].text : "Parent task";
+        infoText.innerHTML = `Subtask will be nested under <strong class="text-white">${parentTitle}</strong>. Checking it automatically ticks the parent task.`;
     }
 }
 
@@ -1686,7 +1725,7 @@ function openAddSubtaskModal(parentId, parentTitle) {
         const parentTaskObj = taskSource.find(t => Number(t.id) === Number(parentId));
         const displayParent = parentTitle || (parentTaskObj ? parentTaskObj.title : "Parent task");
         const catSuffix = parentTaskObj && parentTaskObj.category ? ` (${parentTaskObj.category})` : "";
-        infoText.innerHTML = `Subtask will be nested under <strong class="text-white">${escapeHtmlSafe(displayParent + catSuffix)}</strong>. Checking it automatically ticks the parent habit.`;
+        infoText.innerHTML = `Subtask will be nested under <strong class="text-white">${escapeHtmlSafe(displayParent + catSuffix)}</strong>. Checking it automatically ticks the parent task.`;
     }
     if (parentInfo) parentInfo.classList.remove("hidden");
 
@@ -2788,23 +2827,84 @@ const CUSTOM_SELECT_IDS = [
     ...RANGE_SELECT_IDS
 ];
 
+const WORLD_COUNTRIES = [
+    "Afghanistan", "Albania", "Algeria", "Andorra", "Angola", "Antigua and Barbuda", "Argentina", "Armenia",
+    "Australia", "Austria", "Azerbaijan", "Bahamas", "Bahrain", "Bangladesh", "Barbados", "Belarus", "Belgium",
+    "Belize", "Benin", "Bhutan", "Bolivia", "Bosnia and Herzegovina", "Botswana", "Brazil", "Brunei", "Bulgaria",
+    "Burkina Faso", "Burundi", "Cabo Verde", "Cambodia", "Cameroon", "Canada", "Central African Republic", "Chad",
+    "Chile", "China", "Colombia", "Comoros", "Congo", "Costa Rica", "Croatia", "Cuba", "Cyprus", "Czechia",
+    "Democratic Republic of the Congo", "Denmark", "Djibouti", "Dominica", "Dominican Republic", "Ecuador", "Egypt",
+    "El Salvador", "Equatorial Guinea", "Eritrea", "Estonia", "Eswatini", "Ethiopia", "Fiji", "Finland", "France",
+    "Gabon", "Gambia", "Georgia", "Germany", "Ghana", "Greece", "Grenada", "Guatemala", "Guinea", "Guinea-Bissau",
+    "Guyana", "Haiti", "Honduras", "Hungary", "Iceland", "India", "Indonesia", "Iran", "Iraq", "Ireland", "Israel",
+    "Italy", "Ivory Coast", "Jamaica", "Japan", "Jordan", "Kazakhstan", "Kenya", "Kiribati", "Kosovo", "Kuwait",
+    "Kyrgyzstan", "Laos", "Latvia", "Lebanon", "Lesotho", "Liberia", "Libya", "Liechtenstein", "Lithuania",
+    "Luxembourg", "Madagascar", "Malawi", "Malaysia", "Maldives", "Mali", "Malta", "Marshall Islands", "Mauritania",
+    "Mauritius", "Mexico", "Micronesia", "Moldova", "Monaco", "Mongolia", "Montenegro", "Morocco", "Mozambique",
+    "Myanmar", "Namibia", "Nauru", "Nepal", "Netherlands", "New Zealand", "Nicaragua", "Niger", "Nigeria",
+    "North Korea", "North Macedonia", "Norway", "Oman", "Pakistan", "Palau", "Palestine", "Panama",
+    "Papua New Guinea", "Paraguay", "Peru", "Philippines", "Poland", "Portugal", "Qatar", "Romania", "Russia",
+    "Rwanda", "Saint Kitts and Nevis", "Saint Lucia", "Saint Vincent and the Grenadines", "Samoa", "San Marino",
+    "Sao Tome and Principe", "Saudi Arabia", "Senegal", "Serbia", "Seychelles", "Sierra Leone", "Singapore",
+    "Slovakia", "Slovenia", "Solomon Islands", "Somalia", "South Africa", "South Korea", "South Sudan", "Spain",
+    "Sri Lanka", "Sudan", "Suriname", "Sweden", "Switzerland", "Syria", "Taiwan", "Tajikistan", "Tanzania",
+    "Thailand", "Timor-Leste", "Togo", "Tonga", "Trinidad and Tobago", "Tunisia", "Turkey", "Turkmenistan",
+    "Tuvalu", "UAE", "Uganda", "Ukraine", "United Kingdom", "United States", "Uruguay", "Uzbekistan", "Vanuatu",
+    "Vatican City", "Venezuela", "Vietnam", "Yemen", "Zambia", "Zimbabwe"
+];
+
+function populateCountrySelect(select) {
+    if (!select || select.dataset.countriesLoaded === "1") return;
+    const prev = select.value || "";
+    select.innerHTML = `<option value="">Not specified</option>` +
+        WORLD_COUNTRIES.map(c => `<option value="${c}">${c}</option>`).join("");
+    select.value = prev;
+    select.dataset.countriesLoaded = "1";
+}
+window.populateCountrySelect = populateCountrySelect;
+
 function rebuildCustomSelectMenu(selectId) {
     const select = document.getElementById(selectId);
     const menu = document.getElementById(`${selectId}-menu`);
     if (!select || !menu) return;
+    if (selectId === "public-edit-nationality") {
+        populateCountrySelect(select);
+    }
     const isCompact = selectId === "goal-threshold-select";
     const isRangeSelect = RANGE_SELECT_IDS.includes(selectId);
+    const isSearchable = selectId === "public-edit-nationality";
     menu.innerHTML = "";
+
+    let searchInput = null;
+    if (isSearchable) {
+        const searchWrap = document.createElement("div");
+        searchWrap.className = "custom-select-search-wrap p-2 border-b border-white/[0.08] bg-slate-900 flex-shrink-0";
+        searchInput = document.createElement("input");
+        searchInput.type = "text";
+        searchInput.placeholder = "Search country...";
+        searchInput.autocomplete = "off";
+        searchInput.className = "w-full h-8 bg-slate-950 border border-white/[0.12] rounded-lg px-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500";
+        searchInput.addEventListener("click", (e) => e.stopPropagation());
+        searchInput.addEventListener("keydown", (e) => e.stopPropagation());
+        searchWrap.appendChild(searchInput);
+        menu.appendChild(searchWrap);
+    }
+
     const scrollBox = document.createElement("div");
     scrollBox.className = "custom-select-scroll custom-scrollbar";
+    const emptyMsg = document.createElement("div");
+    emptyMsg.className = "hidden px-3 py-2.5 text-xs text-slate-500 text-center";
+    emptyMsg.textContent = "No country found";
+
     Array.from(select.options).forEach(opt => {
         const item = document.createElement("button");
         item.type = "button";
         item.dataset.value = opt.value;
+        item.dataset.label = (opt.textContent || "").toLowerCase();
         item.className = (isCompact || isRangeSelect)
             ? "custom-select-option w-full px-2.5 py-1.5 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-2 transition-colors"
             : "custom-select-option w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-4 transition-colors";
-        item.innerHTML = `<span>${escapeHtmlSafe(opt.textContent)}</span><span class="custom-select-check hidden text-blue-400 font-bold">✓</span>`;
+        item.innerHTML = `<span class="truncate">${escapeHtmlSafe(opt.textContent)}</span><span class="custom-select-check hidden text-blue-400 font-bold flex-shrink-0">✓</span>`;
         item.addEventListener("click", (e) => {
             e.stopPropagation();
             select.value = opt.value;
@@ -2814,6 +2914,44 @@ function rebuildCustomSelectMenu(selectId) {
         });
         scrollBox.appendChild(item);
     });
+    scrollBox.appendChild(emptyMsg);
+
+    if (searchInput) {
+        const allItems = Array.from(scrollBox.querySelectorAll(".custom-select-option"));
+        searchInput.addEventListener("input", () => {
+            const q = searchInput.value.trim().toLowerCase();
+            if (!q) {
+                allItems.forEach(btn => {
+                    btn.classList.remove("hidden");
+                    scrollBox.appendChild(btn);
+                });
+                scrollBox.appendChild(emptyMsg);
+                emptyMsg.classList.add("hidden");
+                scrollBox.scrollTop = 0;
+                return;
+            }
+            const matched = [];
+            allItems.forEach(btn => {
+                const label = btn.dataset.label || "";
+                const idx = label.indexOf(q);
+                if (idx >= 0) {
+                    matched.push({ btn, label, idx });
+                } else {
+                    btn.classList.add("hidden");
+                }
+            });
+            // Same ranking as profile search: earliest match position first, then alphabetical
+            matched.sort((a, b) => (a.idx - b.idx) || a.label.localeCompare(b.label));
+            matched.forEach(({ btn }) => {
+                btn.classList.remove("hidden");
+                scrollBox.appendChild(btn);
+            });
+            scrollBox.appendChild(emptyMsg);
+            emptyMsg.classList.toggle("hidden", matched.length > 0);
+            scrollBox.scrollTop = 0;
+        });
+    }
+
     menu.appendChild(scrollBox);
     syncCustomSelectUI(selectId);
 }
@@ -2849,6 +2987,8 @@ function initCustomSelects() {
             trigger.className = "custom-select-trigger custom-range-trigger w-full h-10 pl-8 pr-3 rounded-xl bg-slate-950 hover:bg-slate-900 border border-slate-800 text-white text-sm leading-normal font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer";
         } else if (selectId === "task-parent-select") {
             trigger.className = "custom-select-trigger custom-range-trigger w-full h-10 px-3 rounded-xl bg-slate-950 hover:bg-slate-900 border border-slate-800 text-white text-sm leading-normal font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer";
+        } else if (selectId === "public-edit-nationality" || selectId === "settings-start-year-select") {
+            trigger.className = "custom-select-trigger custom-range-trigger w-full h-9 px-3 rounded-lg bg-slate-950 hover:bg-slate-900 border border-white/[0.12] text-white text-xs leading-normal font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer";
         } else if (isRangeSelect) {
             trigger.className = "custom-select-trigger custom-range-trigger w-full h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-white text-xs leading-normal font-medium flex items-center justify-between gap-1.5 transition-colors cursor-pointer";
         } else if (selectId === "matrix-month-select" || selectId === "checklist-month-select") {
@@ -2895,9 +3035,18 @@ function initCustomSelects() {
                 if (isFixedMenu && isRangeSelect) {
                     const rect = trigger.getBoundingClientRect();
                     menu.style.minWidth = `${rect.width}px`;
+                    if (selectId === "public-edit-nationality") {
+                        menu.style.width = `${rect.width}px`;
+                    }
+                }
+                const searchInp = menu.querySelector(".custom-select-search-wrap input");
+                if (searchInp) {
+                    searchInp.value = "";
+                    searchInp.dispatchEvent(new Event("input"));
                 }
                 menu.classList.remove("hidden");
                 clampDropdownMenuToViewport(trigger, menu, isFixedMenu);
+                if (searchInp) setTimeout(() => searchInp.focus(), 10);
             }
         });
 
@@ -2931,13 +3080,15 @@ function clampDropdownMenuToViewport(trigger, menu, isFixedMenu) {
     menu.style.transformOrigin = "";
     scrollBox.style.maxHeight = "";
 
-    const naturalH = scrollBox.scrollHeight + 2; // account for outer 1px top/bottom border
-    const capH = Math.max(120, window.innerHeight - pad * 2);
+    const searchWrap = menu.querySelector(".custom-select-search-wrap");
+    const headerH = searchWrap ? searchWrap.offsetHeight : 0;
+    const naturalH = headerH + scrollBox.scrollHeight + 2; // account for search bar & outer 1px borders
+    const capH = Math.max(120, Math.min(searchWrap ? 280 : window.innerHeight - pad * 2, window.innerHeight - pad * 2));
     const openBelow = spaceBelow >= Math.min(naturalH, capH) || spaceBelow >= 180 || spaceBelow >= spaceAbove;
 
     if (openBelow) {
         const maxH = Math.max(88, Math.min(capH, Math.floor(spaceBelow)));
-        scrollBox.style.maxHeight = `${Math.max(86, maxH - 2)}px`;
+        scrollBox.style.maxHeight = `${Math.max(80, maxH - headerH - 2)}px`;
         menu.style.transformOrigin = "top center";
         if (isFixedMenu) {
             menu.style.top = `${Math.round(rect.bottom + gap)}px`;
@@ -2949,7 +3100,7 @@ function clampDropdownMenuToViewport(trigger, menu, isFixedMenu) {
         }
     } else {
         const maxH = Math.max(88, Math.min(capH, Math.floor(spaceAbove)));
-        scrollBox.style.maxHeight = `${Math.max(86, maxH - 2)}px`;
+        scrollBox.style.maxHeight = `${Math.max(80, maxH - headerH - 2)}px`;
         menu.style.transformOrigin = "bottom center";
         if (isFixedMenu) {
             menu.style.top = "auto";
@@ -3534,7 +3685,7 @@ function navigateToProfileByUsername(username) {
     if (document.getElementById("view-profile")) {
         switchView("profile", username, true);
     } else {
-        window.location.href = `/${encodeURIComponent(username)}`;
+        window.location.href = `/u/${encodeURIComponent(username)}`;
     }
 }
 
@@ -3611,7 +3762,7 @@ function openUserProfilePage() {
         if (document.getElementById("view-profile")) {
             switchView("profile", state.user.username, true);
         } else {
-            window.location.href = `/${encodeURIComponent(state.user.username)}`;
+            window.location.href = `/u/${encodeURIComponent(state.user.username)}`;
         }
     } else {
         openProfileModal();
@@ -3624,7 +3775,7 @@ function updateProfileUrlPreview() {
     if (!linkEl) return;
     const val = (unameInp?.value || "").trim() || (state.user ? state.user.username : "username");
     linkEl.textContent = `/${val}`;
-    linkEl.href = `/${encodeURIComponent(val)}`;
+    linkEl.href = `/u/${encodeURIComponent(val)}`;
 }
 
 function openProfileModal() {
@@ -3731,6 +3882,71 @@ function formatCreatedDateLabel(createdAtStr, fallbackYear) {
     return String(fallbackYear || new Date().getFullYear());
 }
 
+function updateAccountDetailsSaveBtn() {
+    const unameInp = document.getElementById("account-username-input");
+    const btn = document.getElementById("account-details-save-btn");
+    if (!btn) return;
+    const savedUname = ((state.user && state.user.username) || "").trim();
+    const curUname = (unameInp ? unameInp.value : "").trim();
+    const isDirty = curUname !== savedUname;
+    btn.disabled = !isDirty;
+    btn.classList.toggle("opacity-40", !isDirty);
+    btn.classList.toggle("cursor-not-allowed", !isDirty);
+    btn.classList.toggle("pointer-events-none", !isDirty);
+    btn.classList.toggle("cursor-pointer", isDirty);
+}
+window.updateAccountDetailsSaveBtn = updateAccountDetailsSaveBtn;
+
+async function handleSaveAccountDetails(event) {
+    event.preventDefault();
+    const unameInp = document.getElementById("account-username-input");
+    const errBox = document.getElementById("account-details-error");
+    const btn = document.getElementById("account-details-save-btn");
+    const username = (unameInp ? unameInp.value : "").trim();
+    if (errBox) errBox.classList.add("hidden");
+
+    if (!/^[A-Za-z0-9._]{3,50}$/.test(username)) {
+        if (errBox) {
+            errBox.textContent = "Username must be 3-50 characters (letters, numbers, . or _ only).";
+            errBox.classList.remove("hidden");
+        }
+        return;
+    }
+
+    const prevUsername = (state.user && state.user.username) || "";
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch("/api/auth/profile", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username })
+        });
+        const json = await res.json();
+        if (json.success && json.user) {
+            state.user = json.user;
+            const nameDisplay = document.getElementById("current-username-display");
+            if (nameDisplay) nameDisplay.textContent = json.user.username;
+            updateAccountDetailsSaveBtn();
+            showToast("Username saved!", "success");
+            if (document.getElementById("view-profile") && typeof window.openProfileView === "function" && window.PROFILE_PAGE_CONFIG && window.PROFILE_PAGE_CONFIG.isOwner) {
+                const isUsernameChanged = prevUsername && prevUsername.toLowerCase() !== json.user.username.toLowerCase();
+                await window.openProfileView(json.user.username, isUsernameChanged);
+            }
+        } else if (errBox) {
+            errBox.textContent = json.error || "Failed to save username.";
+            errBox.classList.remove("hidden");
+        }
+    } catch (err) {
+        if (errBox) {
+            errBox.textContent = "Network error. Please try again.";
+            errBox.classList.remove("hidden");
+        }
+    } finally {
+        updateAccountDetailsSaveBtn();
+    }
+}
+window.handleSaveAccountDetails = handleSaveAccountDetails;
+
 function updateAccountEmailSaveBtn() {
     const inp = document.getElementById("account-email-input");
     const btn = document.getElementById("account-email-save-btn");
@@ -3753,14 +3969,18 @@ async function openAccountModal() {
     if (createdLabel) {
         createdLabel.textContent = formatCreatedDateLabel(state.user && state.user.created_at, state.createdYear);
     }
+    const detailsErr = document.getElementById("account-details-error");
+    if (detailsErr) detailsErr.classList.add("hidden");
+    const unameInp = document.getElementById("account-username-input");
     const emailInp = document.getElementById("account-email-input");
+    if (unameInp) unameInp.value = (state.user && state.user.username) ? state.user.username : "";
     if (emailInp) emailInp.value = (state.user && state.user.email) ? state.user.email : "";
+    updateAccountDetailsSaveBtn();
     updateAccountEmailSaveBtn();
     modal.classList.remove("hidden");
     if (window.lucide) lucide.createIcons();
     loadDeletedTasks();
 
-    // Always sync fresh user email/created_at from server so saved recovery email is guaranteed visible
     try {
         const res = await fetch("/api/auth/me");
         const json = await res.json();
@@ -3769,9 +3989,13 @@ async function openAccountModal() {
             if (createdLabel) {
                 createdLabel.textContent = formatCreatedDateLabel(json.user.created_at, state.createdYear);
             }
+            if (unameInp && document.activeElement !== unameInp) {
+                unameInp.value = json.user.username || "";
+            }
             if (emailInp && document.activeElement !== emailInp) {
                 emailInp.value = json.user.email || "";
             }
+            updateAccountDetailsSaveBtn();
             updateAccountEmailSaveBtn();
         }
     } catch (e) {}
@@ -3845,6 +4069,10 @@ async function handleSaveAccountEmail(event) {
     event.preventDefault();
     const email = (document.getElementById("account-email-input")?.value || "").trim();
     const btn = document.getElementById("account-email-save-btn");
+    if (!email) {
+        showToast("Email is required.", "error");
+        return;
+    }
     if (btn) btn.disabled = true;
     try {
         const res = await fetch("/api/auth/email", {
@@ -3855,14 +4083,14 @@ async function handleSaveAccountEmail(event) {
         const json = await res.json();
         if (json.success && json.user) {
             state.user = json.user;
-            showToast("Recovery email saved!", "success");
+            showToast("Email saved!", "success");
         } else {
             showToast(json.error || "Failed to save email", "error");
         }
     } catch (err) {
         showToast("Network error saving email", "error");
     } finally {
-        if (btn) btn.disabled = false;
+        updateAccountEmailSaveBtn();
     }
 }
 
@@ -4665,7 +4893,7 @@ function renderTopProfilesRows(query = "") {
     }).slice(0, 5);
     tbody.innerHTML = list.map(u => {
         const uname = String(u.username || "");
-        const safeHref = `/${encodeURIComponent(uname)}`;
+        const safeHref = `/u/${encodeURIComponent(uname)}`;
         const safeAttr = escapeHtmlSafe(uname).replace(/'/g, "\\'");
         return `
         <tr class="border-t border-slate-800/80">
@@ -4688,7 +4916,7 @@ function renderRecentUsersRows(query = "") {
     }).slice(0, 5);
     tbody.innerHTML = list.map(u => {
         const uname = String(u.username || "");
-        const safeHref = `/${encodeURIComponent(uname)}`;
+        const safeHref = `/u/${encodeURIComponent(uname)}`;
         const safeAttr = escapeHtmlSafe(uname).replace(/'/g, "\\'");
         return `
         <tr class="border-t border-slate-800/80">

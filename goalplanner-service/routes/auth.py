@@ -73,6 +73,7 @@ def _build_user_payload(user):
         "username": user["username"],
         "display_name": display_name,
         "email": user.get("email") or "",
+        "nationality": user.get("nationality") or "",
         "has_password": bool(user.get("has_password", 1)),
         "is_admin": database.is_user_admin(user["id"]),
         "is_dummy_session": bool(session.get("is_admin_dummy_session")),
@@ -225,13 +226,16 @@ def auth_change_username():
 @login_required
 def auth_update_profile():
     data = request.get_json() or {}
-    display_name = data.get("display_name", "").strip()
-    new_username = data.get("username", "").strip()
+    current_user = database.get_user_by_id(session["user_id"])
+    if not current_user:
+        return jsonify({"success": False, "error": "User not found."}), 404
+
+    display_name = (data.get("display_name") if "display_name" in data else (current_user.get("display_name") or current_user["username"]) or "").strip()
+    new_username = (data.get("username") if "username" in data else current_user["username"] or "").strip()
     kwargs = {}
     if "nationality" in data:
         kwargs["nationality"] = data.get("nationality")
-    if "timezone" in data:
-        kwargs["timezone"] = data.get("timezone")
+        # Timezone is always calculated on the backend from country (for admin reference)
     for k in ("show_joined", "show_views", "show_watching", "show_nationality"):
         if k in data:
             kwargs[k] = bool(data.get(k))

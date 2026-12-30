@@ -996,8 +996,10 @@ html.dark #user-header-section:has(#user-dropdown-menu:not(.hidden)) #user-menu-
 }
 
 html.dark #user-header-section:has(#user-dropdown-menu:not(.hidden)) #user-menu-btn,
+html.dark #user-header-section > #user-menu-btn.gp-own-profile-active,
 html.dark #notifications-header-wrap:has(#notifications-popover:not(.hidden)) #notifications-header-btn {
     background-color: var(--gp-active-bg-strong) !important;
+    border: 1px solid var(--gp-ctrl-border) !important;
     border-color: var(--gp-ctrl-border) !important;
     color: #ffffff !important;
 }

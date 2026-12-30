@@ -392,7 +392,7 @@ function renderCollabInvites() {
         const isUnread = !readInviteSet.has(Number(inv.collaboration_id));
         const inviter = inv.inviter_username || "someone";
         const inviterLink = inv.inviter_username
-            ? `<a href="/${encodeURIComponent(inv.inviter_username)}" class="font-bold text-blue-400 hover:text-blue-300 hover:underline">@${escapeCollabHtml(inv.inviter_username)}</a>`
+            ? `<a href="/u/${encodeURIComponent(inv.inviter_username)}" class="font-bold text-blue-400 hover:text-blue-300 hover:underline">@${escapeCollabHtml(inv.inviter_username)}</a>`
             : `<span class="font-bold text-blue-400">@${escapeCollabHtml(inviter)}</span>`;
         return `
             <div class="px-4 py-3 space-y-2 transition-colors ${isUnread ? "bg-blue-500/[0.07] hover:bg-blue-500/[0.11]" : "hover:bg-slate-800/40"}">
@@ -546,7 +546,7 @@ function openCollabMembersModal() {
                 <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-950/60 border border-slate-800">
                     <div class="min-w-0">
                         <div class="text-xs font-semibold text-white truncate">${safeD}</div>
-                        <a href="/${encodeURIComponent(m.username)}" class="text-[11px] text-blue-400 hover:text-blue-300 truncate block">@${safeU}</a>
+                        <a href="/u/${encodeURIComponent(m.username)}" class="text-[11px] text-blue-400 hover:text-blue-300 truncate block">@${safeU}</a>
                     </div>
                     ${badge}
                 </div>

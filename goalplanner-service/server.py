@@ -1,7 +1,7 @@
 import os
 import sys
 from datetime import datetime, timedelta
-from flask import Flask, render_template, make_response, send_from_directory, session, request
+from flask import Flask, render_template, make_response, send_from_directory, session, request, redirect, abort
 
 SERVICE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(SERVICE_DIR)
@@ -51,28 +51,73 @@ app.config["TEMPLATES_AUTO_RELOAD"] = True
 database.init_db()
 
 
-@app.route("/")
-def index():
-    uid = session.get("user_id")
-    if not uid or request.args.get("home") == "1":
-        current_user = database.get_user_by_id(uid) if uid else None
-        if current_user:
-            current_user = dict(current_user)
-            current_user["is_admin"] = database.is_user_admin(uid)
-        resp = make_response(render_template("landing.html", current_user=current_user))
-        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
-        resp.headers["Pragma"] = "no-cache"
-        return resp
+def _render_workspace(initial_view="matrix"):
     now = datetime.now()
-    resp = make_response(render_template("index.html", initial_year=now.year, initial_month=now.month))
+    resp = make_response(render_template("index.html", initial_year=now.year, initial_month=now.month, initial_view=initial_view))
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     resp.headers["Pragma"] = "no-cache"
     return resp
 
 
+@app.route("/")
+def index():
+    uid = session.get("user_id")
+    current_user = database.get_user_by_id(uid) if uid else None
+    if current_user:
+        current_user = dict(current_user)
+        current_user["is_admin"] = database.is_user_admin(uid)
+        current_user["is_dummy_session"] = bool(session.get("is_admin_dummy_session"))
+    resp = make_response(render_template("landing.html", current_user=current_user))
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
+    return resp
+
+
+@app.route("/grid")
+def grid_page():
+    if not session.get("user_id"):
+        return redirect("/")
+    return _render_workspace("matrix")
+
+
+@app.route("/checklist")
+def checklist_page():
+    if not session.get("user_id"):
+        return redirect("/")
+    return _render_workspace("today")
+
+
+@app.route("/analytics")
+def analytics_page():
+    uid = session.get("user_id")
+    if not uid:
+        return redirect("/")
+    if not database.is_user_admin(uid):
+        abort(404)
+    return _render_workspace("analytics")
+
+
+@app.route("/tour")
+def tour_page():
+    if not session.get("user_id"):
+        return redirect("/")
+    return _render_workspace("matrix")
+
+
 @app.route("/privacy")
 def privacy_page():
     return render_template("privacy.html")
+
+
+@app.errorhandler(404)
+def page_not_found(e):
+    uid = session.get("user_id")
+    current_user = database.get_user_by_id(uid) if uid else None
+    if current_user:
+        current_user = dict(current_user)
+        current_user["is_admin"] = database.is_user_admin(uid)
+        current_user["is_dummy_session"] = bool(session.get("is_admin_dummy_session"))
+    return render_template("404.html", current_user=current_user), 404
 
 
 @app.route("/favicon.ico")

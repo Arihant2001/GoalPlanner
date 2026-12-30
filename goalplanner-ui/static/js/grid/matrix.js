@@ -630,7 +630,7 @@ function renderMatrix(data, isRefitPass = false) {
                                 data-day-index="${dayIndex}"
                                 onchange="onMatrixCellChange(this)"
                                 style="${isFullDayActive ? `background-color: ${fdColor}; border-color: ${fdColor}; box-shadow: 0 0 8px ${hexToRgba(fdColor, 0.4)};` : ''}"
-                                title="${canCheckFullDay ? `Full Day on ${d.date}: ${isFullDayActive ? 'Marked' : 'Check if 1 major habit took the entire day'}` : 'Check at least 1 habit first before marking Full Day'}">
+                                title="${canCheckFullDay ? `Full Day on ${d.date}: ${isFullDayActive ? 'Marked' : 'Check if 1 task took the entire day'}` : 'Check at least 1 task first before marking Full Day'}">
                         </div>
                     </td>
                 `;
@@ -1153,7 +1153,7 @@ async function onMatrixCellChange(checkbox) {
         checkbox.style.borderColor = "rgba(148, 163, 184, 0.4)";
         checkbox.style.boxShadow = "none";
         currentMatrixData.matrix[rowIndex].cells[dayIndex] = false;
-        showToast("At least 1 habit must be checked before marking Full Day", "error");
+        showToast("At least 1 task must be checked before marking Full Day", "error");
         return;
     }
 
@@ -1279,7 +1279,7 @@ async function onMatrixCellChange(checkbox) {
             fullDayCb.style.backgroundColor = "transparent";
             fullDayCb.style.borderColor = "rgba(148, 163, 184, 0.4)";
             fullDayCb.style.boxShadow = "none";
-            fullDayCb.title = "Check at least 1 habit first before marking Full Day";
+            fullDayCb.title = "Check at least 1 task first before marking Full Day";
 
             if (isFullDayCheckedOnThisDay) {
                 currentMatrixData.matrix[fullDayRowIndex].cells[dayIndex] = false;
@@ -1297,7 +1297,7 @@ async function onMatrixCellChange(checkbox) {
             fullDayCb.disabled = false;
             fullDayCb.classList.remove('cursor-not-allowed', 'opacity-30');
             fullDayCb.classList.add('cursor-pointer');
-            fullDayCb.title = `Full Day on ${dateStr}: ${fullDayCb.checked ? 'Marked' : 'Check if 1 major habit took the entire day'}`;
+            fullDayCb.title = `Full Day on ${dateStr}: ${fullDayCb.checked ? 'Marked' : 'Check if 1 task took the entire day'}`;
         }
     }
 

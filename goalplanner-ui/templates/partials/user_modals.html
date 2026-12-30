@@ -103,15 +103,28 @@
                     </button>
                 </div>
 
-                <!-- Recovery Email -->
-                <form onsubmit="handleSaveAccountEmail(event)" class="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.12] space-y-2.5">
-                    <div class="flex items-center justify-between">
-                        <label for="account-email-input" class="block text-xs font-semibold text-slate-200">Recovery Email</label>
-                        <span class="text-[11px] text-slate-500">For password reset</span>
-                    </div>
+                <!-- Account Details (Username) -->
+                <form onsubmit="handleSaveAccountDetails(event)" class="space-y-1.5">
+                    <div id="account-details-error" class="hidden p-2.5 rounded-lg bg-red-500/10 border border-red-500/25 text-red-300 text-xs"></div>
+                    <label for="account-username-input" class="block text-xs font-medium text-slate-300">Username *</label>
                     <div class="flex items-center gap-2">
-                        <input type="email" id="account-email-input" autocomplete="off" maxlength="120" oninput="updateAccountEmailSaveBtn()" placeholder="you@example.com" class="flex-1 min-w-0 h-9 bg-slate-950 border border-white/[0.12] rounded-lg px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500">
-                        <button type="submit" id="account-email-save-btn" class="h-9 px-4 rounded-lg bg-white hover:bg-slate-100 text-xs font-semibold text-slate-950 transition-colors cursor-pointer flex-shrink-0">
+                        <input type="text" id="account-username-input" required autocomplete="off" minlength="3" maxlength="50" pattern="[A-Za-z0-9._]+" oninput="updateAccountDetailsSaveBtn()" class="flex-1 min-w-0 h-9 bg-slate-950 border border-white/[0.12] rounded-lg px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500">
+                        <button type="submit" id="account-details-save-btn" class="h-9 px-3.5 rounded-lg bg-white hover:bg-slate-100 text-xs font-semibold text-slate-950 transition-colors cursor-pointer flex-shrink-0">
+                            Save
+                        </button>
+                    </div>
+                    <p class="flex items-center gap-1.5 text-[11px] text-slate-500">
+                        <i data-lucide="info" class="w-3 h-3 flex-shrink-0"></i>
+                        <span>Letters, numbers, <code class="text-slate-300">.</code> and <code class="text-slate-300">_</code> only</span>
+                    </p>
+                </form>
+
+                <!-- Email -->
+                <form onsubmit="handleSaveAccountEmail(event)" class="space-y-1.5">
+                    <label for="account-email-input" class="block text-xs font-medium text-slate-300">Email *</label>
+                    <div class="flex items-center gap-2">
+                        <input type="email" id="account-email-input" required autocomplete="off" maxlength="120" oninput="updateAccountEmailSaveBtn()" placeholder="you@example.com" class="flex-1 min-w-0 h-9 bg-slate-950 border border-white/[0.12] rounded-lg px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500">
+                        <button type="submit" id="account-email-save-btn" class="h-9 px-3.5 rounded-lg bg-white hover:bg-slate-100 text-xs font-semibold text-slate-950 transition-colors cursor-pointer flex-shrink-0">
                             Save
                         </button>
                     </div>
@@ -278,15 +291,16 @@
                 </button>
             </div>
 
-            <div class="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.12] space-y-2.5">
+            <div class="space-y-1.5">
                 <div class="flex items-center justify-between">
-                    <label for="settings-start-year-select" class="text-[11px] font-semibold uppercase tracking-wider text-slate-300">Planner Start Year</label>
+                    <label for="settings-start-year-select" class="text-xs font-medium text-slate-300">Planner Start Year</label>
                     <button type="button" onclick="resetSettingsStartYear()" class="text-[11px] font-medium text-sky-400 hover:text-sky-300 transition-colors cursor-pointer">Reset to Default</button>
                 </div>
-                <p class="text-[11px] text-slate-400 leading-relaxed">
-                    Defaults to the year your account was created (<span id="settings-created-year-label" class="text-slate-200 font-medium">2026</span>).
+                <select id="settings-start-year-select" class="w-full h-9 bg-slate-950 border border-white/[0.12] rounded-lg px-3 text-xs text-white cursor-pointer"></select>
+                <p class="flex items-center gap-1.5 text-[11px] text-slate-500 pt-0.5">
+                    <i data-lucide="info" class="w-3 h-3 flex-shrink-0"></i>
+                    <span>Defaults to the year your account was created (<span id="settings-created-year-label" class="text-slate-300 font-medium">2026</span>).</span>
                 </p>
-                <select id="settings-start-year-select" class="w-full bg-slate-950 border border-white/[0.12] rounded-lg px-3 py-2 text-xs text-white cursor-pointer"></select>
             </div>
 
             <div class="flex items-center justify-end pt-1">
@@ -436,6 +450,39 @@
                     <button type="submit" id="change-password-submit-btn" class="w-full h-10 rounded-xl bg-white hover:bg-slate-100 font-semibold text-sm text-slate-950 transition-colors cursor-pointer flex items-center justify-center gap-1.5">
                         <span>Update Password</span>
                     </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Collab Create Modal (shared by Grid & Profile pages) -->
+    <div id="collab-create-modal" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <div class="p-2 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                        <i data-lucide="users" class="w-4 h-4"></i>
+                    </div>
+                    New Collaboration
+                </h3>
+                <button type="button" onclick="closeCollabCreateModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div id="collab-create-error" class="hidden p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs"></div>
+            <form onsubmit="submitCollabCreate(event)" class="space-y-3">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Collab Title *</label>
+                    <input type="text" id="collab-create-name" required autocomplete="off" maxlength="20" oninput="updateCollabCreateBtnState()" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white capitalize focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div class="relative">
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Invite Members <span class="text-slate-500 font-normal">(optional)</span></label>
+                    <input type="text" id="collab-create-members" autocomplete="off" oninput="onCollabMemberSearchInput(this.value)" onkeydown="onCollabMemberSearchKeydown(event)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <div id="collab-member-suggestions" class="hidden absolute left-0 right-0 mt-1 max-h-44 overflow-y-auto custom-scrollbar rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl z-30 divide-y divide-slate-800/70"></div>
+                    <div id="collab-selected-members" class="hidden mt-2 flex flex-wrap gap-1.5 max-h-24 overflow-y-auto custom-scrollbar pr-1"></div>
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="submit" id="collab-create-btn" disabled class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white opacity-40 cursor-not-allowed pointer-events-none">Create</button>
                 </div>
             </form>
         </div>

@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GoalPlanner — Where your goals stay consistent</title>
-    <meta name="description" content="A fast, focused workspace for daily habits, shared collaborations, nested checklists, and activity heatmaps.">
+    <title>GoalPlanner - Your Consistency Workspace</title>
+    <meta name="description" content="A fast, focused workspace for daily tasks, shared collaborations, nested checklists, and activity heatmaps.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -22,6 +22,12 @@
         }
     </script>
     <script src="https://unpkg.com/lucide@latest"></script>
+    {% if current_user %}
+    <link rel="stylesheet" href="/static/css/components.css?v=14.48">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=14.44">
+    <link rel="stylesheet" href="/static/css/mobile.css?v=14.65">
+    <link rel="stylesheet" href="/static/css/linear_theme.css?v=14.98">
+    {% endif %}
     <style>
         :root {
             --bg-root: #08090a;
@@ -134,10 +140,10 @@
 <body class="min-h-screen overflow-x-hidden selection:bg-blue-500/30 selection:text-white">
 
     <!-- ================= NAVBAR (Matches App Header) ================= -->
-    <header class="nav-blur sticky top-0 z-40 px-3 py-2.5 sm:px-6 sm:py-3">
+    <header class="nav-blur sticky top-0 z-50 px-3 py-2.5 sm:px-6 sm:py-3">
         <div class="relative max-w-[1550px] mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
             <!-- Brand -->
-            <a href="{% if current_user %}/?home=1{% else %}/{% endif %}" class="order-1 flex items-center gap-2.5 sm:gap-3 hover:opacity-90 transition-opacity flex-shrink-0">
+            <a href="/" class="order-1 flex items-center gap-2.5 sm:gap-3 hover:opacity-90 transition-opacity flex-shrink-0">
                 <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-amber-500/20 text-white font-bold flex-shrink-0">
                     <svg class="w-5 h-5 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M 21 12 A 9 9 0 1 1 12 3"/>
@@ -156,51 +162,136 @@
             {% if current_user %}
             <!-- App View Mode Switcher (Matches Logged-In Header) -->
             <nav class="order-3 lg:order-2 w-full lg:w-auto lg:ml-2 flex items-center text-sm font-medium" style="gap: 0.125rem;">
-                <a href="/?view=matrix" class="h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem; font-size: 0.875rem; font-weight: 500;">
+                <a href="/grid" class="flex-1 lg:flex-initial h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem; font-size: 0.875rem; font-weight: 500;">
                     Grid
                 </a>
-                <a href="/?view=today" class="h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem; font-size: 0.875rem; font-weight: 500;">
+                <a href="/checklist" class="flex-1 lg:flex-initial h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem; font-size: 0.875rem; font-weight: 500;">
                     Checklist
                 </a>
                 {% if current_user.is_admin %}
-                <a href="/?view=analytics" class="h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem; font-size: 0.875rem; font-weight: 500;">
+                <a href="/analytics" class="flex-1 lg:flex-initial h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem; font-size: 0.875rem; font-weight: 500;">
                     Analytics
                 </a>
                 {% endif %}
             </nav>
             {% endif %}
 
-            <!-- Right Slot: Profile Badge & Menu (Logged In) or Get Started (Logged Out) -->
-            <div class="order-2 lg:order-3 flex items-center ml-auto" style="gap: 0.125rem;">
+            <!-- Right Slot: Search, Notifications, Streak & Profile (Logged In) or Sticky CTA (Logged Out) -->
+            <div class="order-2 lg:order-3 flex items-center ml-auto gap-1 sm:gap-1.5">
                 {% if current_user %}
+                <!-- Search Profile Bar (Exact reuse from index.html + user_search.js) -->
+                <div id="profile-search-wrap" class="relative flex items-center" onclick="event.stopPropagation()">
+                    <button id="profile-search-mobile-btn" type="button" onclick="toggleProfileSearchMenu(event)" class="sm:hidden h-9 w-9 rounded-xl bg-transparent hover:bg-white/[0.08] border border-transparent text-slate-400 hover:text-white flex items-center justify-center transition-colors focus:outline-none" title="Search Profile" aria-label="Search Profile">
+                        <i data-lucide="search" class="w-4 h-4"></i>
+                    </button>
+                    <div class="hidden sm:flex relative items-center">
+                        <i data-lucide="search" class="w-3.5 h-3.5 text-blue-400 absolute left-3 pointer-events-none"></i>
+                        <input type="text" id="profile-search-input" autocomplete="off" placeholder="Search profile" onfocus="openProfileSearchSuggestions()" oninput="onProfileSearchInput(this.value)" onkeydown="onProfileSearchKeydown(event)" class="h-9 w-48 xl:w-64 2xl:w-72 bg-slate-800/70 hover:bg-slate-800 border border-slate-700/60 rounded-xl pl-8 pr-3 text-xs font-medium text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                    </div>
+                    <div id="profile-search-popover" class="hidden fixed sm:absolute right-3 sm:left-0 sm:right-0 top-14 sm:top-full sm:mt-2 w-[calc(100vw-24px)] sm:w-full max-w-xs sm:max-w-none rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl p-2.5 sm:p-2 z-50">
+                        <div class="sm:hidden relative mb-2">
+                            <i data-lucide="search" class="w-3.5 h-3.5 text-blue-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                            <input type="text" id="profile-search-input-mobile" autocomplete="off" placeholder="Search name or username..." oninput="onProfileSearchInput(this.value)" onkeydown="onProfileSearchKeydown(event)" class="w-full h-9 bg-slate-950 border border-slate-800 rounded-xl pl-8 pr-3 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div id="profile-search-suggestions" class="space-y-1 max-h-60 overflow-y-auto custom-scrollbar"></div>
+                    </div>
+                </div>
+                <!-- Notifications Bell (Exact reuse from index.html + collab.js) -->
+                <div id="notifications-header-wrap" class="relative flex items-center">
+                    <button id="notifications-header-btn" type="button" onclick="toggleNotificationsPopover(event)" aria-label="Notifications"
+                        class="relative h-9 w-9 rounded-xl bg-slate-800/70 hover:bg-slate-800 border border-slate-700/60 text-slate-400 hover:text-white flex items-center justify-center shadow-sm transition-all cursor-pointer">
+                        <i data-lucide="bell" class="w-4 h-4"></i>
+                        <span id="notifications-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center leading-none shadow">0</span>
+                    </button>
+                    <div id="notifications-popover" class="hidden fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-14 sm:top-full sm:mt-2 w-auto sm:w-80 rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl z-50 overflow-hidden">
+                        <div class="px-2.5 py-2 border-b border-slate-800 flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-1 bg-slate-950/70 p-0.5 rounded-xl border border-slate-800/80 min-w-0">
+                                <button type="button" data-notif-tab="collab" onclick="setNotificationsTab('collab', event)" class="notif-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-600 text-white transition-all cursor-pointer flex items-center gap-1">
+                                    <span>Collab</span>
+                                    <span id="notif-tab-count-collab" class="hidden min-w-[14px] h-3.5 px-1 rounded-full bg-white/20 text-[9px] font-bold flex items-center justify-center leading-none">0</span>
+                                </button>
+                                <button type="button" data-notif-tab="social" onclick="setNotificationsTab('social', event)" class="notif-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white transition-all cursor-pointer flex items-center gap-1">
+                                    <span>Social</span>
+                                </button>
+                                <button type="button" data-notif-tab="updates" onclick="setNotificationsTab('updates', event)" class="notif-tab-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white transition-all cursor-pointer flex items-center gap-1">
+                                    <span>Updates</span>
+                                    <span id="notif-tab-count-updates" class="hidden min-w-[14px] h-3.5 px-1 rounded-full bg-white/20 text-[9px] font-bold flex items-center justify-center leading-none">0</span>
+                                </button>
+                            </div>
+                            <button id="notifications-mark-read-btn" type="button" onclick="markAllNotificationsRead(event)" class="p-1.5 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-slate-800 transition-colors cursor-pointer flex-shrink-0" title="Mark all as read" aria-label="Mark all as read">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h10"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m16 17 2 2 4-4"/></svg>
+                            </button>
+                        </div>
+                        <div id="notifications-list" class="max-h-72 overflow-y-auto custom-scrollbar divide-y divide-slate-800/70">
+                            <div class="px-4 py-6 text-center text-xs text-slate-500">No new notifications</div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Streak Badge (Exact reuse from index.html) -->
+                <div id="streak-header-badge" onclick="if (window.closeAllHeaderPopovers) window.closeAllHeaderPopovers(null)" class="flex relative group items-center">
+                    <div id="streak-pill" class="h-9 px-2.5 sm:px-3 rounded-xl bg-slate-800/70 border border-slate-700/60 text-slate-400 flex items-center gap-1.5 text-sm font-bold shadow-sm cursor-default transition-all">
+                        <i id="streak-flame-icon" data-lucide="flame" class="w-4 h-4 text-slate-400 transition-colors"></i>
+                        <span id="streak-counter-text">0</span>
+                    </div>
+                    <div id="streak-hover-card" class="hidden group-hover:block absolute right-0 top-full mt-2 w-60 p-3.5 rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl z-50 pointer-events-none">
+                        <div class="flex items-center justify-between gap-3">
+                            <div>
+                                <div id="streak-hover-title" class="text-sm font-bold text-slate-300">0 Streaks</div>
+                                <div id="streak-hover-subtitle" class="text-xs text-slate-400 mt-0.5 leading-snug">Now or Never! Complete your goal today.</div>
+                            </div>
+                            <div id="streak-hover-icon-wrap" class="w-9 h-9 rounded-xl bg-slate-800 flex items-center justify-center flex-shrink-0">
+                                <i id="streak-hover-icon" data-lucide="flame" class="w-5 h-5 text-slate-500"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <div id="landing-user-header-section" class="relative flex items-center">
                     <button id="landing-user-menu-btn" type="button" onclick="toggleLandingUserMenu(event)" class="h-9 w-9 sm:w-auto rounded-xl bg-transparent hover:bg-white/[0.1] border border-transparent hover:border-white/[0.16] text-sm text-[#f7f8f8] font-semibold transition-all flex items-center justify-center sm:justify-start gap-2 cursor-pointer" style="padding: 0 0.65rem;">
                         <i data-lucide="user" class="w-4 h-4 text-emerald-400 flex-shrink-0"></i>
                         <span class="hidden sm:inline font-bold text-white max-w-[120px] truncate leading-[1.4] py-px">{{ current_user.username }}</span>
                     </button>
-                    <div id="landing-user-dropdown-menu" class="hidden absolute right-0 top-full mt-2 w-48 rounded-2xl bg-[#101216] border border-white/[0.14] shadow-2xl py-1.5 z-50">
-                        <a href="/{{ current_user.username }}" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
+                    <div id="landing-user-dropdown-menu" class="hidden absolute right-0 top-full mt-2 w-52 rounded-2xl bg-[#101216] border border-white/[0.14] shadow-2xl py-1.5 z-50">
+                        <a href="/u/{{ current_user.username }}" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
                             <i data-lucide="user" class="w-4 h-4 text-blue-400"></i>
                             <span>Profile</span>
                         </a>
-                        <a href="/?view=matrix" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
-                            <i data-lucide="table" class="w-4 h-4 text-indigo-400"></i>
-                            <span>Grid</span>
+                        <a href="/grid?open_collab=1" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="users" class="w-4 h-4 text-indigo-400"></i>
+                            <span>Collab</span>
                         </a>
-                        <a href="/?view=today" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
-                            <i data-lucide="check-square" class="w-4 h-4 text-emerald-400"></i>
-                            <span>Checklist</span>
+                        <a href="/grid?open=account" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="shield" class="w-4 h-4 text-amber-400"></i>
+                            <span>Account</span>
                         </a>
-                        <div class="border-t border-white/[0.08] my-1"></div>
-                        <button type="button" onclick="logoutFromLanding()" class="w-full px-3.5 py-2 text-left text-xs font-medium text-red-400 hover:bg-red-500/10 flex items-center gap-2.5 transition-colors cursor-pointer">
-                            <i data-lucide="log-out" class="w-4 h-4"></i>
+                        <a href="/grid?open=categories" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="palette" class="w-4 h-4 text-purple-400"></i>
+                            <span>Categories</span>
+                        </a>
+                        <a href="/grid?open=appearance" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="sliders" class="w-4 h-4 text-emerald-400"></i>
+                            <span>Appearance</span>
+                        </a>
+                        <a href="/grid?open=settings" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="settings" class="w-4 h-4 text-sky-400"></i>
+                            <span>Settings</span>
+                        </a>
+                        {% if current_user.is_admin or current_user.is_dummy_session %}
+                        <button type="button" onclick="toggleAdminDummyFromLanding()" class="w-full px-3.5 py-2 text-left text-xs font-medium text-amber-400 hover:bg-amber-500/10 flex items-center gap-2.5 transition-colors cursor-pointer">
+                            <i data-lucide="user-check" class="w-4 h-4 text-amber-400"></i>
+                            <span>{{ 'Back to Admin' if current_user.is_dummy_session else 'Dummy Profile' }}</span>
+                        </button>
+                        {% endif %}
+                        <div class="my-1 border-t border-white/[0.08]"></div>
+                        <button type="button" onclick="logoutFromLanding()" class="w-full px-3.5 py-2 text-left text-xs font-semibold text-red-400 hover:bg-red-500/10 flex items-center gap-2.5 transition-colors cursor-pointer">
+                            <i data-lucide="log-out" class="w-4 h-4 text-red-400"></i>
                             <span>Log out</span>
                         </button>
                     </div>
                 </div>
                 {% else %}
-                <button type="button" onclick="openLandingAuthModal('login')" class="h-9 px-4 rounded-xl bg-[#f7f8f8] hover:bg-white text-[#08090a] text-sm font-semibold inline-flex items-center justify-center transition-all active:scale-95 cursor-pointer">
-                    Get Started
+                <button id="header-cta-btn" type="button" onclick="openLandingAuthModal('register')" style="opacity:0; transform:translateY(-6px) scale(0.96); pointer-events:none; transition:opacity 0.25s ease, transform 0.28s cubic-bezier(0.22,1,0.36,1);" class="h-9 px-4 rounded-full bg-[#f7f8f8] hover:bg-white text-[#08090a] text-[13px] font-semibold inline-flex items-center justify-center shadow-[0_6px_20px_rgba(255,255,255,0.12)] cursor-pointer">
+                    Get started free
                 </button>
                 {% endif %}
             </div>
@@ -208,32 +299,87 @@
     </header>
 
     <!-- ================= HERO ================= -->
-    <section class="relative hero-glow pt-16 sm:pt-24 pb-16 sm:pb-24">
-        <div class="max-w-[1180px] mx-auto px-5 sm:px-8">
-            <div class="max-w-[760px]">
-                <h1 class="tight-display text-[38px] sm:text-[56px] lg:text-[64px] font-semibold text-[#f7f8f8]">
-                    Where your goals stay consistent, every single day
+    <section class="relative hero-glow pt-14 sm:pt-20 pb-14 sm:pb-20 overflow-x-clip">
+        <style>
+            html { scroll-behavior: smooth; }
+            @keyframes gpTourGlowPulse {
+                0%, 100% { box-shadow: 0 8px 30px rgba(255, 255, 255, 0.06), 0 0 0 0 rgba(255, 255, 255, 0); }
+                50% { box-shadow: 0 8px 34px rgba(255, 255, 255, 0.14), 0 0 0 6px rgba(255, 255, 255, 0.05); }
+            }
+            @keyframes gpTourArrowNudge {
+                0%, 100% { transform: translateX(0); }
+                50% { transform: translateX(5px); }
+            }
+            .gp-tour-pill-bounce {
+                animation: gpTourGlowPulse 1.8s ease-in-out 3;
+            }
+            .gp-tour-pill-bounce .gp-tour-arrow {
+                display: inline-flex;
+                animation: gpTourArrowNudge 1.8s ease-in-out 3;
+                transition: transform 0.25s ease;
+            }
+            .gp-tour-pill-bounce:hover .gp-tour-arrow {
+                transform: translateX(4px);
+            }
+            .gp-mock-cb {
+                transition: background-color 0.4s ease, border-color 0.4s ease, color 0.35s ease, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.4s ease;
+            }
+            .gp-mock-hm-cell {
+                transition: background-color 0.6s ease;
+            }
+            .gp-reveal {
+                opacity: 0;
+                transform: translateY(28px);
+                transition: opacity 0.65s ease-out, transform 0.72s cubic-bezier(0.22, 1.16, 0.36, 1);
+                will-change: opacity, transform;
+            }
+            .gp-reveal.gp-reveal-visible {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        </style>
+        <div class="max-w-[1220px] mx-auto px-6 sm:px-10 lg:px-12">
+            <div class="max-w-[820px]">
+                <h1 class="tight-display text-[38px] sm:text-[54px] lg:text-[64px] font-semibold text-[#f7f8f8]">
+                    Turn your goals into a daily habit.
                 </h1>
-                <p class="mt-5 text-[15px] sm:text-[18px] text-[#8a8f98] leading-relaxed max-w-[580px]">
-                    A fast, focused workspace built for daily habits, shared collaborations, nested checklists, and activity streaks.
+                <p class="mt-5 text-[15px] sm:text-[18px] text-[#8a8f98] leading-relaxed max-w-[660px]">
+                    One workspace for planning your goals, tracking daily progress, and building consistency that lasts. From everyday tasks to long-term ambitions, see every small win add up.
                 </p>
             </div>
 
-            <!-- New Badge -->
-            <div class="mt-6 flex items-center justify-start">
-                <a href="#collaborations" class="inline-flex items-center gap-2.5 h-9 pl-1.5 pr-3.5 rounded-full bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.1] text-[12.5px] text-[#c7cbd1] transition-colors">
-                    <span class="px-2 py-0.5 rounded-full bg-white/[0.1] text-[11px] font-semibold text-white">New</span>
-                    <span>Collaborations</span>
-                    <i data-lucide="arrow-right" class="w-3.5 h-3.5 text-[#8a8f98]"></i>
+            <!-- CTAs: Bouncing Tour Pill (Logged In) or Get Started Free + Explore Features (Logged Out) -->
+            <div class="mt-7 flex items-center justify-start gap-3 flex-wrap">
+                {% if current_user %}
+                <a href="/tour" class="gp-tour-pill-bounce inline-flex items-center gap-3 h-12 pl-2 pr-5 rounded-full bg-white/[0.1] hover:bg-white/[0.16] border border-white/[0.26] text-[15px] font-semibold text-white transition-colors">
+                    <span class="px-3 py-1 rounded-full bg-white text-[12px] font-bold text-[#08090a] tracking-wide">Tour</span>
+                    <span>Explore GoalPlanner</span>
+                    <span class="gp-tour-arrow"><i data-lucide="arrow-right" class="w-4 h-4 text-white"></i></span>
                 </a>
+                {% else %}
+                <button id="hero-cta-btn" type="button" onclick="openLandingAuthModal('register')" class="h-11 px-6 rounded-full bg-[#f7f8f8] hover:bg-white text-[#08090a] text-[14px] font-semibold inline-flex items-center justify-center gap-2 shadow-[0_8px_28px_rgba(255,255,255,0.12)] transition-all active:scale-[0.98] cursor-pointer">
+                    <span>Get started free</span>
+                </button>
+                <a href="#mock-showcase-wrap" onclick="event.preventDefault(); smoothScrollToEl('mock-showcase-wrap', 84);" class="h-11 px-5 rounded-full bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.14] text-[#e2e5ea] text-[14px] font-medium inline-flex items-center justify-center gap-2 transition-colors">
+                    <span>See how it works</span>
+                    <i data-lucide="arrow-down" class="w-3.5 h-3.5 text-[#8a8f98]"></i>
+                </a>
+                {% endif %}
             </div>
 
-            <!-- Hero Product Mockup (Linear-style window + floating inset) -->
-            <div class="relative mt-12 sm:mt-16 pb-10 sm:pb-14">
-                <!-- Primary App Window -->
-                <div class="mock-window rounded-2xl overflow-visible">
+            <!-- Dominant Layered Product Showcase -->
+            <div id="mock-showcase-wrap" class="relative isolate mt-12 sm:mt-16 pb-4 md:pb-24 scroll-mt-24">
+                <!-- Animated Demo Cursor (visible on desktop & mobile) -->
+                <div id="mock-demo-cursor" class="block absolute top-0 left-0 z-30 pointer-events-none select-none" style="transform: translate(0px, 0px); opacity: 0; transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease;">
+                    <span id="mock-cursor-ring" class="absolute -top-2 -left-2 w-7 h-7 rounded-full border-2 border-white/80 opacity-0" style="transform: scale(0.4); transition: transform 0.45s ease-out, opacity 0.45s ease-out;"></span>
+                    <svg class="w-5 h-5 drop-shadow-[0_3px_8px_rgba(0,0,0,0.65)]" viewBox="0 0 24 24" fill="#ffffff" stroke="#08090a" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 3l14 9-6.2 1.4L9.8 20 5 3z"/>
+                    </svg>
+                </div>
+                <!-- Layer 1: Main Daily Tracking Grid -->
+                <div class="mock-window rounded-2xl overflow-visible shadow-[0_32px_90px_rgba(0,0,0,0.65)]">
                     <!-- Mock Top Bar -->
-                    <div class="h-11 px-4 rounded-t-2xl border-b border-white/[0.07] flex items-center justify-between gap-3 bg-[#0d0f13]">
+                    <div class="h-12 px-4 sm:px-5 rounded-t-2xl border-b border-white/[0.07] flex items-center justify-between gap-3 bg-[#0d0f13]">
                         <div class="flex items-center gap-2.5 min-w-0">
                             <span class="flex items-center gap-1.5 text-xs font-semibold text-white">
                                 <span class="w-5 h-5 rounded-md bg-gradient-to-tr from-amber-500 to-indigo-600 inline-flex items-center justify-center">
@@ -252,154 +398,106 @@
                             </div>
                         </div>
                         <div class="hidden sm:flex items-center gap-2 text-[11px] text-[#8a8f98]">
-                            <!-- Mock Notifications Bell with attached dropdown -->
-                            <div class="relative flex items-center">
-                                <span class="relative w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.09] text-slate-300 flex items-center justify-center">
-                                    <i data-lucide="bell" class="w-3.5 h-3.5"></i>
-                                    <span class="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center leading-none">1</span>
-                                </span>
-                                <!-- Attached Notifications Popover -->
-                                <div class="hidden md:block mock-float absolute right-0 top-full mt-2 w-[310px] rounded-2xl p-3.5 z-20 text-left">
-                                    <div class="flex items-center justify-between pb-2 border-b border-white/[0.07]">
-                                        <div class="flex items-center gap-0.5 text-[10px] font-semibold">
-                                            <span class="px-2 py-0.5 rounded-md bg-white/[0.08] text-white">Collab</span>
-                                            <span class="text-[#8a8f98] px-1.5 py-0.5">Social</span>
-                                            <span class="text-[#8a8f98] px-1.5 py-0.5">Updates</span>
-                                        </div>
-                                        <span class="w-2 h-2 rounded-full bg-blue-500"></span>
-                                    </div>
-                                    <div class="pt-2.5 space-y-2">
-                                        <div class="text-[11.5px] text-slate-200 leading-snug">
-                                            <span class="font-semibold text-blue-400">@ananya.iyer</span> invited you to collaborate on <span class="font-semibold text-white">Gym</span>
-                                        </div>
-                                        <div class="flex items-center gap-2">
-                                            <span class="px-2.5 py-1 rounded-lg bg-emerald-600 text-[10.5px] font-semibold text-white">Accept</span>
-                                            <span class="px-2.5 py-1 rounded-lg bg-white/[0.06] border border-white/[0.1] text-[10.5px] font-medium text-slate-300">Decline</span>
-                                        </div>
-                                        <div class="pt-2 border-t border-white/[0.06] flex items-center justify-between text-[10px] text-[#8a8f98]">
-                                            <span class="flex items-center gap-1"><i data-lucide="lock" class="w-3 h-3 text-emerald-400"></i> Ticks locked per member</span>
-                                            <span>15s live sync</span>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                            <span class="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.07] text-amber-400 font-semibold flex items-center gap-1">
-                                <i data-lucide="flame" class="w-3 h-3"></i> 16
+                            <span class="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.08] text-[#8a8f98] flex items-center gap-1.5 w-36">
+                                <i data-lucide="search" class="w-3 h-3 text-[#62666d] flex-shrink-0"></i>
+                                <span class="truncate">Search profile</span>
                             </span>
-                            <span class="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.07] text-slate-300 font-medium">@arihant</span>
+                            <span class="relative w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.08] text-slate-300 flex items-center justify-center flex-shrink-0">
+                                <i data-lucide="bell" class="w-3.5 h-3.5"></i>
+                                <span class="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-red-500"></span>
+                            </span>
+                            <span class="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.07] text-amber-400 font-semibold flex items-center gap-1 tabular-nums">
+                                <i data-lucide="flame" class="w-3 h-3"></i>
+                                <span id="mock-streak-count">16</span>
+                            </span>
+                            <span class="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.07] text-slate-300 font-medium flex items-center gap-1.5">
+                                <i data-lucide="user" class="w-3 h-3 text-emerald-400"></i>
+                                team.product
+                            </span>
                         </div>
                     </div>
 
                     <!-- Mock Grid Body -->
-                    <div class="p-4 sm:p-5 overflow-hidden">
-                        <div class="flex items-center justify-between mb-3 text-[11px]">
+                    <div class="p-4 sm:p-6 md:pb-16 overflow-hidden">
+                        <div class="flex items-center justify-between mb-3.5 text-[11px]">
                             <div class="flex items-center gap-2">
                                 <span class="px-2.5 py-1 rounded-lg bg-white/[0.05] border border-white/[0.09] text-white font-semibold flex items-center gap-1.5">
                                     My Grid <i data-lucide="chevron-down" class="w-3 h-3 text-[#8a8f98]"></i>
                                 </span>
-                                <span class="hidden sm:inline-flex px-2 py-1 rounded-lg bg-white/[0.04] border border-white/[0.07] text-[#8a8f98]">December 2026</span>
+                                <span class="hidden sm:inline-flex px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.07] text-[#8a8f98]">December 2026</span>
                             </div>
-                            <span class="px-2 py-0.5 rounded bg-blue-500/15 border border-blue-500/30 text-blue-400 font-semibold text-[10px]">Daily</span>
+                            <div class="flex items-center gap-1.5">
+                                <span class="px-2.5 py-0.5 rounded bg-blue-500/15 border border-blue-500/30 text-blue-400 font-semibold text-[10px]">Daily</span>
+                                <span class="px-2.5 py-0.5 rounded bg-white/[0.03] border border-white/[0.08] text-[#8a8f98] font-medium text-[10px]">Monthly</span>
+                            </div>
                         </div>
 
-                        <div class="rounded-xl border border-white/[0.08] overflow-hidden bg-[#0a0c10]">
-                            <!-- Header Row -->
-                            <div class="grid grid-cols-[175px_repeat(10,minmax(0,1fr))_48px] items-center border-b border-white/[0.07] text-[10px] font-semibold text-[#8a8f98]">
-                                <div class="px-3 py-2 text-amber-400 font-extrabold uppercase tracking-wide flex items-center justify-between border-r border-white/[0.06]">
-                                    <span>⌄ GOALS</span>
-                                    <span class="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#9aa0a6] text-[9px]">4 Tasks</span>
-                                </div>
-                                <div class="text-center py-1.5">MO<br><span class="text-white">21</span></div>
-                                <div class="text-center py-1.5">TU<br><span class="text-white">22</span></div>
-                                <div class="text-center py-1.5">WE<br><span class="text-white">23</span></div>
-                                <div class="text-center py-1.5">TH<br><span class="text-white">24</span></div>
-                                <div class="text-center py-1.5">FR<br><span class="text-white">25</span></div>
-                                <div class="text-center py-1.5 bg-amber-500/[0.05] text-amber-400/90">SA<br><span>26</span></div>
-                                <div class="text-center py-1.5 bg-blue-500/15 text-blue-400 rounded-md mx-0.5">SU<br><span>27</span></div>
-                                <div class="text-center py-1.5">MO<br><span class="text-white">28</span></div>
-                                <div class="text-center py-1.5">TU<br><span class="text-white">29</span></div>
-                                <div class="text-center py-1.5">WE<br><span class="text-white">30</span></div>
-                                <div class="text-center py-2 border-l border-white/[0.06] text-slate-300">Total</div>
+                        <div class="rounded-xl border border-white/[0.08] overflow-x-auto bg-[#0a0c10]">
+                            <div id="mock-dense-grid" class="min-w-[920px] text-[10px]">
+                                <!-- Rendered by initHeroShowcase() -->
                             </div>
+                        </div>
+                    </div>
+                </div>
 
-                            <!-- Target Row -->
-                            <div class="grid grid-cols-[175px_repeat(10,minmax(0,1fr))_48px] items-center border-b border-white/[0.06] text-xs" style="border-left: 3px solid #eab308;">
-                                <div class="px-3 py-2 flex items-center justify-between border-r border-white/[0.06]">
-                                    <span class="font-bold text-amber-400 flex items-center gap-1.5"><i data-lucide="target" class="w-3.5 h-3.5"></i>Target</span>
-                                    <span class="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[10px] font-bold">3</span>
-                                </div>
-                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-amber-400 text-slate-950 font-bold text-[10px] flex items-center justify-center">4</span></div>
-                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-amber-400 text-slate-950 font-bold text-[10px] flex items-center justify-center">3</span></div>
-                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-white/[0.05] border border-white/[0.12] text-slate-300 font-bold text-[10px] flex items-center justify-center">2</span></div>
-                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-amber-400 text-slate-950 font-bold text-[10px] flex items-center justify-center">4</span></div>
-                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-amber-400 text-slate-950 font-bold text-[10px] flex items-center justify-center">3</span></div>
-                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-amber-400 text-slate-950 font-bold text-[10px] flex items-center justify-center">3</span></div>
-                                <div class="flex justify-center py-1.5 bg-blue-500/[0.08]"><span class="w-5 h-5 rounded bg-amber-400 text-slate-950 font-bold text-[10px] flex items-center justify-center">4</span></div>
-                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-white/[0.05] border border-white/[0.12] text-slate-500 font-bold text-[10px] flex items-center justify-center">0</span></div>
-                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-white/[0.05] border border-white/[0.12] text-slate-500 font-bold text-[10px] flex items-center justify-center">0</span></div>
-                                <div class="flex justify-center py-1.5"><span class="w-5 h-5 rounded bg-white/[0.05] border border-white/[0.12] text-slate-500 font-bold text-[10px] flex items-center justify-center">0</span></div>
-                                <div class="text-center text-[11px] font-bold text-amber-400 border-l border-white/[0.06] py-2">6<span class="text-slate-600 font-normal">/10</span></div>
+                <!-- Floating Elements Wrapper (stacked neatly on mobile, overlapping bottom edges on desktop) -->
+                <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4 md:mt-0 md:block">
+                    <!-- Layer 2: Floating Nested Checklist Card -->
+                    <div class="mock-float rounded-2xl p-4 md:absolute md:left-6 md:bottom-2 md:w-[310px] z-20 text-left">
+                        <div class="flex items-center justify-between mb-2.5">
+                            <span class="text-[11px] font-semibold text-white flex items-center gap-1.5">
+                                <i data-lucide="list-checks" class="w-3.5 h-3.5 text-emerald-400"></i>
+                                Nested Checklist
+                            </span>
+                            <span class="px-2 py-0.5 rounded-md bg-blue-500/15 border border-blue-500/30 text-[9.5px] font-semibold text-blue-400">Linked to Grid</span>
+                        </div>
+                        <div class="space-y-1.5 text-[11.5px]">
+                            <div class="flex items-center justify-between text-white font-semibold">
+                                <span class="flex items-center gap-2">
+                                    <span id="mock-cl-parent" class="gp-mock-cb w-4 h-4 rounded-full border border-slate-500 flex items-center justify-center text-[9px] font-black text-transparent">✓</span>
+                                    <span id="mock-cl-parent-txt">Q4 Product Launch</span>
+                                </span>
+                                <span id="mock-cl-progress" class="text-[10px] text-[#8a8f98] tabular-nums">2/3</span>
                             </div>
+                            <div class="pl-6 space-y-1.5 text-[11px]">
+                                <div class="flex items-center gap-2 text-[#8a8f98] line-through">
+                                    <span class="w-3.5 h-3.5 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center text-[8px] font-black">✓</span>
+                                    Finalize specs
+                                </div>
+                                <div class="flex items-center gap-2 text-[#8a8f98] line-through">
+                                    <span class="w-3.5 h-3.5 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center text-[8px] font-black">✓</span>
+                                    QA sign-off
+                                </div>
+                                <div class="flex items-center gap-2 text-slate-200" id="mock-cl-last-row">
+                                    <span id="mock-cl-last" class="gp-mock-cb w-3.5 h-3.5 rounded-full border border-slate-500 flex items-center justify-center text-[8px] font-black text-transparent">✓</span>
+                                    <span id="mock-cl-last-txt">Publish changelog</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
 
-                            <!-- Row 1 -->
-                            <div class="grid grid-cols-[175px_repeat(10,minmax(0,1fr))_48px] items-center border-b border-white/[0.06] text-xs" style="border-left: 3px solid #eab308;">
-                                <div class="px-3 py-2 border-r border-white/[0.06] truncate">
-                                    <div class="font-semibold text-slate-100 truncate">System Design</div>
-                                    <div class="text-[10px] text-[#62666d]">Mind</div>
-                                </div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-amber-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-amber-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-amber-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-amber-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-amber-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center py-2.5 bg-blue-500/[0.08]"><span class="w-4 h-4 rounded bg-amber-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
-                                <div class="text-center text-[11px] font-bold text-white border-l border-white/[0.06]">6<span class="text-slate-600 font-normal">/10</span></div>
-                            </div>
-
-                            <!-- Row 2 (Parent + Subtasks) -->
-                            <div class="grid grid-cols-[175px_repeat(10,minmax(0,1fr))_48px] items-center border-b border-white/[0.06] text-xs" style="border-left: 3px solid #3b82f6;">
-                                <div class="px-3 py-2 border-r border-white/[0.06] flex items-center justify-between gap-1">
-                                    <div class="truncate">
-                                        <div class="font-semibold text-slate-100 truncate">Development</div>
-                                        <div class="text-[10px] text-[#62666d]">Space</div>
-                                    </div>
-                                    <span class="w-4 h-4 rounded-full bg-blue-500/20 text-blue-400 text-[9px] font-bold flex items-center justify-center flex-shrink-0">2</span>
-                                </div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-blue-500 flex items-center justify-center text-white text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-blue-500 flex items-center justify-center text-white text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-blue-500 flex items-center justify-center text-white text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-blue-500 flex items-center justify-center text-white text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-blue-500 flex items-center justify-center text-white text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-blue-500 flex items-center justify-center text-white text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center py-2.5 bg-blue-500/[0.08]"><span class="w-4 h-4 rounded bg-blue-500 flex items-center justify-center text-white text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
-                                <div class="text-center text-[11px] font-bold text-white border-l border-white/[0.06]">7<span class="text-slate-600 font-normal">/10</span></div>
-                            </div>
-
-                            <!-- Row 3 (Workout) -->
-                            <div class="grid grid-cols-[175px_repeat(10,minmax(0,1fr))_48px] items-center text-xs" style="border-left: 3px solid #10b981;">
-                                <div class="px-3 py-2 border-r border-white/[0.06] truncate">
-                                    <div class="font-semibold text-slate-100 truncate">Morning Run</div>
-                                    <div class="text-[10px] text-[#62666d]">Fitness</div>
-                                </div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-emerald-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-emerald-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-emerald-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-emerald-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center py-2.5 bg-blue-500/[0.08]"><span class="w-4 h-4 rounded bg-emerald-500 flex items-center justify-center text-slate-950 text-[10px] font-black">✓</span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
-                                <div class="flex justify-center"><span class="w-4 h-4 rounded bg-white/[0.04] border border-white/[0.14]"></span></div>
-                                <div class="text-center text-[11px] font-bold text-white border-l border-white/[0.06]">5<span class="text-slate-600 font-normal">/10</span></div>
-                            </div>
+                    <!-- Layer 3: Floating Consistency Heatmap Indicator -->
+                    <div class="mock-float rounded-2xl p-4 md:absolute md:right-6 md:bottom-2 md:w-[320px] z-20 text-left">
+                        <div class="flex items-center justify-between mb-2.5">
+                            <span class="text-[11px] font-semibold text-white flex items-center gap-1.5">
+                                <i data-lucide="activity" class="w-3.5 h-3.5 text-emerald-400"></i>
+                                Yearly Consistency
+                            </span>
+                            <span class="text-[10.5px] font-bold text-emerald-400 tabular-nums"><span id="mock-hm-active">28</span> active days</span>
+                        </div>
+                        <div id="mock-mini-heatmap" class="grid grid-cols-14 gap-1" style="grid-template-columns: repeat(14, minmax(0, 1fr));">
+                            <!-- Filled via subtle inline script -->
+                        </div>
+                        <div class="mt-2 flex items-center justify-between text-[9.5px] text-[#8a8f98]">
+                            <span>Sep – Dec 2026</span>
+                            <span class="flex items-center gap-1">
+                                Less
+                                <span class="w-2 h-2 rounded-[2px] bg-white/[0.06]"></span>
+                                <span class="w-2 h-2 rounded-[2px] bg-emerald-900"></span>
+                                <span class="w-2 h-2 rounded-[2px] bg-emerald-600"></span>
+                                <span class="w-2 h-2 rounded-[2px] bg-emerald-400"></span>
+                                More
+                            </span>
                         </div>
                     </div>
                 </div>
@@ -407,15 +505,75 @@
         </div>
     </section>
 
+    <!-- ================= PROBLEM SECTION ================= -->
+    <section class="py-16 sm:py-24 border-t border-white/[0.06]">
+        <div class="max-w-[1220px] mx-auto px-6 sm:px-10 lg:px-12">
+            <div class="max-w-[700px]">
+                <h2 class="tight-display text-[30px] sm:text-[42px] font-semibold text-white">
+                    You don't need another to-do list. You need a system that keeps you going.
+                </h2>
+                <p class="mt-4 text-[15px] text-[#8a8f98] leading-relaxed">
+                    We all start with ambitious goals. But somewhere between planning, executing, and tracking progress, consistency gets lost.
+                </p>
+            </div>
+
+            <div class="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="hairline-card rounded-2xl p-6 space-y-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center">
+                        <i data-lucide="layers" class="w-4 h-4"></i>
+                    </div>
+                    <h3 class="text-[15px] font-semibold text-white">Scattered plans</h3>
+                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
+                        Your goals are in one app, daily tasks in another, and progress somewhere in a spreadsheet.
+                    </p>
+                </div>
+
+                <div class="hairline-card rounded-2xl p-6 space-y-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center">
+                        <i data-lucide="trending-down" class="w-4 h-4"></i>
+                    </div>
+                    <h3 class="text-[15px] font-semibold text-white">Lost momentum</h3>
+                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
+                        You start strong, miss a few days, and gradually lose track of what you were working towards.
+                    </p>
+                </div>
+
+                <div class="hairline-card rounded-2xl p-6 space-y-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center">
+                        <i data-lucide="eye-off" class="w-4 h-4"></i>
+                    </div>
+                    <h3 class="text-[15px] font-semibold text-white">Invisible progress</h3>
+                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
+                        You accomplish things every day but rarely get to see how much you've actually achieved.
+                    </p>
+                </div>
+
+                <div class="hairline-card rounded-2xl p-6 space-y-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
+                        <i data-lucide="user-minus" class="w-4 h-4"></i>
+                    </div>
+                    <h3 class="text-[15px] font-semibold text-white">No accountability</h3>
+                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
+                        Your goals remain personal intentions without a simple way to share progress with others.
+                    </p>
+                </div>
+            </div>
+
+            <p class="mt-10 tight-display text-[22px] sm:text-[28px] font-semibold text-white">
+                GoalPlanner brings it all together.
+            </p>
+        </div>
+    </section>
+
     <!-- ================= FEATURES BENTO ================= -->
     <section id="features" class="py-20 sm:py-28 border-t border-white/[0.06]">
-        <div class="max-w-[1180px] mx-auto px-5 sm:px-8">
+        <div class="max-w-[1220px] mx-auto px-6 sm:px-10 lg:px-12">
             <div class="max-w-[620px]">
                 <h2 class="tight-display text-[30px] sm:text-[42px] font-semibold text-white">
                     Built for daily momentum, without the clutter
                 </h2>
                 <p class="mt-4 text-[15px] text-[#8a8f98] leading-relaxed">
-                    Every control in GoalPlanner is designed to keep you focused on checking off what matters — across days, months, and shared teams.
+                    Every control in GoalPlanner is designed to keep you focused on checking off what matters - across days, months, and shared teams.
                 </p>
             </div>
 
@@ -424,9 +582,9 @@
                     <div class="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center">
                         <i data-lucide="layout-grid" class="w-4 h-4"></i>
                     </div>
-                    <h3 class="text-[15px] font-semibold text-white">Daily &amp; Monthly Grids</h3>
+                    <h3 class="text-[15px] font-semibold text-white">Track every day</h3>
                     <p class="text-[13px] text-[#8a8f98] leading-relaxed">
-                        Independent Daily and Monthly scopes with color-coded categories, drag-and-drop sorting, and an Archive Grid for past periods.
+                        See your daily actions and monthly progress in one visual grid. Every completed task contributes to your bigger picture.
                     </p>
                 </div>
 
@@ -434,29 +592,9 @@
                     <div class="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center">
                         <i data-lucide="target" class="w-4 h-4"></i>
                     </div>
-                    <h3 class="text-[15px] font-semibold text-white">Smart Target &amp; Full Day Rules</h3>
+                    <h3 class="text-[15px] font-semibold text-white">Define your own success</h3>
                     <p class="text-[13px] text-[#8a8f98] leading-relaxed">
-                        Set an independent goal threshold per month. Combine 1-level subtasks, parent auto-tick, and Full Day markers to protect streaks.
-                    </p>
-                </div>
-
-                <div id="collaborations" class="hairline-card rounded-2xl p-6 space-y-3">
-                    <div class="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
-                        <i data-lucide="users" class="w-4 h-4"></i>
-                    </div>
-                    <h3 class="text-[15px] font-semibold text-white">Shared Collaborations</h3>
-                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
-                        Create shared grids with independent categories, invite multiple members with live autocomplete, and lock each member's ticks from edits.
-                    </p>
-                </div>
-
-                <div class="hairline-card rounded-2xl p-6 space-y-3">
-                    <div class="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
-                        <i data-lucide="bell" class="w-4 h-4"></i>
-                    </div>
-                    <h3 class="text-[15px] font-semibold text-white">Segmented Notifications</h3>
-                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
-                        Organize alerts into Collab, Social, and Updates tabs with unread dots, single-item mark-read, and instant in-app Accept / Decline.
+                        Set daily targets and track progress your way. Even a day dedicated to one major task counts.
                     </p>
                 </div>
 
@@ -464,9 +602,29 @@
                     <div class="w-9 h-9 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 flex items-center justify-center">
                         <i data-lucide="list-checks" class="w-4 h-4"></i>
                     </div>
-                    <h3 class="text-[15px] font-semibold text-white">3-Level Nested Checklists</h3>
+                    <h3 class="text-[15px] font-semibold text-white">Turn goals into actions</h3>
                     <p class="text-[13px] text-[#8a8f98] leading-relaxed">
-                        Break projects into Parent → Child → Sub-child checklists and link items directly to Grid tasks so completion ticks both automatically.
+                        Break ambitious goals into manageable subtasks. Connect your plans directly to daily execution.
+                    </p>
+                </div>
+
+                <div id="collaborations" class="hairline-card rounded-2xl p-6 space-y-3">
+                    <div class="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
+                        <i data-lucide="users" class="w-4 h-4"></i>
+                    </div>
+                    <h3 class="text-[15px] font-semibold text-white">Stay accountable together</h3>
+                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
+                        Share progress with friends, collaborate on goals, and motivate each other through shared tracking.
+                    </p>
+                </div>
+
+                <div class="hairline-card rounded-2xl p-6 space-y-3">
+                    <div class="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                        <i data-lucide="activity" class="w-4 h-4"></i>
+                    </div>
+                    <h3 class="text-[15px] font-semibold text-white">See how far you've come</h3>
+                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
+                        Your yearly activity heatmap turns everyday efforts into a visual record of consistency.
                     </p>
                 </div>
 
@@ -474,32 +632,165 @@
                     <div class="w-9 h-9 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center">
                         <i data-lucide="shield-check" class="w-4 h-4"></i>
                     </div>
-                    <h3 class="text-[15px] font-semibold text-white">Privacy &amp; Data Control</h3>
+                    <h3 class="text-[15px] font-semibold text-white">Stay in control</h3>
                     <p class="text-[13px] text-[#8a8f98] leading-relaxed">
-                        Strict per-user isolation, Google Sign-In or scrypt-hashed password auth, full JSON export/import backups, and light/dark themes.
+                        Manage your privacy, recover deleted tasks, and export or restore your data whenever needed.
                     </p>
                 </div>
             </div>
         </div>
     </section>
 
+    <!-- ================= COLLABORATION SHOWCASE ================= -->
+    <section id="collaborations-showcase" class="py-20 sm:py-28 border-t border-white/[0.06]">
+        <div class="max-w-[1220px] mx-auto px-6 sm:px-10 lg:px-12 space-y-12">
+            <!-- Header -->
+            <div class="max-w-[700px] space-y-4">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-[11px] font-semibold">
+                    <i data-lucide="users" class="w-3.5 h-3.5"></i> Shared Collaborations
+                </span>
+                <h2 class="tight-display text-[30px] sm:text-[42px] font-semibold text-white">
+                    Consistency is better when shared.
+                </h2>
+                <p class="text-[15px] text-[#8a8f98] leading-relaxed">
+                    Some goals are easier to achieve together. Create shared spaces, invite friends, and stay accountable as you work towards your goals. Track individual contributions while celebrating collective progress.
+                </p>
+            </div>
+
+            <!-- Centrepiece Shared Grid Visual -->
+            <div class="mock-window rounded-2xl overflow-hidden shadow-[0_28px_80px_rgba(0,0,0,0.55)]">
+                <!-- Shared Workspace Top Bar -->
+                <div class="px-4 sm:px-6 py-3.5 border-b border-white/[0.07] bg-[#0d0f13] flex items-center justify-between gap-3 flex-wrap">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <span class="w-7 h-7 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-400 flex items-center justify-center flex-shrink-0">
+                            <i data-lucide="users" class="w-3.5 h-3.5"></i>
+                        </span>
+                        <div class="min-w-0">
+                            <div class="text-xs sm:text-sm font-bold text-white truncate">Q4 Launch Sync</div>
+                            <div class="text-[10.5px] text-[#8a8f98]">Shared Grid · 3 members · 3 shared goals</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[10.5px] font-semibold text-emerald-400">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                            Live sync
+                        </span>
+                        <div class="flex items-center -space-x-2">
+                            <span title="Arihant (You)" class="w-7 h-7 rounded-full bg-blue-600 border-2 border-[#0d0f13] text-[10px] font-bold text-white flex items-center justify-center">A</span>
+                            <span title="Ananya" class="w-7 h-7 rounded-full bg-emerald-600 border-2 border-[#0d0f13] text-[10px] font-bold text-white flex items-center justify-center">A</span>
+                            <span title="Rohan" class="w-7 h-7 rounded-full bg-purple-600 border-2 border-[#0d0f13] text-[10px] font-bold text-white flex items-center justify-center">R</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Real GoalPlanner Shared Grid (Single Shared Grid, Per-Cell Member Lock + 3 Multiplayer Cursors) -->
+                <div id="mock-collab-wrap" class="relative isolate p-4 sm:p-6 overflow-x-auto">
+                    <div id="mock-collab-grid" class="min-w-[760px] rounded-xl border border-white/[0.08] overflow-hidden bg-[#0a0c10] text-xs">
+                        <!-- Rendered faithfully by initCollabShowcase() -->
+                    </div>
+                    <!-- 3 Multiplayer Team Cursors (visible on desktop & mobile) -->
+                    <div id="collab-cur-y" class="flex items-start absolute top-0 left-0 z-30 pointer-events-none select-none" style="opacity:0; transform:translate(0,0); transition:transform 0.72s cubic-bezier(0.22,1,0.36,1), opacity 0.3s ease;">
+                        <svg class="w-4 h-4 drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]" viewBox="0 0 24 24" fill="#3b82f6" stroke="#08090a" stroke-width="1.5" stroke-linejoin="round"><path d="M5 3l14 9-6.2 1.4L9.8 20 5 3z"/></svg>
+                        <span class="ml-0.5 mt-3 px-1.5 py-0.5 rounded-md bg-blue-600 text-white text-[9.5px] font-bold leading-none shadow-md">You</span>
+                    </div>
+                    <div id="collab-cur-a" class="flex items-start absolute top-0 left-0 z-30 pointer-events-none select-none" style="opacity:0; transform:translate(0,0); transition:transform 0.78s cubic-bezier(0.22,1,0.36,1), opacity 0.3s ease;">
+                        <svg class="w-4 h-4 drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]" viewBox="0 0 24 24" fill="#10b981" stroke="#08090a" stroke-width="1.5" stroke-linejoin="round"><path d="M5 3l14 9-6.2 1.4L9.8 20 5 3z"/></svg>
+                        <span class="ml-0.5 mt-3 px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9.5px] font-bold leading-none shadow-md">@ananya</span>
+                    </div>
+                    <div id="collab-cur-r" class="flex items-start absolute top-0 left-0 z-30 pointer-events-none select-none" style="opacity:0; transform:translate(0,0); transition:transform 0.84s cubic-bezier(0.22,1,0.36,1), opacity 0.3s ease;">
+                        <svg class="w-4 h-4 drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]" viewBox="0 0 24 24" fill="#a855f7" stroke="#08090a" stroke-width="1.5" stroke-linejoin="round"><path d="M5 3l14 9-6.2 1.4L9.8 20 5 3z"/></svg>
+                        <span class="ml-0.5 mt-3 px-1.5 py-0.5 rounded-md bg-purple-600 text-white text-[9.5px] font-bold leading-none shadow-md">@rohan</span>
+                    </div>
+
+                    <!-- Annotation Strip -->
+                    <div class="mt-4 flex items-center justify-between gap-3 flex-wrap text-xs">
+                        <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.1] text-slate-200 font-medium">
+                            <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400 flex-shrink-0"></i>
+                            <span>Your progress stays yours. Shared goals, individual accountability.</span>
+                        </div>
+                        <div class="flex items-center gap-4 text-[11px] text-[#8a8f98] flex-wrap">
+                            <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-blue-500 text-white text-[8px] font-black inline-flex items-center justify-center">✓</span> You (editable)</span>
+                            <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-emerald-500/80 text-slate-950 inline-flex items-center justify-center opacity-75"><i data-lucide="lock" class="w-2.5 h-2.5"></i></span> @ananya (locked)</span>
+                            <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-purple-500/80 text-white inline-flex items-center justify-center opacity-75"><i data-lucide="lock" class="w-2.5 h-2.5"></i></span> @rohan (locked)</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3 Collaboration Benefit Cards -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="hairline-card rounded-2xl p-6 space-y-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
+                        <i data-lucide="user-plus" class="w-4 h-4"></i>
+                    </div>
+                    <h3 class="text-[15px] font-semibold text-white">Bring people together</h3>
+                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
+                        Invite friends or collaborators to shared grids and work towards common goals in one workspace.
+                    </p>
+                </div>
+
+                <div class="hairline-card rounded-2xl p-6 space-y-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                        <i data-lucide="lock" class="w-4 h-4"></i>
+                    </div>
+                    <h3 class="text-[15px] font-semibold text-white">Track individual progress</h3>
+                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
+                        Everyone maintains their own checkmarks and progress, even within the same shared workspace.
+                    </p>
+                </div>
+
+                <div class="hairline-card rounded-2xl p-6 space-y-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                    </div>
+                    <h3 class="text-[15px] font-semibold text-white">Stay in sync</h3>
+                    <p class="text-[13px] text-[#8a8f98] leading-relaxed">
+                        Real-time updates keep everyone informed about progress without constantly asking for updates.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Relatable Use Cases -->
+            <div class="flex items-center gap-2.5 flex-wrap text-xs text-[#c7cbd1]">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-[#62666d] mr-1">Popular uses</span>
+                <span class="px-3 py-1.5 rounded-full bg-white/[0.03] border border-white/[0.1] inline-flex items-center gap-1.5">
+                    <i data-lucide="graduation-cap" class="w-3.5 h-3.5 text-amber-400"></i>
+                    Exam prep groups
+                </span>
+                <span class="px-3 py-1.5 rounded-full bg-white/[0.03] border border-white/[0.1] inline-flex items-center gap-1.5">
+                    <i data-lucide="dumbbell" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    Fitness partners
+                </span>
+                <span class="px-3 py-1.5 rounded-full bg-white/[0.03] border border-white/[0.1] inline-flex items-center gap-1.5">
+                    <i data-lucide="briefcase" class="w-3.5 h-3.5 text-blue-400"></i>
+                    Career growth teams
+                </span>
+                <span class="px-3 py-1.5 rounded-full bg-white/[0.03] border border-white/[0.1] inline-flex items-center gap-1.5">
+                    <i data-lucide="book-open" class="w-3.5 h-3.5 text-purple-400"></i>
+                    Shared reading challenges
+                </span>
+            </div>
+        </div>
+    </section>
+
     <!-- ================= HEATMAP SHOWCASE ================= -->
     <section id="heatmap" class="py-20 sm:py-28 border-t border-white/[0.06]">
-        <div class="max-w-[1180px] mx-auto px-5 sm:px-8 grid grid-cols-1 lg:grid-cols-[1fr_1.2fr] gap-10 lg:gap-14 items-center">
+        <div class="max-w-[1220px] mx-auto px-6 sm:px-10 lg:px-12 grid grid-cols-1 lg:grid-cols-[1fr_1.2fr] gap-10 lg:gap-14 items-center">
             <div class="space-y-5">
                 <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-semibold">
                     <i data-lucide="activity" class="w-3.5 h-3.5"></i> Activity Heatmap
                 </span>
                 <h2 class="tight-display text-[30px] sm:text-[40px] font-semibold text-white">
-                    See a full year of consistency at a glance
+                    Every day counts. Make your progress visible.
                 </h2>
                 <p class="text-[15px] text-[#8a8f98] leading-relaxed">
-                    Every personal and collaboration task you complete feeds your rolling 1-year heatmap, public profile page, and all-time streak records.
+                    Your journey shouldn't disappear into forgotten checkboxes. See your efforts unfold across days, months, and years through a visual record of everything you've accomplished.
                 </p>
                 <ul class="space-y-2.5 text-[13.5px] text-[#c7cbd1]">
-                    <li class="flex items-center gap-2.5"><i data-lucide="check" class="w-4 h-4 text-emerald-400"></i> Longest streak &amp; max tasks by day, month, and year</li>
-                    <li class="flex items-center gap-2.5"><i data-lucide="check" class="w-4 h-4 text-emerald-400"></i> Public <span class="font-mono text-xs text-blue-400">/@username</span> shareable profile page</li>
-                    <li class="flex items-center gap-2.5"><i data-lucide="check" class="w-4 h-4 text-emerald-400"></i> History preserved even after leaving a collaboration</li>
+                    <li class="flex items-center gap-2.5"><i data-lucide="check" class="w-4 h-4 text-emerald-400"></i> Track your longest streak and most consistent days.</li>
+                    <li class="flex items-center gap-2.5"><i data-lucide="check" class="w-4 h-4 text-emerald-400"></i> Share your public activity profile.</li>
+                    <li class="flex items-center gap-2.5"><i data-lucide="check" class="w-4 h-4 text-emerald-400"></i> Explore your progress across the entire year.</li>
+                    <li class="flex items-center gap-2.5"><i data-lucide="check" class="w-4 h-4 text-emerald-400"></i> Preserve your history, even when goals change.</li>
                 </ul>
             </div>
 
@@ -518,7 +809,7 @@
                         More
                     </span>
                 </div>
-                <div id="landing-heatmap-grid" class="grid grid-flow-col grid-rows-7 gap-1 overflow-hidden"></div>
+                <div id="landing-heatmap-grid" class="grid grid-flow-col grid-rows-7 gap-1 py-1.5 px-1 -mx-1 overflow-visible"></div>
                 <div class="grid grid-cols-3 gap-3 pt-2 border-t border-white/[0.06]">
                     <div>
                         <div class="text-[10px] text-[#8a8f98]">Longest Streak</div>
@@ -539,20 +830,33 @@
 
     <!-- ================= FINAL CTA ================= -->
     <section class="py-20 sm:py-28 border-t border-white/[0.06]">
-        <div class="max-w-[1180px] mx-auto px-5 sm:px-8 text-center">
-            <h2 class="tight-display text-[32px] sm:text-[46px] font-semibold text-white">
-                Built for the long game.
+        <div class="max-w-[1220px] mx-auto px-6 sm:px-10 lg:px-12 text-center">
+            <div class="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8a8f98] mb-3">
+                Your next chapter starts here
+            </div>
+            <h2 class="tight-display text-[32px] sm:text-[46px] font-semibold text-white max-w-[700px] mx-auto">
+                Your future self will thank you for showing up today.
             </h2>
-            <p class="mt-4 text-[15px] text-[#8a8f98] max-w-[460px] mx-auto">
-                Start tracking solo or invite your team to a shared grid in seconds.
+            <p class="mt-4 text-[15px] sm:text-[16px] text-[#8a8f98] max-w-[520px] mx-auto leading-relaxed">
+                Start small. Stay consistent. Build something you're proud of.
             </p>
-            <div class="mt-8 flex items-center justify-center gap-3">
-                <button type="button" onclick="openLandingAuthModal('register')" class="h-10 px-6 rounded-full bg-[#f7f8f8] hover:bg-white text-[#08090a] text-[13.5px] font-semibold transition-all active:scale-95 cursor-pointer">
-                    Get started free
+            <div class="mt-8 flex flex-col items-center gap-3">
+                {% if current_user %}
+                <a href="/tour" class="h-11 px-7 rounded-full bg-[#f7f8f8] hover:bg-white text-[#08090a] text-[14px] font-semibold inline-flex items-center gap-2 shadow-[0_8px_28px_rgba(255,255,255,0.12)] transition-all active:scale-95">
+                    <span>Take a Tour</span>
+                    <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                </a>
+                <p class="text-[12px] text-[#62666d]">
+                    See everything GoalPlanner can do in under a minute.
+                </p>
+                {% else %}
+                <button id="bottom-cta-btn" type="button" onclick="openLandingAuthModal('register')" class="h-11 px-7 rounded-full bg-[#f7f8f8] hover:bg-white text-[#08090a] text-[14px] font-semibold shadow-[0_8px_28px_rgba(255,255,255,0.12)] transition-all active:scale-95 cursor-pointer">
+                    Start your Journey. It's free.
                 </button>
-                <button type="button" onclick="openLandingAuthModal('login')" class="h-10 px-6 rounded-full bg-white/[0.04] hover:bg-white/[0.08] text-[#e5e7eb] border border-white/[0.12] text-[13.5px] font-medium transition-all active:scale-95 cursor-pointer">
-                    Log in
-                </button>
+                <p class="text-[12px] text-[#62666d]">
+                    No complicated setup. Just start.
+                </p>
+                {% endif %}
             </div>
         </div>
     </section>
@@ -732,12 +1036,82 @@
                 seed = (seed * 16807) % 2147483647;
                 return (seed - 1) / 2147483646;
             };
+            const categoriesPool = ["Team", "Strategy", "Engineering", "Growth", "Product", "Design"];
+            const taskCountByLvl = [0, 1, 2, 4, 6];
+            const baseDate = new Date(2026, 11, 30); // Dec 30, 2026
+            const totalCells = 28 * 7;
+
+            let tooltip = document.getElementById("landing-hm-tooltip");
+            if (!tooltip) {
+                tooltip = document.createElement("div");
+                tooltip.id = "landing-hm-tooltip";
+                tooltip.className = "fixed z-50 pointer-events-none hidden w-56 rounded-xl bg-[#101216] border border-white/[0.16] shadow-2xl p-3 text-[11px] text-slate-200";
+                document.body.appendChild(tooltip);
+            }
+
+            const showTip = (cell, data) => {
+                const pct = Math.min(100, Math.round((data.count / 4) * 100));
+                const statusText = data.count === 0 ? "Rest day" : (data.count >= 3 ? "Target met" : "In progress");
+                const statusCls = data.count === 0 ? "text-slate-400" : (data.count >= 3 ? "text-emerald-400" : "text-amber-400");
+                const catsText = data.cats.length ? data.cats.join(", ") : "—";
+                tooltip.innerHTML = `
+                    <div class="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-white/[0.08]">
+                        <span class="font-semibold text-white">${data.dateLabel}</span>
+                        <span class="text-[10px] font-semibold ${statusCls}">${statusText}</span>
+                    </div>
+                    <div class="space-y-1">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[#8a8f98]">Tasks completed</span>
+                            <span class="font-semibold text-white tabular-nums">${data.count}</span>
+                        </div>
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[#8a8f98]">Categories</span>
+                            <span class="font-medium text-slate-200 truncate text-right">${catsText}</span>
+                        </div>
+                        <div class="pt-1">
+                            <div class="flex items-center justify-between text-[10px] text-[#8a8f98] mb-1">
+                                <span>Daily progress</span>
+                                <span class="text-white font-semibold tabular-nums">${pct}%</span>
+                            </div>
+                            <div class="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                                <div class="h-full rounded-full ${data.count >= 3 ? "bg-emerald-400" : (data.count > 0 ? "bg-amber-400" : "bg-transparent")}" style="width:${pct}%"></div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                tooltip.classList.remove("hidden");
+                const r = cell.getBoundingClientRect();
+                const tw = tooltip.offsetWidth || 224;
+                const th = tooltip.offsetHeight || 110;
+                const left = Math.max(12, Math.min(window.innerWidth - tw - 12, r.left + r.width / 2 - tw / 2));
+                const top = r.top - th - 10 >= 12 ? r.top - th - 10 : r.bottom + 10;
+                tooltip.style.left = `${Math.round(left)}px`;
+                tooltip.style.top = `${Math.round(top)}px`;
+            };
+
+            const hideTip = () => {
+                tooltip.classList.add("hidden");
+            };
+
             const frag = document.createDocumentFragment();
-            for (let i = 0; i < 28 * 7; i++) {
+            for (let i = 0; i < totalCells; i++) {
                 const r = rand();
                 const lvl = r < 0.36 ? 0 : (r < 0.56 ? 1 : (r < 0.76 ? 2 : (r < 0.90 ? 3 : 4)));
+                const dt = new Date(baseDate);
+                dt.setDate(baseDate.getDate() - (totalCells - 1 - i));
+                const dateLabel = dt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+                const count = taskCountByLvl[lvl];
+                const catCount = count === 0 ? 0 : Math.min(3, Math.ceil(count / 2));
+                const cats = [];
+                for (let c = 0; c < catCount; c++) {
+                    const pick = categoriesPool[(i + c * 2) % categoriesPool.length];
+                    if (!cats.includes(pick)) cats.push(pick);
+                }
+                const dayData = { dateLabel, count, cats };
                 const cell = document.createElement("span");
-                cell.className = `w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-[3px] ${palette[lvl]}`;
+                cell.className = `w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-[3px] ${palette[lvl]} cursor-pointer transition-transform hover:scale-125 hover:ring-1 hover:ring-white/60`;
+                cell.addEventListener("mouseenter", () => showTip(cell, dayData));
+                cell.addEventListener("mouseleave", hideTip);
                 frag.appendChild(cell);
             }
             grid.appendChild(frag);
@@ -751,7 +1125,7 @@
             if (btn) {
                 btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
                 btn.innerHTML = `<i data-lucide="${show ? "eye-off" : "eye"}" class="w-4 h-4"></i>`;
-                if (window.lucide) lucide.createIcons();
+        if (window.lucide) lucide.createIcons();
             }
         }
 
@@ -774,7 +1148,7 @@
         function openLandingAuthModal(mode = "login") {
             switchLandingAuthTab(mode);
             document.getElementById("landing-auth-modal")?.classList.remove("hidden");
-            if (window.lucide) lucide.createIcons();
+    if (window.lucide) lucide.createIcons();
             setTimeout(() => {
                 const target = mode === "register"
                     ? document.getElementById("landing-reg-username")
@@ -797,7 +1171,7 @@
             document.getElementById("landing-login-form")?.classList.toggle("hidden", mode !== "login");
             document.getElementById("landing-register-form")?.classList.toggle("hidden", mode !== "register");
             document.getElementById("landing-forgot-form")?.classList.toggle("hidden", mode !== "forgot");
-            if (window.lucide) lucide.createIcons();
+    if (window.lucide) lucide.createIcons();
         }
 
         function showLandingAuthError(msg) {
@@ -807,7 +1181,7 @@
             ok?.classList.add("hidden");
             if (errText) errText.textContent = msg;
             err?.classList.remove("hidden");
-            if (window.lucide) lucide.createIcons();
+    if (window.lucide) lucide.createIcons();
         }
 
         async function submitLandingLogin(event) {
@@ -931,6 +1305,14 @@
             if (menu) menu.classList.toggle("hidden");
         }
 
+        async function toggleAdminDummyFromLanding() {
+            try {
+                const res = await fetch("/api/admin/switch-dummy", { method: "POST" });
+                const json = await res.json();
+                if (json && json.success) window.location.href = "/grid";
+            } catch (e) {}
+        }
+
         async function logoutFromLanding() {
             try {
                 await fetch("/api/auth/logout", { method: "POST" });
@@ -954,7 +1336,677 @@
             }
         });
 
+        // Subtle Hero Product Showcase Animations (Team Grid, 28 Active Days synced, Checklist rollup, Heatmap fill)
+        (function initHeroShowcase() {
+            const gridRoot = document.getElementById("mock-dense-grid");
+            const days = [
+                ["TU",1,0],["WE",2,0],["TH",3,0],["FR",4,0],["SA",5,1],["SU",6,1],
+                ["MO",7,0],["TU",8,0],["WE",9,0],["TH",10,0],["FR",11,0],["SA",12,1],["SU",13,1],
+                ["MO",14,0],["TU",15,0],["WE",16,0],["TH",17,0],["FR",18,0],["SA",19,1],["SU",20,1],
+                ["MO",21,0],["TU",22,0],["WE",23,0],["TH",24,0],["FR",25,0],["SA",26,1],["SU",27,1],
+                ["MO",28,0],["TU",29,0],["WE",30,2],["TH",31,0]
+            ];
+            // Exactly 28 active days (1..29 except day 20, plus 30 animates live -> 29 active!)
+            const standupDays = new Set([1,2,3,4,5,6,7,8,9,10,11,13,14,15,16,17,18,19,21,22,23,24,25,26,27,28,29]);
+            const roadmapDays = new Set([1,2,3,4,5,6,7,8,10,11,12,13,14,15,16,17,18,19,21,22,23,24,25,27,28,29]);
+            const ciDays      = new Set([1,3,4,5,7,8,10,11,13,15,16,17,19,21,22,24,25,27,28,29]);
+            const rpDays      = new Set([2,4,6,8,10,12,14,16,18,21,23,25,27,28,29]);
+            const codeDays    = new Set([1,2,3,4,5,7,8,9,10,11,12,14,15,16,17,18,19,21,22,23,24,25,26,28,29]);
+            const metricsDays = new Set([1,2,4,5,6,8,9,11,13,14,16,17,18,21,22,23,25,26,27,28,29]);
+            const fdDays      = new Set([5,13,17,27]);
+
+            const countForDay = (d) =>
+                (standupDays.has(d)?1:0) + (roadmapDays.has(d)?1:0) + (codeDays.has(d)?1:0) + (metricsDays.has(d)?1:0);
+            const activeCountBase = days.filter(([, d]) => d !== 29 && d !== 30 && d !== 31 && countForDay(d) > 0).length;
+
+            if (gridRoot) {
+                const colTpl = `182px repeat(${days.length}, minmax(0, 1fr)) 50px`;
+                const cellCls = (wk) => wk === 2 ? "bg-blue-500/[0.08]" : (wk === 1 ? "bg-amber-500/[0.04]" : "");
+                const cbHtml = (on, cls, id = "") => `<span ${id ? `id="${id}"` : ""} class="gp-mock-cb w-[17px] h-[17px] rounded-[4px] flex items-center justify-center text-[9px] font-black ${on ? cls : "bg-white/[0.04] border border-white/[0.14] text-transparent"}">✓</span>`;
+                const targetStyle = (v, d) => {
+                    if (v < 3) return "bg-white/[0.05] border border-white/[0.12] text-slate-400";
+                    if (d % 4 === 0) return "bg-emerald-500 text-slate-950";
+                    if (d % 5 === 0) return "bg-amber-400 text-slate-950";
+                    if (d % 3 === 0) return "bg-purple-500 text-white";
+                    return "bg-blue-500 text-white";
+                };
+                const fdStyle = (d) => d === 13 ? "bg-purple-500 text-white" : (d === 17 ? "bg-emerald-500 text-slate-950" : "bg-amber-400 text-slate-950");
+
+                const html = `
+                    <div class="grid items-center border-b border-white/[0.07] font-semibold text-[#8a8f98]" style="grid-template-columns:${colTpl};">
+                        <div class="px-3.5 py-2.5 text-amber-400 font-extrabold uppercase tracking-wide flex items-center justify-between border-r border-white/[0.06] text-[10.5px]">
+                            <span>⌄ GOALS</span>
+                            <span class="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#9aa0a6] text-[9px] font-semibold normal-case">6 Tasks</span>
+                        </div>
+                        ${days.map(([lbl, num, wk]) => `<div class="text-center py-2 leading-tight ${wk === 2 ? "bg-blue-500/20 text-blue-400 rounded-[5px] mx-[1px] ring-1 ring-blue-500/40" : (wk === 1 ? "bg-amber-500/[0.05] text-amber-300/80" : "text-[#8a8f98]")}">${lbl}<br><span class="${wk === 2 ? "text-blue-300" : "text-white"} font-bold">${num}</span></div>`).join("")}
+                        <div class="text-center py-2.5 border-l border-white/[0.06] text-slate-300">Total</div>
+                    </div>
+                    <div class="grid items-center border-b border-white/[0.06]" style="grid-template-columns:${colTpl}; border-left:3px solid #eab308;">
+                        <div class="px-3.5 py-2.5 flex items-center justify-between border-r border-white/[0.06]">
+                            <span class="font-bold text-amber-400 flex items-center gap-1.5 text-[11px]"><i data-lucide="target" class="w-3.5 h-3.5"></i>Target</span>
+                            <span class="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[9.5px] font-bold">3 ⌄</span>
+                        </div>
+                        ${days.map(([, num, wk]) => {
+                            const v = (num === 29 || num === 30 || num === 31) ? 0 : countForDay(num);
+                            const tid = num === 29 ? "mock-target-29" : (num === 30 ? "mock-target-30" : (num === 31 ? "mock-target-31" : ""));
+                            return `<div class="flex justify-center py-2 ${cellCls(wk)}"><span ${tid ? `id="${tid}"` : ""} class="gp-mock-cb w-[18px] h-[18px] rounded-[4px] font-bold text-[9.5px] flex items-center justify-center tabular-nums ${targetStyle(v, num)}">${v}</span></div>`;
+                        }).join("")}
+                        <div class="text-center text-[10px] font-bold text-amber-400 border-l border-white/[0.06] py-2.5 tabular-nums"><span id="mock-target-total">${days.filter(([, d]) => d !== 29 && d !== 30 && d !== 31 && countForDay(d) >= 3).length}</span><span class="text-slate-600 font-normal">/31</span></div>
+                    </div>
+                    <div class="grid items-center border-b border-white/[0.07]" style="grid-template-columns:${colTpl}; border-left:3px solid #eab308;">
+                        <div class="px-3.5 py-2.5 flex items-center justify-between border-r border-white/[0.06]">
+                            <span class="font-bold text-amber-300 flex items-center gap-1.5 text-[11px]"><i data-lucide="sun" class="w-3.5 h-3.5"></i>Full Day</span>
+                            <span class="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-amber-300/90 text-[9px] font-bold">1 Task</span>
+                        </div>
+                        ${days.map(([, num, wk]) => `<div class="flex justify-center py-2 ${cellCls(wk)}">${cbHtml(fdDays.has(num), fdStyle(num))}</div>`).join("")}
+                        <div class="text-center text-[10px] font-bold text-amber-400 border-l border-white/[0.06] py-2.5 tabular-nums">4<span class="text-slate-600 font-normal">/31</span></div>
+                    </div>
+                    <div class="grid items-center border-b border-white/[0.06]" style="grid-template-columns:${colTpl}; border-left:3px solid #3b82f6;">
+                        <div class="px-3.5 py-2 border-r border-white/[0.06] truncate">
+                            <div class="font-semibold text-slate-100 text-[11px] truncate">Sprint Standup</div>
+                            <div class="text-[9px] text-[#62666d]">Team</div>
+                        </div>
+                        ${days.map(([, num, wk]) => `<div class="flex justify-center py-2 ${cellCls(wk)}">${cbHtml(num !== 30 && standupDays.has(num), "bg-blue-500 text-white", num === 30 ? "mock-cb-standup-30" : "")}</div>`).join("")}
+                        <div class="text-center text-[10px] font-bold text-white border-l border-white/[0.06] py-2 tabular-nums"><span id="mock-total-1">${standupDays.size}</span><span class="text-slate-600 font-normal">/31</span></div>
+                    </div>
+                    <div class="grid items-center border-b border-white/[0.05]" style="grid-template-columns:${colTpl}; border-left:3px solid #a855f7;">
+                        <div class="px-3.5 py-2 border-r border-white/[0.06] flex items-center justify-between gap-1">
+                            <div class="truncate">
+                                <div class="font-semibold text-slate-100 text-[11px] truncate">Product Roadmap</div>
+                                <div class="text-[9px] text-[#62666d]">Strategy</div>
+                            </div>
+                            <span class="w-4 h-4 rounded-full bg-purple-500/20 text-purple-300 text-[9px] font-bold flex items-center justify-center flex-shrink-0">2</span>
+                        </div>
+                        ${days.map(([, num, wk]) => `<div class="flex justify-center py-2 ${cellCls(wk)}">${cbHtml(num !== 30 && roadmapDays.has(num), "bg-purple-500 text-white", num === 30 ? "mock-cb-roadmap-30" : "")}</div>`).join("")}
+                        <div class="text-center text-[10px] font-bold text-white border-l border-white/[0.06] py-2 tabular-nums"><span id="mock-total-2">${roadmapDays.size}</span><span class="text-slate-600 font-normal">/31</span></div>
+                    </div>
+                    <div class="grid items-center border-b border-white/[0.05] bg-white/[0.015]" style="grid-template-columns:${colTpl};">
+                        <div class="pl-6 pr-2 py-1.5 border-r border-white/[0.06] text-[10px] text-slate-400 truncate">↳ Customer Interviews</div>
+                        ${days.map(([, num, wk]) => `<div class="flex justify-center py-1.5 ${cellCls(wk)}">${cbHtml(ciDays.has(num), "bg-slate-600/80 text-slate-200")}</div>`).join("")}
+                        <div class="text-center text-[10px] font-bold text-slate-300 border-l border-white/[0.06] py-1.5 tabular-nums">${ciDays.size}<span class="text-slate-600 font-normal">/31</span></div>
+                    </div>
+                    <div class="grid items-center border-b border-white/[0.06] bg-white/[0.015]" style="grid-template-columns:${colTpl};">
+                        <div class="pl-6 pr-2 py-1.5 border-r border-white/[0.06] text-[10px] text-slate-400 truncate">↳ Publish changelog</div>
+                        ${days.map(([, num, wk]) => `<div class="flex justify-center py-1.5 ${cellCls(wk)}">${cbHtml(num !== 30 && rpDays.has(num), "bg-slate-600/80 text-slate-200", num === 30 ? "mock-cb-changelog-30" : "")}</div>`).join("")}
+                        <div class="text-center text-[10px] font-bold text-slate-300 border-l border-white/[0.06] py-1.5 tabular-nums"><span id="mock-total-clsub">${rpDays.size}</span><span class="text-slate-600 font-normal">/31</span></div>
+                    </div>
+                    <div class="grid items-center border-b border-white/[0.06]" style="grid-template-columns:${colTpl}; border-left:3px solid #10b981;">
+                        <div class="px-3.5 py-2 border-r border-white/[0.06] truncate">
+                            <div class="font-semibold text-slate-100 text-[11px] truncate">Code Reviews</div>
+                            <div class="text-[9px] text-[#62666d]">Engineering</div>
+                        </div>
+                        ${days.map(([, num, wk]) => `<div class="flex justify-center py-2 ${cellCls(wk)}">${cbHtml(num !== 29 && codeDays.has(num), "bg-emerald-500 text-slate-950", num === 29 ? "mock-cb-code-29" : "")}</div>`).join("")}
+                        <div class="text-center text-[10px] font-bold text-white border-l border-white/[0.06] py-2 tabular-nums"><span id="mock-total-3">${codeDays.size}</span><span class="text-slate-600 font-normal">/31</span></div>
+                    </div>
+                    <div class="grid items-center" style="grid-template-columns:${colTpl}; border-left:3px solid #f59e0b;">
+                        <div class="px-3.5 py-2 border-r border-white/[0.06] truncate">
+                            <div class="font-semibold text-slate-100 text-[11px] truncate">Metrics Review</div>
+                            <div class="text-[9px] text-[#62666d]">Growth</div>
+                        </div>
+                        ${days.map(([, num, wk]) => `<div class="flex justify-center py-2 ${cellCls(wk)}">${cbHtml(num !== 31 && metricsDays.has(num), "bg-amber-400 text-slate-950", num === 31 ? "mock-cb-metrics-31" : "")}</div>`).join("")}
+                        <div class="text-center text-[10px] font-bold text-white border-l border-white/[0.06] py-2 tabular-nums"><span id="mock-total-4">${metricsDays.size}</span><span class="text-slate-600 font-normal">/31</span></div>
+                    </div>
+                `;
+                gridRoot.innerHTML = html;
+                // On mobile, scroll right so animated days 29, 30, 31 are immediately in view
+                if (window.innerWidth < 768 && gridRoot.parentElement) {
+                    gridRoot.parentElement.scrollLeft = gridRoot.parentElement.scrollWidth;
+                }
+            }
+
+            const hmWrap = document.getElementById("mock-mini-heatmap");
+            if (!hmWrap) return;
+            const palette = [
+                "rgba(255,255,255,0.06)",
+                "#064e3b",
+                "#059669",
+                "#10b981",
+                "#34d399"
+            ];
+            // Last 3 cells (39, 40, 41) are empty initially and fill consecutively!
+            const pattern = [
+                0,1,2,0,3,2,1,2,3,4,2,1,3,2,
+                1,2,0,2,1,3,0,4,1,3,1,2,0,2,
+                2,1,3,2,0,2,3,1,4,2,3,0,0,0
+            ];
+            const cells = pattern.map(lvl => {
+                const c = document.createElement("span");
+                c.className = "gp-mock-hm-cell block w-full aspect-square rounded-[3px]";
+                c.style.backgroundColor = palette[lvl];
+                hmWrap.appendChild(c);
+                return c;
+            });
+
+            const hmActive = document.getElementById("mock-hm-active");
+            if (hmActive) hmActive.textContent = String(activeCountBase);
+
+            const wrapEl = document.getElementById("mock-showcase-wrap");
+            const cursorEl = document.getElementById("mock-demo-cursor");
+            const cursorRing = document.getElementById("mock-cursor-ring");
+
+            const cbCode29 = document.getElementById("mock-cb-code-29");
+            const cbChangelog30 = document.getElementById("mock-cb-changelog-30");
+            const cbRoadmap30 = document.getElementById("mock-cb-roadmap-30");
+            const cbStandup30 = document.getElementById("mock-cb-standup-30");
+            const cbMetrics31 = document.getElementById("mock-cb-metrics-31");
+
+            const t1 = document.getElementById("mock-total-1");
+            const t2 = document.getElementById("mock-total-2");
+            const tClSub = document.getElementById("mock-total-clsub");
+            const t3 = document.getElementById("mock-total-3");
+            const t4 = document.getElementById("mock-total-4");
+
+            const target29 = document.getElementById("mock-target-29");
+            const target30 = document.getElementById("mock-target-30");
+            const target31 = document.getElementById("mock-target-31");
+            const streakEl = document.getElementById("mock-streak-count");
+
+            const clLast = document.getElementById("mock-cl-last");
+            const clLastTxt = document.getElementById("mock-cl-last-txt");
+            const clParent = document.getElementById("mock-cl-parent");
+            const clParentTxt = document.getElementById("mock-cl-parent-txt");
+            const clProgress = document.getElementById("mock-cl-progress");
+
+            const moveCursorTo = (targetEl, doClick = true) => {
+                if (!cursorEl || !wrapEl || !targetEl) return;
+                const wRect = wrapEl.getBoundingClientRect();
+                const tRect = targetEl.getBoundingClientRect();
+                if (!tRect.width || !tRect.height) return;
+                const x = Math.round(tRect.left - wRect.left + tRect.width / 2);
+                const y = Math.round(tRect.top - wRect.top + tRect.height / 2);
+                cursorEl.style.opacity = "1";
+                cursorEl.style.transform = `translate(${x}px, ${y}px)`;
+                if (doClick && cursorRing) {
+                    setTimeout(() => {
+                        cursorRing.style.transition = "none";
+                        cursorRing.style.opacity = "0.9";
+                        cursorRing.style.transform = "scale(0.35)";
+                        requestAnimationFrame(() => {
+                            cursorRing.style.transition = "transform 0.45s ease-out, opacity 0.45s ease-out";
+                            cursorRing.style.opacity = "0";
+                            cursorRing.style.transform = "scale(1.35)";
+                        });
+                    }, 680);
+                }
+            };
+
+            const pulseText = (el, text) => {
+                if (!el || el.textContent === text) return;
+                el.textContent = text;
+                el.style.display = "inline-block";
+                el.style.transition = "transform 0.35s ease";
+                el.style.transform = "scale(1.16)";
+                setTimeout(() => { if (el) el.style.transform = "scale(1)"; }, 300);
+            };
+
+            const setCb = (el, on, bg, color) => {
+                if (!el) return;
+                el.style.backgroundColor = on ? bg : "rgba(255,255,255,0.04)";
+                el.style.borderColor = on ? bg : "rgba(255,255,255,0.14)";
+                el.style.color = on ? color : "transparent";
+                el.style.boxShadow = on ? `0 0 10px ${bg}55` : "none";
+                el.style.transform = on ? "scale(1.12)" : "scale(1)";
+                setTimeout(() => { if (el) el.style.transform = "scale(1)"; }, 280);
+            };
+
+            const setTargetChip = (el, val, activeColor = null) => {
+                if (!el) return;
+                el.textContent = String(val);
+                if (activeColor) {
+                    el.style.backgroundColor = activeColor;
+                    el.style.borderColor = activeColor;
+                    el.style.color = activeColor === "#10b981" || activeColor === "#fbbf24" ? "#020617" : "#ffffff";
+                    el.style.boxShadow = `0 0 10px ${activeColor}66`;
+                } else {
+                    el.style.backgroundColor = "rgba(255,255,255,0.05)";
+                    el.style.borderColor = "rgba(255,255,255,0.12)";
+                    el.style.color = val > 0 ? "#e2e8f0" : "#94a3b8";
+                    el.style.boxShadow = "none";
+                }
+            };
+
+            const resetAll = () => {
+                setCb(cbCode29, false, "#10b981", "#020617");
+                setCb(cbChangelog30, false, "#64748b", "#e2e8f0");
+                setCb(cbRoadmap30, false, "#a855f7", "#ffffff");
+                setCb(cbStandup30, false, "#3b82f6", "#ffffff");
+                setCb(cbMetrics31, false, "#fbbf24", "#020617");
+
+                setTargetChip(target29, 0, null);
+                setTargetChip(target30, 0, null);
+                setTargetChip(target31, 0, null);
+
+                pulseText(t1, String(standupDays.size));
+                pulseText(t2, String(roadmapDays.size));
+                pulseText(tClSub, String(rpDays.size));
+                pulseText(t3, String(codeDays.size));
+                pulseText(t4, String(metricsDays.size));
+                pulseText(streakEl, "16");
+
+                setCb(clLast, false, "#10b981", "#020617");
+                setCb(clParent, false, "#10b981", "#020617");
+                if (clLastTxt) { clLastTxt.style.textDecoration = "none"; clLastTxt.style.color = "#e2e8f0"; }
+                if (clParentTxt) { clParentTxt.style.textDecoration = "none"; clParentTxt.style.color = "#ffffff"; }
+                pulseText(clProgress, "2/3");
+
+                if (cells[39]) cells[39].style.backgroundColor = palette[0];
+                if (cells[40]) cells[40].style.backgroundColor = palette[0];
+                if (cells[41]) cells[41].style.backgroundColor = palette[0];
+                pulseText(hmActive, String(activeCountBase));
+            };
+
+            // Sequence: strictly forward across consecutive days (29 -> 30 -> 31)!
+            const runCycle = () => {
+                resetAll();
+                if (cursorEl) cursorEl.style.opacity = "0";
+
+                // Step 1: Cursor clicks Code Reviews on TU 29
+                setTimeout(() => moveCursorTo(cbCode29, true), 500);
+                setTimeout(() => {
+                    setCb(cbCode29, true, "#10b981", "#020617");
+                    setTargetChip(target29, 1, "#10b981");
+                    pulseText(t3, String(codeDays.size + 1));
+                    if (cells[39]) cells[39].style.backgroundColor = palette[2];
+                    pulseText(hmActive, String(activeCountBase + 1));
+                }, 1250);
+
+                // Step 2: Cursor clicks "Publish changelog" inside Nested Checklist -> auto-completes parent -> transfers tick to Grid (WE 30)!
+                setTimeout(() => moveCursorTo(clLast, true), 2300);
+                setTimeout(() => {
+                    setCb(clLast, true, "#10b981", "#020617");
+                    setCb(clParent, true, "#10b981", "#020617");
+                    if (clLastTxt) { clLastTxt.style.textDecoration = "line-through"; clLastTxt.style.color = "#8a8f98"; }
+                    if (clParentTxt) { clParentTxt.style.textDecoration = "line-through"; clParentTxt.style.color = "#94a3b8"; }
+                    pulseText(clProgress, "3/3");
+                }, 3050);
+                // Transfer to Grid: ↳ Publish changelog + Product Roadmap on WE 30
+                setTimeout(() => {
+                    setCb(cbChangelog30, true, "#64748b", "#e2e8f0");
+                    pulseText(tClSub, String(rpDays.size + 1));
+                    setTimeout(() => {
+                        setCb(cbRoadmap30, true, "#a855f7", "#ffffff");
+                        pulseText(t2, String(roadmapDays.size + 1));
+                        setTargetChip(target30, 1, "#a855f7");
+                        if (cells[40]) cells[40].style.backgroundColor = palette[3];
+                        pulseText(hmActive, String(activeCountBase + 2));
+                    }, 320);
+                }, 3450);
+
+                // Step 3: Cursor clicks Sprint Standup on WE 30
+                setTimeout(() => moveCursorTo(cbStandup30, true), 4600);
+                setTimeout(() => {
+                    setCb(cbStandup30, true, "#3b82f6", "#ffffff");
+                    setTargetChip(target30, 2, "#3b82f6");
+                    pulseText(t1, String(standupDays.size + 1));
+                }, 5350);
+
+                // Step 4: Cursor clicks Metrics Review on TH 31
+                setTimeout(() => moveCursorTo(cbMetrics31, true), 6300);
+                setTimeout(() => {
+                    setCb(cbMetrics31, true, "#fbbf24", "#020617");
+                    setTargetChip(target31, 1, "#fbbf24");
+                    pulseText(t4, String(metricsDays.size + 1));
+                    pulseText(streakEl, "17");
+                    if (cells[41]) cells[41].style.backgroundColor = palette[4];
+                    pulseText(hmActive, String(activeCountBase + 3));
+                }, 7050);
+
+                // Calm hold, fade cursor out, loop
+                setTimeout(() => { if (cursorEl) cursorEl.style.opacity = "0"; }, 9600);
+                setTimeout(runCycle, 10800);
+            };
+
+            setTimeout(runCycle, 600);
+        })();
+
+        // Corporate Collaboration Grid with 3 Multiplayer Cursors (MO 28 -> TU 29 present-day shift)
+        (function initCollabShowcase() {
+            const root = document.getElementById("mock-collab-grid");
+            const wrap = document.getElementById("mock-collab-wrap");
+            if (!root) return;
+            const days = [
+                ["FR",18,0],["SA",19,1],["SU",20,1],["MO",21,0],["TU",22,0],["WE",23,0],["TH",24,0],
+                ["FR",25,0],["SA",26,1],["SU",27,1],["MO",28,0],["TU",29,0],["WE",30,0],["TH",31,0]
+            ];
+            const tpl = `195px repeat(${days.length}, minmax(0, 1fr)) 56px`;
+            // Indices: 10 = MO 28, 11 = TU 29 (both start empty and animate live with 3 cursors)
+            const tasks = [
+                {
+                    title: "Daily Standup",
+                    cat: "Operations",
+                    accent: "#3b82f6",
+                    cells: ["y","a","r","y","y","a","y","r","y","a","","","",""]
+                },
+                {
+                    title: "Client Updates",
+                    cat: "Product",
+                    accent: "#10b981",
+                    cells: ["a","y","","a","r","y","a","y","","r","","","",""]
+                },
+                {
+                    title: "Release QA",
+                    cat: "Engineering",
+                    accent: "#a855f7",
+                    cells: ["r","","y","r","a","y","r","","y","a","","","",""]
+                }
+            ];
+
+            const bgFor = (wk) => wk === 1 ? "bg-amber-500/[0.04]" : "";
+            const lockSvg = `<svg class="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+            const cellChip = (owner, dNum, id = "") => {
+                if (!owner) return `<span ${id ? `id="${id}"` : ""} class="gp-mock-cb w-5 h-5 rounded-[5px] bg-white/[0.04] border border-white/[0.14] inline-flex items-center justify-center" title="Unchecked on Dec ${dNum}"></span>`;
+                if (owner === "y") return `<span ${id ? `id="${id}"` : ""} class="gp-mock-cb w-5 h-5 rounded-[5px] bg-blue-500 text-white text-[10px] font-black inline-flex items-center justify-center shadow-[0_0_8px_rgba(59,130,246,0.35)]" title="Checked by You (click to toggle)">✓</span>`;
+                if (owner === "a") return `<span ${id ? `id="${id}"` : ""} class="gp-mock-cb w-5 h-5 rounded-[5px] bg-emerald-500/80 text-slate-950 inline-flex items-center justify-center opacity-85 cursor-not-allowed" title="Checked by @ananya (only @ananya can edit)">${lockSvg}</span>`;
+                return `<span ${id ? `id="${id}"` : ""} class="gp-mock-cb w-5 h-5 rounded-[5px] bg-purple-500/80 text-white inline-flex items-center justify-center opacity-85 cursor-not-allowed" title="Checked by @rohan (only @rohan can edit)">${lockSvg}</span>`;
+            };
+
+            const applyCellOwner = (el, owner) => {
+                if (!el) return;
+                if (!owner) {
+                    el.className = "gp-mock-cb w-5 h-5 rounded-[5px] bg-white/[0.04] border border-white/[0.14] inline-flex items-center justify-center";
+                    el.innerHTML = "";
+                    el.style.transform = "scale(1)";
+                    return;
+                }
+                if (owner === "y") {
+                    el.className = "gp-mock-cb w-5 h-5 rounded-[5px] bg-blue-500 text-white text-[10px] font-black inline-flex items-center justify-center shadow-[0_0_10px_rgba(59,130,246,0.45)]";
+                    el.innerHTML = "✓";
+                } else if (owner === "a") {
+                    el.className = "gp-mock-cb w-5 h-5 rounded-[5px] bg-emerald-500/85 text-slate-950 inline-flex items-center justify-center opacity-90 shadow-[0_0_10px_rgba(16,185,129,0.4)]";
+                    el.innerHTML = lockSvg;
+                } else {
+                    el.className = "gp-mock-cb w-5 h-5 rounded-[5px] bg-purple-500/85 text-white inline-flex items-center justify-center opacity-90 shadow-[0_0_10px_rgba(168,85,247,0.4)]";
+                    el.innerHTML = lockSvg;
+                }
+                el.style.transform = "scale(1.14)";
+                setTimeout(() => { if (el) el.style.transform = "scale(1)"; }, 260);
+            };
+
+            const dayCounts = days.map((_, i) => tasks.reduce((acc, t) => acc + (t.cells[i] ? 1 : 0), 0));
+            const targetStyle = (v, idx) => {
+                if (v < 2) return "bg-white/[0.05] border border-white/[0.12] text-slate-400";
+                if (idx % 3 === 0) return "bg-emerald-500 text-slate-950";
+                if (idx % 3 === 1) return "bg-purple-500 text-white";
+                return "bg-blue-500 text-white";
+            };
+            const fdDays = new Set([19, 25]);
+            const baseTargetTotal = dayCounts.filter(v => v >= 2).length;
+
+            let html = `
+                <div class="grid items-center border-b border-white/[0.07] font-semibold text-[#8a8f98] text-[10px]" style="grid-template-columns:${tpl};">
+                    <div class="px-4 py-2.5 text-amber-400 font-extrabold uppercase tracking-wide flex items-center justify-between border-r border-white/[0.06] text-[10.5px]">
+                        <span>⌄ GOALS</span>
+                        <span class="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#9aa0a6] text-[9px] font-semibold normal-case">3 Tasks</span>
+                    </div>
+                    ${days.map(([lbl, num, wk]) => `<div data-collab-hdr="${num}" class="text-center py-2 leading-tight transition-all duration-500 ${wk === 1 ? "bg-amber-500/[0.05] text-amber-300/80" : "text-[#8a8f98]"}">${lbl}<br><span class="text-white font-bold">${num}</span></div>`).join("")}
+                    <div class="text-center py-2.5 border-l border-white/[0.06] text-slate-300">Total</div>
+                </div>
+                <div class="grid items-center border-b border-white/[0.06]" style="grid-template-columns:${tpl}; border-left:3px solid #eab308;">
+                    <div class="px-4 py-2.5 flex items-center justify-between border-r border-white/[0.06]">
+                        <span class="font-bold text-amber-400 flex items-center gap-1.5 text-[11.5px]"><i data-lucide="target" class="w-3.5 h-3.5"></i>Target</span>
+                        <span class="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[9.5px] font-bold">2 ⌄</span>
+                    </div>
+                    ${days.map(([, num, wk], i) => `<div data-collab-col="${num}" class="flex justify-center py-2 transition-colors duration-500 ${bgFor(wk)}"><span id="collab-tgt-${num}" class="gp-mock-cb w-5 h-5 rounded-[5px] font-bold text-[10px] flex items-center justify-center tabular-nums ${targetStyle(dayCounts[i], i)}">${dayCounts[i]}</span></div>`).join("")}
+                    <div class="text-center text-[10.5px] font-bold text-amber-400 border-l border-white/[0.06] py-2.5 tabular-nums"><span id="collab-tgt-total">${baseTargetTotal}</span><span class="text-slate-600 font-normal">/14</span></div>
+                </div>
+                <div class="grid items-center border-b border-white/[0.07]" style="grid-template-columns:${tpl}; border-left:3px solid #eab308;">
+                    <div class="px-4 py-2.5 flex items-center justify-between border-r border-white/[0.06]">
+                        <span class="font-bold text-amber-300 flex items-center gap-1.5 text-[11.5px]"><i data-lucide="sun" class="w-3.5 h-3.5"></i>Full Day</span>
+                        <span class="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-amber-300/90 text-[9px] font-bold">1 Task</span>
+                    </div>
+                    ${days.map(([, num, wk]) => `<div data-collab-col="${num}" class="flex justify-center py-2 transition-colors duration-500 ${bgFor(wk)}"><span class="w-5 h-5 rounded-[5px] inline-flex items-center justify-center text-[10px] font-black ${fdDays.has(num) ? "bg-amber-400 text-slate-950" : "bg-white/[0.04] border border-white/[0.14] text-transparent"}">✓</span></div>`).join("")}
+                    <div class="text-center text-[10.5px] font-bold text-amber-400 border-l border-white/[0.06] py-2.5 tabular-nums">${fdDays.size}<span class="text-slate-600 font-normal">/14</span></div>
+                </div>
+                ${tasks.map((task, ti) => {
+                    const total = task.cells.filter(Boolean).length;
+                    const borderB = ti < tasks.length - 1 ? "border-b border-white/[0.06]" : "";
+                    return `
+                        <div class="grid items-center ${borderB}" style="grid-template-columns:${tpl}; border-left:3px solid ${task.accent};">
+                            <div class="px-4 py-2.5 border-r border-white/[0.06] truncate">
+                                <div class="font-semibold text-white text-[11.5px] truncate">${task.title}</div>
+                                <div class="text-[9.5px] text-[#62666d]">${task.cat}</div>
+                            </div>
+                            ${days.map(([, num, wk], i) => `<div data-collab-col="${num}" class="flex justify-center py-2.5 transition-colors duration-500 ${bgFor(wk)}">${cellChip(task.cells[i], num, `collab-c-${ti}-${num}`)}</div>`).join("")}
+                            <div class="text-center text-[10.5px] font-bold text-white border-l border-white/[0.06] py-2.5 tabular-nums"><span id="collab-tot-${ti}">${total}</span><span class="text-slate-600 font-normal">/14</span></div>
+                        </div>
+                    `;
+                }).join("")}
+            `;
+            root.innerHTML = html;
+            // On mobile, scroll right so animated days 28 & 29 are immediately in view
+            if (window.innerWidth < 768 && wrap) {
+                wrap.scrollLeft = wrap.scrollWidth;
+            }
+
+            const setPresentDay = (dayNum) => {
+                root.querySelectorAll("[data-collab-hdr]").forEach(el => {
+                    const isCur = Number(el.dataset.collabHdr) === dayNum;
+                    el.classList.toggle("bg-blue-500/20", isCur);
+                    el.classList.toggle("text-blue-400", isCur);
+                    el.classList.toggle("rounded-[5px]", isCur);
+                    el.classList.toggle("ring-1", isCur);
+                    el.classList.toggle("ring-blue-500/40", isCur);
+                });
+                root.querySelectorAll("[data-collab-col]").forEach(el => {
+                    const isCur = Number(el.dataset.collabCol) === dayNum;
+                    el.classList.toggle("bg-blue-500/[0.09]", isCur);
+                });
+            };
+
+            const setTargetCell = (num, val, bg) => {
+                const el = document.getElementById(`collab-tgt-${num}`);
+                if (!el) return;
+                el.textContent = String(val);
+                if (val >= 2 && bg) {
+                    el.className = "gp-mock-cb w-5 h-5 rounded-[5px] font-bold text-[10px] flex items-center justify-center tabular-nums";
+                    el.style.backgroundColor = bg;
+                    el.style.borderColor = bg;
+                    el.style.color = bg === "#10b981" ? "#020617" : "#ffffff";
+                    el.style.boxShadow = `0 0 10px ${bg}55`;
+                } else {
+                    el.className = "gp-mock-cb w-5 h-5 rounded-[5px] font-bold text-[10px] flex items-center justify-center tabular-nums bg-white/[0.05] border border-white/[0.12] text-slate-400";
+                    el.style.backgroundColor = "";
+                    el.style.borderColor = "";
+                    el.style.color = "";
+                    el.style.boxShadow = "none";
+                }
+            };
+
+            const curY = document.getElementById("collab-cur-y");
+            const curA = document.getElementById("collab-cur-a");
+            const curR = document.getElementById("collab-cur-r");
+            const moveCur = (curEl, targetEl) => {
+                if (!curEl || !wrap || !targetEl) return;
+                const wR = wrap.getBoundingClientRect();
+                const tR = targetEl.getBoundingClientRect();
+                if (!tR.width || !tR.height) return;
+                const x = Math.round(tR.left - wR.left + tR.width / 2);
+                const y = Math.round(tR.top - wR.top + tR.height / 2);
+                curEl.style.opacity = "1";
+                curEl.style.transform = `translate(${x}px, ${y}px)`;
+            };
+
+            const c0_28 = document.getElementById("collab-c-0-28");
+            const c1_28 = document.getElementById("collab-c-1-28");
+            const c2_28 = document.getElementById("collab-c-2-28");
+            const c0_29 = document.getElementById("collab-c-0-29");
+            const c1_29 = document.getElementById("collab-c-1-29");
+            const c2_29 = document.getElementById("collab-c-2-29");
+            const tot0 = document.getElementById("collab-tot-0");
+            const tot1 = document.getElementById("collab-tot-1");
+            const tot2 = document.getElementById("collab-tot-2");
+            const tgtTot = document.getElementById("collab-tgt-total");
+            const baseCounts = tasks.map(t => t.cells.filter(Boolean).length);
+
+            const resetCollab = () => {
+                [c0_28, c1_28, c2_28, c0_29, c1_29, c2_29].forEach(c => applyCellOwner(c, ""));
+                setTargetCell(28, 0, null);
+                setTargetCell(29, 0, null);
+                if (tot0) tot0.textContent = String(baseCounts[0]);
+                if (tot1) tot1.textContent = String(baseCounts[1]);
+                if (tot2) tot2.textContent = String(baseCounts[2]);
+                if (tgtTot) tgtTot.textContent = String(baseTargetTotal);
+                setPresentDay(28);
+            };
+
+            const runCollabCycle = () => {
+                resetCollab();
+                // Phase 1: Day 28 (blue present day) — 3 teammates tick simultaneously
+                setTimeout(() => moveCur(curY, c0_28), 350);
+                setTimeout(() => moveCur(curA, c1_28), 550);
+                setTimeout(() => moveCur(curR, c2_28), 750);
+
+                setTimeout(() => { applyCellOwner(c0_28, "y"); setTargetCell(28, 1, null); if (tot0) tot0.textContent = String(baseCounts[0] + 1); }, 1150);
+                setTimeout(() => { applyCellOwner(c1_28, "a"); setTargetCell(28, 2, "#10b981"); if (tot1) tot1.textContent = String(baseCounts[1] + 1); if (tgtTot) tgtTot.textContent = String(baseTargetTotal + 1); }, 1400);
+                setTimeout(() => { applyCellOwner(c2_28, "r"); setTargetCell(28, 3, "#3b82f6"); if (tot2) tot2.textContent = String(baseCounts[2] + 1); }, 1650);
+
+                // Phase 2: Shift blue present day highlight from 28 -> 29!
+                setTimeout(() => {
+                    setPresentDay(29);
+                    moveCur(curA, c0_29);
+                    moveCur(curR, c1_29);
+                    moveCur(curY, c2_29);
+                }, 2800);
+
+                setTimeout(() => { applyCellOwner(c0_29, "a"); setTargetCell(29, 1, null); if (tot0) tot0.textContent = String(baseCounts[0] + 2); }, 3600);
+                setTimeout(() => { applyCellOwner(c1_29, "r"); setTargetCell(29, 2, "#a855f7"); if (tot1) tot1.textContent = String(baseCounts[1] + 2); if (tgtTot) tgtTot.textContent = String(baseTargetTotal + 2); }, 3900);
+                setTimeout(() => { applyCellOwner(c2_29, "y"); setTargetCell(29, 3, "#3b82f6"); if (tot2) tot2.textContent = String(baseCounts[2] + 2); }, 4200);
+
+                // Fade cursors calmly, hold, and repeat
+                setTimeout(() => {
+                    [curY, curA, curR].forEach(c => { if (c) c.style.opacity = "0"; });
+                }, 6400);
+                setTimeout(runCollabCycle, 7600);
+            };
+
+            setTimeout(runCollabCycle, 800);
+        })();
+
+        function smoothScrollToEl(id, offset = 76) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            const startY = window.pageYOffset || document.documentElement.scrollTop || 0;
+            const targetY = Math.max(0, el.getBoundingClientRect().top + startY - offset);
+            const dist = targetY - startY;
+            const duration = 680;
+            let startTime = null;
+            const easeInOutCubic = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+            const step = (ts) => {
+                if (!startTime) startTime = ts;
+                const progress = Math.min(1, (ts - startTime) / duration);
+                window.scrollTo(0, Math.round(startY + dist * easeInOutCubic(progress)));
+                if (progress < 1) requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+        }
+
+        // Smooth scroll for all in-page anchor links on the landing page
+        document.querySelectorAll('a[href^="#"]').forEach(link => {
+            if (link.hasAttribute("onclick")) return;
+            link.addEventListener("click", (e) => {
+                const targetId = (link.getAttribute("href") || "").slice(1);
+                if (!targetId || !document.getElementById(targetId)) return;
+                e.preventDefault();
+                smoothScrollToEl(targetId, 76);
+            });
+        });
+
+        // Show sticky header "Get started free" only when both hero & bottom CTAs are off-screen
+        (function initStickyHeaderCTA() {
+            const headerBtn = document.getElementById("header-cta-btn");
+            const heroBtn = document.getElementById("hero-cta-btn");
+            const bottomBtn = document.getElementById("bottom-cta-btn");
+            if (!headerBtn || !heroBtn || !bottomBtn || !("IntersectionObserver" in window)) return;
+            let heroVisible = true;
+            let bottomVisible = false;
+            const update = () => {
+                const show = !heroVisible && !bottomVisible;
+                headerBtn.style.opacity = show ? "1" : "0";
+                headerBtn.style.transform = show ? "translateY(0) scale(1)" : "translateY(-6px) scale(0.96)";
+                headerBtn.style.pointerEvents = show ? "auto" : "none";
+            };
+            const io = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.target === heroBtn) heroVisible = entry.isIntersecting;
+                    if (entry.target === bottomBtn) bottomVisible = entry.isIntersecting;
+                });
+                update();
+            }, { threshold: 0.1 });
+            io.observe(heroBtn);
+            io.observe(bottomBtn);
+        })();
+
+        // Subtle bottom-to-top spring reveal on scroll
+        (function initScrollReveal() {
+            const targets = [];
+            document.querySelectorAll("section:not(:first-of-type)").forEach(sec => {
+                sec.querySelectorAll("h2, .mock-window, .hairline-card").forEach(el => {
+                    el.classList.add("gp-reveal");
+                    targets.push(el);
+                });
+            });
+            // Also reveal the closing Problem tagline nicely
+            document.querySelectorAll("section:nth-of-type(2) p.tight-display").forEach(el => {
+                el.classList.add("gp-reveal");
+                targets.push(el);
+            });
+            if (!targets.length) return;
+
+            if (!("IntersectionObserver" in window)) {
+                targets.forEach(el => el.classList.add("gp-reveal-visible"));
+                return;
+            }
+
+            const io = new IntersectionObserver((entries) => {
+                let batchIdx = 0;
+                entries.forEach(entry => {
+                    if (!entry.isIntersecting) return;
+                    const el = entry.target;
+                    const delay = Math.min(batchIdx * 70, 280);
+                    batchIdx++;
+                    setTimeout(() => el.classList.add("gp-reveal-visible"), delay);
+                    io.unobserve(el);
+                });
+            }, { threshold: 0.12, rootMargin: "0px 0px -40px 0px" });
+
+            targets.forEach(el => io.observe(el));
+        })();
+
+        {% if current_user %}
+        window.state = window.state || { user: {{ current_user | tojson }}, activeView: "landing" };
+        window.closeAllHeaderPopovers = function (except) {
+            if (except !== "search") document.getElementById("profile-search-popover")?.classList.add("hidden");
+            if (except !== "notif") document.getElementById("notifications-popover")?.classList.add("hidden");
+            if (except !== "user") document.getElementById("landing-user-dropdown-menu")?.classList.add("hidden");
+        };
+        document.addEventListener("DOMContentLoaded", async () => {
+            if (typeof window.refreshNotifications === "function") window.refreshNotifications();
+            if (typeof window.loadCollaborations === "function") window.loadCollaborations(true);
+            try {
+                const d = new Date();
+                const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+                const res = await fetch(`/api/heatmap?year=current&task_id=all&today=${encodeURIComponent(today)}`);
+                const json = await res.json();
+                if (json && json.success && json.data) {
+                    const streak = Number(json.data.current_streak || 0);
+                    const countEl = document.getElementById("streak-counter-text");
+                    const flameEl = document.getElementById("streak-flame-icon");
+                    const titleEl = document.getElementById("streak-hover-title");
+                    const subEl = document.getElementById("streak-hover-subtitle");
+                    if (countEl) countEl.textContent = String(streak);
+                    if (streak > 0 && flameEl) flameEl.classList.replace("text-slate-400", "text-amber-400");
+                    if (titleEl) titleEl.textContent = `${streak} Streak${streak === 1 ? "" : "s"}`;
+                    if (subEl) subEl.textContent = streak > 0 ? "Keep it going! Complete your goal today." : "Now or Never! Complete your goal today.";
+                }
+            } catch (err) {}
+        });
+        {% endif %}
+
         if (window.lucide) lucide.createIcons();
     </script>
+    {% if current_user %}
+    <script src="/static/js/core/user_search.js?v=13.58"></script>
+    <script src="/static/js/collab/collab.js?v=14.90"></script>
+    {% endif %}
 </body>
 </html>

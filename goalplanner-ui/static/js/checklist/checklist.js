@@ -1094,6 +1094,16 @@ function renderMonthChecklistSection(year, month, itemsForMonth) {
                         onkeydown="onChecklistBottomKeydown(event, ${year}, ${month})"
                         class="checklist-notepad-input checklist-inline-input flex-1 min-w-0 bg-transparent text-sm text-white placeholder-slate-500 focus:outline-none"
                     >
+                    <div class="checklist-bottom-previews hidden sm:flex items-center gap-1.5 flex-shrink-0 pointer-events-none select-none opacity-40" aria-hidden="true">
+                        <span class="checklist-bottom-preview-link inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-dashed border-slate-700/80 text-[11px] text-slate-400 flex-shrink-0">
+                            <i data-lucide="link-2" class="w-3 h-3"></i>
+                            <span>Link to Grid</span>
+                        </span>
+                        <span class="checklist-bottom-preview-due inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-dashed border-slate-700/80 text-[11px] text-slate-400 flex-shrink-0">
+                            <i data-lucide="calendar-plus" class="w-3 h-3"></i>
+                            <span>Due</span>
+                        </span>
+                    </div>
                 </div>
                 ` : ""}
             </div>

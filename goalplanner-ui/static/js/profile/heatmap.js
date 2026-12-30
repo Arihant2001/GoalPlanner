@@ -902,7 +902,6 @@ async function openProfileView(username, pushHistory = true) {
             privacy: pu.privacy || {
                 show_joined: true,
                 show_views: true,
-                show_watching: true,
                 show_nationality: true
             }
         };
@@ -912,7 +911,6 @@ async function openProfileView(username, pushHistory = true) {
         const handleEl = document.getElementById("profile-username-handle");
         const sinceEl = document.getElementById("profile-member-since");
         const viewsEl = document.getElementById("profile-views-count");
-        const watchingEl = document.getElementById("profile-watching-count");
         const natTextEl = document.getElementById("profile-nationality-text");
         if (avatarEl) avatarEl.textContent = ((pu.display_name || pu.username || "U")[0] || "U").toUpperCase();
         if (nameEl) nameEl.textContent = pu.display_name || pu.username;
@@ -926,10 +924,6 @@ async function openProfileView(username, pushHistory = true) {
         if (viewsRow) viewsRow.classList.toggle("hidden", pu.profile_views === null || pu.profile_views === undefined);
         if (viewsEl) viewsEl.textContent = String(pu.profile_views ?? 0);
 
-        const watchingRow = document.getElementById("profile-watching-row");
-        if (watchingRow) watchingRow.classList.toggle("hidden", pu.watching_count === null || pu.watching_count === undefined);
-        if (watchingEl) watchingEl.textContent = String(pu.watching_count ?? 0);
-
         const natRow = document.getElementById("profile-nationality-row");
         const natVal = (pu.nationality || "").trim();
         if (natRow) natRow.classList.toggle("hidden", !isOwner && !natVal);
@@ -942,10 +936,10 @@ async function openProfileView(username, pushHistory = true) {
         const priv = pu.privacy || {};
         document.getElementById("profile-joined-lock")?.classList.toggle("hidden", !(isOwner && priv.show_joined === false));
         document.getElementById("profile-views-lock")?.classList.toggle("hidden", !(isOwner && priv.show_views === false));
-        document.getElementById("profile-watching-lock")?.classList.toggle("hidden", !(isOwner && priv.show_watching === false));
         document.getElementById("profile-nationality-lock")?.classList.toggle("hidden", !(isOwner && priv.show_nationality === false));
 
         document.getElementById("profile-edit-btn")?.classList.toggle("hidden", !isOwner);
+        document.getElementById("user-menu-btn")?.classList.toggle("gp-own-profile-active", isOwner);
         const shareBtn = document.getElementById("profile-share-btn");
         const shareLabel = document.getElementById("profile-share-label");
         if (shareBtn) {
@@ -955,7 +949,6 @@ async function openProfileView(username, pushHistory = true) {
             shareBtn.classList.toggle("px-3", !isOwner);
         }
         if (shareLabel) shareLabel.classList.toggle("hidden", isOwner);
-        document.getElementById("profile-other-streak-wrap")?.classList.toggle("hidden", isOwner);
         document.getElementById("heatmap-controls-bar")?.classList.toggle("hidden", !isOwner);
         document.getElementById("heatmap-day-details-card")?.classList.toggle("hidden", !isOwner);
 
@@ -966,13 +959,11 @@ async function openProfileView(username, pushHistory = true) {
         });
 
         const editNameInp = document.getElementById("public-edit-name");
-        const editUnameInp = document.getElementById("public-edit-username");
         if (editNameInp) editNameInp.value = pu.display_name || pu.username;
-        if (editUnameInp) editUnameInp.value = pu.username;
 
         document.title = `${pu.username} - GoalPlanner Profile`;
         if (pushHistory && window.history && window.history.pushState) {
-            window.history.pushState({ view: "profile", username: pu.username }, "", `/${encodeURIComponent(pu.username)}`);
+            window.history.pushState({ view: "profile", username: pu.username }, "", `/u/${encodeURIComponent(pu.username)}`);
         }
 
         if (typeof syncAllYearDropdowns === "function") {
@@ -992,35 +983,11 @@ async function openProfileView(username, pushHistory = true) {
     }
 }
 
-const PROFILE_NATIONALITY_TZ_MAP = {
-    "India": "IST (UTC+5:30)",
-    "United States": "EST (UTC-5)",
-    "United Kingdom": "GMT (UTC+0)",
-    "Canada": "EST (UTC-5)",
-    "Germany": "CET (UTC+1)",
-    "France": "CET (UTC+1)",
-    "Netherlands": "CET (UTC+1)",
-    "Switzerland": "CET (UTC+1)",
-    "UAE": "GST (UTC+4)",
-    "Singapore": "SGT (UTC+8)",
-    "Japan": "JST (UTC+9)",
-    "Australia": "AEST (UTC+10)",
-    "Brazil": "BRT (UTC-3)",
-    "Other": "UTC (UTC+0)"
-};
-
-function onPublicNationalityChange(nat) {
-    const preview = document.getElementById("public-edit-timezone-preview");
-    if (!preview) return;
-    const tz = nat ? (PROFILE_NATIONALITY_TZ_MAP[nat] || "UTC (UTC+0)") : "—";
-    preview.textContent = tz;
-}
-
 async function shareUserProfile() {
     const uname = (window.PROFILE_PAGE_CONFIG && window.PROFILE_PAGE_CONFIG.username)
         || (document.getElementById("profile-username-handle")?.textContent || "").replace(/^@/, "").trim();
     if (!uname) return;
-    const url = `${window.location.origin}/${encodeURIComponent(uname)}`;
+    const url = `${window.location.origin}/u/${encodeURIComponent(uname)}`;
     try {
         await navigator.clipboard.writeText(url);
         if (window.showToast) showToast("Profile link copied!", "success");
@@ -1048,15 +1015,13 @@ function openPublicEditProfileModal() {
         const cfg = window.PROFILE_PAGE_CONFIG;
         const nameEl = document.getElementById("profile-display-name");
         const nameInp = document.getElementById("public-edit-name");
-        const unameInp = document.getElementById("public-edit-username");
         const natSel = document.getElementById("public-edit-nationality");
         if (nameInp && nameEl) nameInp.value = nameEl.textContent.trim();
-        if (unameInp) unameInp.value = cfg.username || "";
         if (natSel) {
+            if (typeof window.populateCountrySelect === "function") window.populateCountrySelect(natSel);
             natSel.value = cfg.nationality || "";
             if (typeof syncCustomSelectUI === "function") syncCustomSelectUI("public-edit-nationality");
         }
-        onPublicNationalityChange(cfg.nationality || "");
         const priv = cfg.privacy || {};
         const setChk = (id, val) => {
             const el = document.getElementById(id);
@@ -1064,7 +1029,6 @@ function openPublicEditProfileModal() {
         };
         setChk("public-edit-show-joined", priv.show_joined);
         setChk("public-edit-show-views", priv.show_views);
-        setChk("public-edit-show-watching", priv.show_watching);
         setChk("public-edit-show-nationality", priv.show_nationality);
     }
     document.getElementById("public-edit-profile-modal")?.classList.remove("hidden");
@@ -1078,40 +1042,35 @@ function closePublicEditProfileModal() {
 async function submitPublicEditProfile(e) {
     e.preventDefault();
     const displayName = (document.getElementById("public-edit-name")?.value || "").trim();
-    const username = (document.getElementById("public-edit-username")?.value || "").trim();
     const nationality = document.getElementById("public-edit-nationality")?.value || "";
-    const timezone = nationality ? (PROFILE_NATIONALITY_TZ_MAP[nationality] || "UTC (UTC+0)") : "";
     const showJoined = Boolean(document.getElementById("public-edit-show-joined")?.checked);
     const showViews = Boolean(document.getElementById("public-edit-show-views")?.checked);
-    const showWatching = Boolean(document.getElementById("public-edit-show-watching")?.checked);
     const showNationality = Boolean(document.getElementById("public-edit-show-nationality")?.checked);
     const errBox = document.getElementById("public-profile-error-box");
     const btn = document.getElementById("public-edit-save-btn");
     if (errBox) errBox.classList.add("hidden");
-    if (!displayName || !/^[A-Za-z0-9._]{3,50}$/.test(username)) {
+    if (!displayName) {
         if (errBox) {
-            errBox.textContent = !displayName
-                ? "Name cannot be empty."
-                : "Username must be 3-50 characters (letters, numbers, . or _ only).";
+            errBox.textContent = "Name cannot be empty.";
             errBox.classList.remove("hidden");
         }
         return;
     }
+    const payload = {
+        display_name: displayName,
+        nationality,
+        show_joined: showJoined,
+        show_views: showViews,
+        show_nationality: showNationality
+    };
+    const unameVal = ((window.PROFILE_PAGE_CONFIG && window.PROFILE_PAGE_CONFIG.username) || (window.state && window.state.user && window.state.user.username) || "").trim();
+    if (unameVal) payload.username = unameVal;
     if (btn) btn.disabled = true;
     try {
         const res = await fetch("/api/auth/profile", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                display_name: displayName,
-                username,
-                nationality,
-                timezone,
-                show_joined: showJoined,
-                show_views: showViews,
-                show_watching: showWatching,
-                show_nationality: showNationality
-            })
+            body: JSON.stringify(payload)
         });
         const json = await res.json();
         if (json.success && json.user) {
@@ -1123,7 +1082,7 @@ async function submitPublicEditProfile(e) {
                 if (window.showToast) showToast("Profile updated successfully!", "success");
                 await openProfileView(json.user.username, true);
             } else {
-                window.location.href = `/${encodeURIComponent(json.user.username)}`;
+                window.location.href = `/u/${encodeURIComponent(json.user.username)}`;
             }
         } else if (errBox) {
             errBox.textContent = json.error || "Failed to update profile.";
@@ -1144,7 +1103,6 @@ window.openProfileView = openProfileView;
 window.openPublicEditProfileModal = openPublicEditProfileModal;
 window.closePublicEditProfileModal = closePublicEditProfileModal;
 window.submitPublicEditProfile = submitPublicEditProfile;
-window.onPublicNationalityChange = onPublicNationalityChange;
 window.shareUserProfile = shareUserProfile;
 window.onHeatmapFilterModeChange = onHeatmapFilterModeChange;
 window.populateHeatmapTaskFilter = populateHeatmapTaskFilter;

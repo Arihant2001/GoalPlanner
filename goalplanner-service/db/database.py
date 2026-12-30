@@ -8,7 +8,7 @@ from datetime import datetime, date, timedelta
 
 USERNAME_REGEX = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._-]{2,49}$")
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-RESERVED_USERNAMES = {"api", "static", "favicon.ico", "manifest.json", "robots.txt", "sitemap.xml", "privacy"}
+RESERVED_USERNAMES = {"api", "static", "favicon.ico", "manifest.json", "robots.txt", "sitemap.xml", "privacy", "tour", "grid", "checklist", "analytics", "u"}
 
 
 def validate_email(email: str) -> str:
@@ -626,7 +626,7 @@ def get_user_by_username(username):
 def get_user_by_id(user_id):
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT id, username, display_name, email, has_password, created_at FROM users WHERE id = ?", (user_id,))
+    cursor.execute("SELECT id, username, display_name, email, nationality, has_password, created_at FROM users WHERE id = ?", (user_id,))
     row = cursor.fetchone()
     conn.close()
     return dict(row) if row else None

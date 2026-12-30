@@ -118,11 +118,8 @@ def profile_overview_api(username):
         profile_views = database.record_profile_view(user["id"], viewer_key)
     else:
         profile_views = int(user.get("profile_views") or 0)
-    watching_count = database.get_profile_watching_count(user["id"])
-
     show_joined = bool(user.get("show_joined", 1))
     show_views = bool(user.get("show_views", 1))
-    show_watching = bool(user.get("show_watching", 1))
     show_nationality = bool(user.get("show_nationality", 1))
 
     return jsonify({
@@ -133,13 +130,11 @@ def profile_overview_api(username):
             "display_name": user.get("display_name") or user["username"],
             "member_since": member_since if (is_owner or show_joined) else None,
             "profile_views": profile_views if (is_owner or show_views) else None,
-            "watching_count": watching_count if (is_owner or show_watching) else None,
             "nationality": (user.get("nationality") or "") if (is_owner or show_nationality) else None,
             "timezone": (user.get("timezone") or "") if (is_owner or show_nationality) else None,
             "privacy": {
                 "show_joined": show_joined,
                 "show_views": show_views,
-                "show_watching": show_watching,
                 "show_nationality": show_nationality,
             } if is_owner else None,
             "start_year": bounds.get("start_year", datetime.now().year),
@@ -155,6 +150,18 @@ def profile_overview_api(username):
 
 
 @profile_bp.route("/<username>")
+def legacy_profile_redirect(username):
+    from flask import redirect, abort
+    clean = (username or "").strip()
+    if not clean or clean.lower() in database.RESERVED_USERNAMES or "." in clean and clean.endswith((".js", ".css", ".png", ".jpg", ".svg", ".ico", ".json")):
+        abort(404)
+    profile_user = database.get_user_by_username(clean)
+    if not profile_user:
+        abort(404)
+    return redirect(f"/u/{profile_user['username']}", code=301)
+
+
+@profile_bp.route("/u/<username>")
 def public_profile_page(username):
     if not database.USERNAME_REGEX.match(username) or username.lower() in database.RESERVED_USERNAMES:
         return render_template("profile.html", not_found=True, requested_username=username, viewer_user=_get_viewer_user()), 404
@@ -210,22 +217,17 @@ def public_profile_page(username):
         profile_views = database.record_profile_view(user["id"], viewer_key)
     else:
         profile_views = int(user.get("profile_views") or 0)
-    watching_count = database.get_profile_watching_count(user["id"])
-
     show_joined = bool(user.get("show_joined", 1))
     show_views = bool(user.get("show_views", 1))
-    show_watching = bool(user.get("show_watching", 1))
     show_nationality = bool(user.get("show_nationality", 1))
 
     profile_user["member_since"] = member_since if (is_owner or show_joined) else None
     profile_user["profile_views"] = profile_views if (is_owner or show_views) else None
-    profile_user["watching_count"] = watching_count if (is_owner or show_watching) else None
     profile_user["nationality"] = (user.get("nationality") or "") if (is_owner or show_nationality) else None
     profile_user["timezone"] = (user.get("timezone") or "") if (is_owner or show_nationality) else None
     profile_user["privacy"] = {
         "show_joined": show_joined,
         "show_views": show_views,
-        "show_watching": show_watching,
         "show_nationality": show_nationality,
     } if is_owner else None
 

@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Page Not Found - GoalPlanner</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        html, body {
+            background-color: #08090a;
+            color: #f7f8f8;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+        }
+        .gp-404-glow {
+            background-color: #08090a;
+            background-image: radial-gradient(600px circle at 50% 35%, rgba(59, 130, 246, 0.14), transparent 65%);
+        }
+        .nav-blur {
+            background: rgba(8, 9, 10, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col gp-404-glow">
+    <header class="nav-blur sticky top-0 z-40 px-3 py-2.5 sm:px-6 sm:py-3">
+        <div class="relative max-w-[1550px] mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+            <a href="/" class="order-1 flex items-center gap-2.5 sm:gap-3 hover:opacity-90 transition-opacity flex-shrink-0">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-amber-500/20 text-white font-bold flex-shrink-0">
+                    <svg class="w-5 h-5 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M 21 12 A 9 9 0 1 1 12 3"/>
+                        <path d="M 17.5 12 A 5.5 5.5 0 1 1 12 6.5"/>
+                        <line x1="20.5" y1="3.5" x2="13.4" y2="10.6"/>
+                        <circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/>
+                    </svg>
+                </div>
+                <span class="text-base sm:text-lg font-bold tracking-tight text-white">GoalPlanner</span>
+            </a>
+
+            {% if current_user %}
+            <nav class="order-3 lg:order-2 w-full lg:w-auto lg:ml-2 flex items-center text-sm font-medium" style="gap: 0.125rem;">
+                <a href="/grid" class="h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem;">
+                    Grid
+                </a>
+                <a href="/checklist" class="h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem;">
+                    Checklist
+                </a>
+                {% if current_user.is_admin %}
+                <a href="/analytics" class="h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem;">
+                    Analytics
+                </a>
+                {% endif %}
+            </nav>
+            {% endif %}
+
+            <div class="order-2 lg:order-3 flex items-center ml-auto" style="gap: 0.125rem;">
+                {% if current_user %}
+                <div id="gp-404-user-wrap" class="relative flex items-center">
+                    <button type="button" onclick="document.getElementById('gp-404-user-menu').classList.toggle('hidden'); event.stopPropagation();" class="h-9 w-9 sm:w-auto rounded-xl bg-transparent hover:bg-white/[0.1] border border-transparent hover:border-white/[0.16] text-sm text-[#f7f8f8] font-semibold transition-all flex items-center justify-center sm:justify-start gap-2 cursor-pointer" style="padding: 0 0.65rem;">
+                        <i data-lucide="user" class="w-4 h-4 text-emerald-400 flex-shrink-0"></i>
+                        <span class="hidden sm:inline font-bold text-white max-w-[120px] truncate">{{ current_user.username }}</span>
+                    </button>
+                    <div id="gp-404-user-menu" class="hidden absolute right-0 top-full mt-2 w-52 rounded-2xl bg-[#101216] border border-white/[0.14] shadow-2xl py-1.5 z-50">
+                        <a href="/u/{{ current_user.username }}" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="user" class="w-4 h-4 text-blue-400"></i>
+                            <span>Profile</span>
+                        </a>
+                        <a href="/grid?open_collab=1" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="users" class="w-4 h-4 text-indigo-400"></i>
+                            <span>Collab</span>
+                        </a>
+                        <a href="/grid?open=account" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="shield" class="w-4 h-4 text-amber-400"></i>
+                            <span>Account</span>
+                        </a>
+                        <a href="/grid?open=categories" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="palette" class="w-4 h-4 text-purple-400"></i>
+                            <span>Categories</span>
+                        </a>
+                        <a href="/grid?open=appearance" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="sliders" class="w-4 h-4 text-emerald-400"></i>
+                            <span>Appearance</span>
+                        </a>
+                        <a href="/grid?open=settings" class="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors">
+                            <i data-lucide="settings" class="w-4 h-4 text-sky-400"></i>
+                            <span>Settings</span>
+                        </a>
+                        {% if current_user.is_admin or current_user.is_dummy_session %}
+                        <button type="button" onclick="toggleAdminDummyFrom404()" class="w-full px-3.5 py-2 text-left text-xs font-medium text-amber-400 hover:bg-amber-500/10 flex items-center gap-2.5 transition-colors cursor-pointer">
+                            <i data-lucide="user-check" class="w-4 h-4 text-amber-400"></i>
+                            <span>{{ 'Back to Admin' if current_user.is_dummy_session else 'Dummy Profile' }}</span>
+                        </button>
+                        {% endif %}
+                        <div class="my-1 border-t border-white/[0.08]"></div>
+                        <button type="button" onclick="logoutFrom404()" class="w-full px-3.5 py-2 text-left text-xs font-semibold text-red-400 hover:bg-red-500/10 flex items-center gap-2.5 transition-colors cursor-pointer">
+                            <i data-lucide="log-out" class="w-4 h-4 text-red-400"></i>
+                            <span>Log out</span>
+                        </button>
+                    </div>
+                </div>
+                {% else %}
+                <a href="/" class="h-9 px-4 rounded-xl bg-[#f7f8f8] hover:bg-white text-[#08090a] text-sm font-semibold inline-flex items-center justify-center transition-all">
+                    Get Started
+                </a>
+                {% endif %}
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-1 flex items-center justify-center px-5 pb-16">
+        <div class="max-w-md w-full text-center space-y-5">
+            <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-white/[0.05] border border-white/[0.12] text-slate-300 mx-auto">
+                <i data-lucide="compass" class="w-7 h-7 text-blue-400"></i>
+            </div>
+            <div class="space-y-2">
+                <div class="text-6xl sm:text-7xl font-extrabold tracking-tight text-white leading-none">404</div>
+                <h1 class="text-xl sm:text-2xl font-semibold text-white">Page not found</h1>
+                <p class="text-sm text-[#8a8f98] leading-relaxed">
+                    The page you're looking for doesn't exist.
+                </p>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        if (window.lucide) lucide.createIcons();
+        async function toggleAdminDummyFrom404() {
+            try {
+                const res = await fetch("/api/admin/switch-dummy", { method: "POST" });
+                const json = await res.json();
+                if (json && json.success) window.location.href = "/grid";
+            } catch (e) {}
+        }
+        async function logoutFrom404() {
+            try { await fetch("/api/auth/logout", { method: "POST" }); } catch (e) {}
+            window.location.href = "/";
+        }
+        document.addEventListener("click", (e) => {
+            const wrap = document.getElementById("gp-404-user-wrap");
+            const menu = document.getElementById("gp-404-user-menu");
+            if (menu && wrap && !wrap.contains(e.target)) menu.classList.add("hidden");
+        });
+    </script>
+</body>
+</html>
