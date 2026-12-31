@@ -3545,10 +3545,10 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
         today = date.today()
     today_str = today.isoformat()
 
-    # "Current" mode (year is None): Jan 1 of current year up to today.
+    # "Current" mode (year is None): rolling past 365 days ending today.
     # Specific year mode: Jan 1 of that year up to min(Dec 31, today) (no future dates).
     if year is None:
-        start = date(today.year, 1, 1)
+        start = today - timedelta(days=364)
         end = today
         mode = "current"
     else:
@@ -3877,6 +3877,8 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
     conn.close()
     
     cur = start
+    stats_year = today.year if year is None else year
+    stats_year_prefix = f"{stats_year}-"
     
     heatmap_days = []
     total_active_days = 0
@@ -3890,15 +3892,17 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
         d_str = cur.isoformat()
         all_dates.append((cur, d_str))
         cnt = day_counts.get(d_str, 0)
-        total_completed_actions += cnt
+        if cur.year == stats_year:
+            total_completed_actions += cnt
         
         if cnt > 0:
             total_active_days += 1
-            ym_key = d_str[:7]
-            month_totals[ym_key] = month_totals.get(ym_key, 0) + cnt
-            if cnt >= max_day_count:
-                max_day_count = cnt
-                max_day_date = d_str
+            if cur.year == stats_year:
+                ym_key = d_str[:7]
+                month_totals[ym_key] = month_totals.get(ym_key, 0) + cnt
+                if cnt >= max_day_count:
+                    max_day_count = cnt
+                    max_day_date = d_str
             
         pct = round((cnt / total_tasks_target) * 100, 1) if total_tasks_target > 0 else 0
         
@@ -3951,7 +3955,9 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
             if cur_streak_run == 0:
                 cur_run_start = d_str
             cur_streak_run += 1
-            if cur_streak_run >= longest_streak:
+            # In "Current" rolling mode, count streaks that reach into the current calendar year
+            # (including streaks carrying over from late previous year, e.g. 28 Dec - 1 Jan).
+            if day_obj.year == stats_year and cur_streak_run >= longest_streak:
                 longest_streak = cur_streak_run
                 longest_streak_start = cur_run_start
                 longest_streak_end = d_str
@@ -3976,6 +3982,8 @@ def get_heatmap(user_id: int, year: int = None, task_id: int = None, today_str: 
     max_month_count = 0
     max_month_ym = None
     for ym_key, m_cnt in month_totals.items():
+        if not ym_key.startswith(stats_year_prefix):
+            continue
         if m_cnt > max_month_count or (m_cnt == max_month_count and (max_month_ym is None or ym_key > max_month_ym)):
             max_month_count = m_cnt
             max_month_ym = ym_key

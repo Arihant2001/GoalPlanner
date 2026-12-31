@@ -299,7 +299,7 @@ function renderHeatmapGrid(data, localToday) {
         }
         labelsHtml += `</div>`;
         labelsHtml += `<span class="text-[11px] leading-4 select-none opacity-0" aria-hidden="true">M</span>`;
-        labelsHtml += `<span class="text-[10px] text-slate-400 font-semibold select-none whitespace-nowrap leading-4">Completed</span>`;
+        labelsHtml += `<span class="text-[10px] text-slate-400 font-semibold select-none whitespace-nowrap leading-4">Done</span>`;
         dayLabelsEl.innerHTML = labelsHtml;
     }
 

@@ -1989,14 +1989,29 @@
                 const json = await res.json();
                 if (json && json.success && json.data) {
                     const streak = Number(json.data.current_streak || 0);
+                    const todayMet = Boolean(streak > 0 && json.data.current_streak_end === today);
+                    const isColored = streak > 0 && todayMet;
+                    const pillEl = document.getElementById("streak-pill");
                     const countEl = document.getElementById("streak-counter-text");
                     const flameEl = document.getElementById("streak-flame-icon");
                     const titleEl = document.getElementById("streak-hover-title");
                     const subEl = document.getElementById("streak-hover-subtitle");
                     if (countEl) countEl.textContent = String(streak);
-                    if (streak > 0 && flameEl) flameEl.classList.replace("text-slate-400", "text-amber-400");
-                    if (titleEl) titleEl.textContent = `${streak} Streak${streak === 1 ? "" : "s"}`;
-                    if (subEl) subEl.textContent = streak > 0 ? "Keep it going! Complete your goal today." : "Now or Never! Complete your goal today.";
+                    if (pillEl) {
+                        pillEl.classList.toggle("streak-active", isColored);
+                        pillEl.classList.toggle("text-amber-400", isColored);
+                        pillEl.classList.toggle("text-slate-400", !isColored);
+                    }
+                    if (flameEl) {
+                        flameEl.classList.toggle("text-amber-500", isColored);
+                        flameEl.classList.toggle("fill-amber-500/30", isColored);
+                        flameEl.classList.toggle("text-slate-400", !isColored);
+                    }
+                    if (titleEl) {
+                        titleEl.textContent = streak > 0 ? `${streak} Day${streak === 1 ? "" : "s"} Streak` : "0 Streaks";
+                        titleEl.className = isColored ? "text-sm font-bold text-amber-400" : "text-sm font-bold text-slate-300";
+                    }
+                    if (subEl) subEl.textContent = isColored ? "Keep it going! Today's goal met." : (streak > 0 ? "Complete today's goal to extend" : "Now or Never! Complete your goal today.");
                 }
             } catch (err) {}
         });
