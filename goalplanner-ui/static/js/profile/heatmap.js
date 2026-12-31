@@ -43,7 +43,7 @@ async function loadHeatmap(renderDOM = true) {
         if (totalActionsEl) totalActionsEl.textContent = data.total_completed_actions;
         const periodPhraseEl = document.getElementById("heatmap-period-phrase");
         if (periodPhraseEl) {
-            periodPhraseEl.textContent = yearVal === "current" ? "the past one year" : yearVal;
+            periodPhraseEl.textContent = yearVal === "current" ? "the past year" : yearVal;
         }
 
         const allTimeStreak = Number(data.all_time_longest_streak ?? data.longest_streak ?? 0);

@@ -109,10 +109,10 @@
         <!-- Heatmap Canvas / SVG Box -->
         <div id="heatmap-box-card" class="bg-slate-900 border border-slate-800 rounded-2xl pt-4 px-4 pb-1.5 sm:pt-5 sm:px-5 sm:pb-2 shadow-xl">
             <div class="mb-3">
-                <div class="flex items-center justify-between gap-2 flex-nowrap">
-                    <div class="text-xs sm:text-sm text-slate-300 font-medium leading-7 flex items-baseline flex-wrap min-w-0">
-                        <span id="stat-active-days" class="text-lg sm:text-xl font-extrabold text-white mr-1.5 leading-7">{{ stats.total_active_days if stats else 0 }}</span>
-                        <span>Active days in <span id="heatmap-period-phrase">the past one year</span></span>
+                <div class="flex items-baseline justify-between gap-2 flex-nowrap">
+                    <div class="text-xs sm:text-sm text-slate-300 font-medium flex items-baseline flex-wrap min-w-0 leading-none">
+                        <span id="stat-active-days" class="text-lg sm:text-xl font-extrabold text-white mr-1.5 leading-none">{{ stats.total_active_days if stats else 0 }}</span>
+                        <span>Active days in <span id="heatmap-period-phrase">the past year</span></span>
                     </div>
                     <div class="flex items-center gap-1 text-[11px] sm:text-xs text-slate-400 flex-shrink-0 leading-none">
                         <span class="leading-none">Less</span>
