@@ -1745,7 +1745,7 @@ function openAddSubtaskFromEditModal() {
 }
 
 function openEditTaskModal(task) {
-    _currentEditingTask = task;
+    if (typeof closeAllHeaderPopovers === "function") closeAllHeaderPopovers(null);
     _currentEditingTask = task;
     _returnToEditTaskOnCancel = null;
     const tClean = task.title.trim().toLowerCase();
@@ -4430,7 +4430,10 @@ function applyAppearancePrefs() {
     const todayTab = document.getElementById("view-tab-today");
     const streakBadge = document.getElementById("streak-header-badge");
 
-    if (todayTab) todayTab.classList.toggle("hidden", !prefs.showToday);
+    if (todayTab) {
+        todayTab.classList.toggle("hidden", !prefs.showToday);
+        todayTab.classList.toggle("flex", prefs.showToday);
+    }
     if (streakBadge) {
         streakBadge.classList.toggle("hidden", !prefs.showStreak);
         streakBadge.classList.toggle("flex", prefs.showStreak);

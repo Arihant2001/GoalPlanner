@@ -70,3 +70,14 @@ html.dark {
     --gp-active-bg: rgba(255, 255, 255, 0.08);
     --gp-active-bg-strong: rgba(255, 255, 255, 0.1);
 }
+
+/* Light-theme surface, border & interactive state tokens (Linear Crisp Light) */
+html:not(.dark) {
+    --gp-card-border: rgba(9, 9, 11, 0.10);
+    --gp-card-border-strong: rgba(9, 9, 11, 0.16);
+    --gp-ctrl-border: rgba(9, 9, 11, 0.12);
+    --gp-ctrl-border-hover: rgba(9, 9, 11, 0.22);
+    --gp-hover-bg: rgba(9, 9, 11, 0.05);
+    --gp-active-bg: rgba(9, 9, 11, 0.07);
+    --gp-active-bg-strong: rgba(9, 9, 11, 0.09);
+}

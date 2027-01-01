@@ -22,11 +22,16 @@
         }
     </script>
     <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        if (localStorage.getItem("goalplanner_theme") === "light") {
+            document.documentElement.classList.remove("dark");
+        }
+    </script>
     {% if current_user %}
     <link rel="stylesheet" href="/static/css/components.css?v=14.48">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=14.44">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=14.45">
     <link rel="stylesheet" href="/static/css/mobile.css?v=14.65">
-    <link rel="stylesheet" href="/static/css/linear_theme.css?v=14.98">
+    <link rel="stylesheet" href="/static/css/linear_theme.css?v=15.06">
     {% endif %}
     <style>
         :root {
@@ -38,6 +43,21 @@
             --text-primary: #f7f8f8;
             --text-secondary: #8a8f98;
             --text-muted: #62666d;
+        }
+
+        html:not(.dark) {
+            --bg-root: #f6f7f9;
+            --bg-surface: #ffffff;
+            --bg-elevated: #f4f4f5;
+            --border-subtle: rgba(9, 9, 11, 0.08);
+            --border-strong: rgba(9, 9, 11, 0.14);
+            --text-primary: #09090b;
+            --text-secondary: #52525b;
+            --text-muted: #71717a;
+        }
+
+        html:not(.dark) .hero-glow {
+            background: radial-gradient(60% 50% at 50% 0%, rgba(59, 130, 246, 0.07) 0%, rgba(99, 102, 241, 0.03) 40%, rgba(246, 247, 249, 0) 100%);
         }
 
         html {
@@ -135,6 +155,360 @@
             border-bottom: 1.6px solid #f7f8f8;
             transform: rotate(-45deg) translate(0.5px, -0.5px);
         }
+
+        /* ---------- Crisp Light Mode for Landing Page (Preserves Dark Showcase Frames) ---------- */
+        html:not(.dark) body {
+            background-color: #f6f7f9 !important;
+            color: #09090b !important;
+        }
+        html:not(.dark) .nav-blur {
+            background: rgba(246, 247, 249, 0.86) !important;
+            border-bottom: 1px solid rgba(9, 9, 11, 0.08) !important;
+        }
+        html:not(.dark) #landing-user-header-section:has(#landing-user-dropdown-menu:not(.hidden)) #landing-user-menu-btn {
+            background-color: rgba(9, 9, 11, 0.08) !important;
+            border-color: rgba(9, 9, 11, 0.14) !important;
+            color: #09090b !important;
+        }
+
+        /* Header, Hero, Problem, Features, Collab Copy, Heatmap Copy, CTA, Footer, Modal */
+        html:not(.dark) header .text-white,
+        html:not(.dark) header .text-\[\#f7f8f8\],
+        html:not(.dark) header .text-slate-100,
+        html:not(.dark) header .text-slate-200,
+        html:not(.dark) header .text-slate-300,
+        html:not(.dark) section h1,
+        html:not(.dark) section h2,
+        html:not(.dark) section h3,
+        html:not(.dark) section h4,
+        html:not(.dark) footer .text-white,
+        html:not(.dark) footer .text-\[\#f7f8f8\],
+        html:not(.dark) #landing-auth-modal h2,
+        html:not(.dark) #landing-auth-modal h3,
+        html:not(.dark) #landing-auth-modal .text-white,
+        html:not(.dark) #landing-auth-modal .text-\[\#f7f8f8\] {
+            color: #09090b !important;
+        }
+
+        html:not(.dark) header .text-\[\#8a8f98\],
+        html:not(.dark) section p:not(.mock-window p):not(.mock-float p),
+        html:not(.dark) footer a,
+        html:not(.dark) footer .text-\[\#8a8f98\],
+        html:not(.dark) #landing-auth-modal p,
+        html:not(.dark) #landing-auth-modal label {
+            color: #52525b !important;
+        }
+
+        html:not(.dark) header .hover\:text-white:hover,
+        html:not(.dark) footer a:hover {
+            color: #09090b !important;
+        }
+
+        /* Header nav tab hover badge effect (matches Grid/Checklist/Analytics app header) */
+        html:not(.dark) header nav a {
+            color: #52525b !important;
+        }
+        html:not(.dark) header nav a:hover {
+            background-color: rgba(9, 9, 11, 0.06) !important;
+            color: #09090b !important;
+        }
+
+        /* Crisp Light Mode for Product Showcase Windows (.mock-window & .mock-float) */
+        html:not(.dark) .mock-window {
+            background: #ffffff !important;
+            border: 1px solid rgba(9, 9, 11, 0.12) !important;
+            color: #09090b !important;
+            box-shadow: 0 28px 70px -22px rgba(9, 9, 11, 0.16), 0 0 0 1px rgba(9, 9, 11, 0.03) !important;
+        }
+        html:not(.dark) .mock-float {
+            background: #ffffff !important;
+            border: 1px solid rgba(9, 9, 11, 0.12) !important;
+            color: #09090b !important;
+            box-shadow: 0 22px 50px -16px rgba(9, 9, 11, 0.18), 0 0 0 1px rgba(9, 9, 11, 0.03) !important;
+        }
+
+        /* Mock inner dark surfaces -> crisp light surfaces */
+        html:not(.dark) .mock-window .bg-\[\#0d0f13\],
+        html:not(.dark) .mock-window .bg-\[\#0f1012\],
+        html:not(.dark) .mock-window .bg-\[\#101216\],
+        html:not(.dark) .mock-float .bg-\[\#0d0f13\],
+        html:not(.dark) .mock-float .bg-\[\#0f1012\],
+        html:not(.dark) .mock-float .bg-\[\#101216\] {
+            background-color: #fafafa !important;
+        }
+        html:not(.dark) .mock-window .bg-\[\#0a0c10\],
+        html:not(.dark) .mock-window .bg-\[\#0b0c0e\],
+        html:not(.dark) .mock-float .bg-\[\#0a0c10\],
+        html:not(.dark) .mock-float .bg-\[\#0b0c0e\] {
+            background-color: #ffffff !important;
+        }
+
+        /* Mock subtle translucent backgrounds -> light neutral tints */
+        html:not(.dark) .mock-window .bg-white\/\[0\.03\],
+        html:not(.dark) .mock-window .bg-white\/\[0\.04\],
+        html:not(.dark) .mock-window .bg-white\/\[0\.05\],
+        html:not(.dark) .mock-float .bg-white\/\[0\.03\],
+        html:not(.dark) .mock-float .bg-white\/\[0\.04\],
+        html:not(.dark) .mock-float .bg-white\/\[0\.05\] {
+            background-color: #f4f4f5 !important;
+        }
+        html:not(.dark) .mock-window .bg-white\/\[0\.06\],
+        html:not(.dark) .mock-window .bg-white\/\[0\.08\],
+        html:not(.dark) .mock-window .bg-white\/\[0\.1\],
+        html:not(.dark) .mock-float .bg-white\/\[0\.06\],
+        html:not(.dark) .mock-float .bg-white\/\[0\.08\],
+        html:not(.dark) .mock-float .bg-white\/\[0\.1\] {
+            background-color: #e9e9ec !important;
+        }
+
+        /* Mock hairline borders -> light neutral borders */
+        html:not(.dark) .mock-window [class*="border-white"],
+        html:not(.dark) .mock-float [class*="border-white"],
+        html:not(.dark) .mock-window .border-slate-700,
+        html:not(.dark) .mock-window .border-slate-800 {
+            border-color: rgba(9, 9, 11, 0.10) !important;
+        }
+        html:not(.dark) .mock-window .border-\[\#0d0f13\] {
+            border-color: #ffffff !important;
+        }
+
+        /* Mock typography -> crisp dark ink (preserve colored accents) */
+        html:not(.dark) .mock-window h1,
+        html:not(.dark) .mock-window h2,
+        html:not(.dark) .mock-window h3,
+        html:not(.dark) .mock-window h4,
+        html:not(.dark) .mock-float h1,
+        html:not(.dark) .mock-float h2,
+        html:not(.dark) .mock-float h3,
+        html:not(.dark) .mock-float h4 {
+            color: #09090b !important;
+        }
+        html:not(.dark) .mock-window .text-white:not([class*="bg-blue-"]):not([class*="bg-purple-"]):not([class*="bg-emerald-"]):not([class*="bg-green-"]):not([class*="bg-amber-"]):not([class*="bg-rose-"]):not([class*="bg-red-"]):not(.from-amber-500):not(.gp-mock-cb),
+        html:not(.dark) .mock-window .text-\[\#f7f8f8\],
+        html:not(.dark) .mock-window .text-\[\#e2e5ea\],
+        html:not(.dark) .mock-window .text-slate-100,
+        html:not(.dark) .mock-window .text-slate-200,
+        html:not(.dark) .mock-window .text-slate-300,
+        html:not(.dark) .mock-float .text-white:not([class*="bg-blue-"]):not([class*="bg-emerald-"]):not([class*="bg-amber-"]):not(.gp-mock-cb),
+        html:not(.dark) .mock-float .text-\[\#f7f8f8\],
+        html:not(.dark) .mock-float .text-\[\#e2e5ea\],
+        html:not(.dark) .mock-float .text-slate-100,
+        html:not(.dark) .mock-float .text-slate-200,
+        html:not(.dark) .mock-float .text-slate-300 {
+            color: #09090b !important;
+        }
+        html:not(.dark) .mock-window .text-\[\#8a8f98\],
+        html:not(.dark) .mock-window .text-slate-400,
+        html:not(.dark) .mock-window p,
+        html:not(.dark) .mock-float .text-\[\#8a8f98\],
+        html:not(.dark) .mock-float .text-slate-400,
+        html:not(.dark) .mock-float p {
+            color: #52525b !important;
+        }
+        html:not(.dark) .mock-window .text-\[\#62666d\],
+        html:not(.dark) .mock-window .text-slate-500,
+        html:not(.dark) .mock-float .text-\[\#62666d\],
+        html:not(.dark) .mock-float .text-slate-500 {
+            color: #71717a !important;
+        }
+
+        /* Keep checked checkboxes and colored Goal badges crisp white text on solid colors */
+        html:not(.dark) .mock-window .gp-mock-cb.text-white,
+        html:not(.dark) .mock-window .bg-blue-500,
+        html:not(.dark) .mock-window .bg-blue-600,
+        html:not(.dark) .mock-window .bg-purple-500,
+        html:not(.dark) .mock-window .bg-purple-600,
+        html:not(.dark) .mock-window .bg-emerald-500,
+        html:not(.dark) .mock-window .bg-emerald-600,
+        html:not(.dark) .mock-window .bg-amber-500,
+        html:not(.dark) .mock-window .bg-amber-600 {
+            color: #ffffff !important;
+        }
+
+        /* Subtle neutral unchecked checkboxes inside mock grid */
+        html:not(.dark) .mock-window .gp-mock-cb:not([class*="bg-blue-"]):not([class*="bg-purple-"]):not([class*="bg-emerald-"]):not([class*="bg-green-"]):not([class*="bg-amber-"]):not([class*="bg-rose-"]):not([class*="bg-slate-600"]):not([class*="bg-slate-500"]) {
+            background-color: #f4f4f5 !important;
+            border-color: rgba(9, 9, 11, 0.14) !important;
+        }
+
+        /* Subtle warm weekend tint inside light mock grid */
+        html:not(.dark) .mock-window [class*="bg-amber-500\/\[0\.0"] {
+            background-color: rgba(245, 158, 11, 0.07) !important;
+        }
+        /* Subtle blue active column highlight */
+        html:not(.dark) .mock-window [class*="bg-blue-500\/\[0\.1"],
+        html:not(.dark) .mock-window [class*="bg-blue-500\/20"] {
+            background-color: rgba(59, 130, 246, 0.12) !important;
+        }
+
+        /* Mock amber Target / Full Day label contrast in light mode */
+        html:not(.dark) .mock-window .text-amber-400,
+        html:not(.dark) .mock-window .text-amber-300 {
+            color: #d97706 !important;
+        }
+        html:not(.dark) .mock-window .from-amber-500.to-indigo-600 svg {
+            color: #fef08a !important;
+        }
+
+        /* Mock streak / profile pills in light mode */
+        html:not(.dark) .mock-window .text-emerald-400,
+        html:not(.dark) .mock-float .text-emerald-400 {
+            color: #059669 !important;
+        }
+
+        /* Mock heatmap empty cells in light mode */
+        html:not(.dark) .gp-mock-hm-cell[style*="#1a1d24"],
+        html:not(.dark) .gp-mock-hm-cell[style*="rgb(26, 29, 36)"],
+        html:not(.dark) .mock-float .bg-slate-800 {
+            background-color: #e4e4e7 !important;
+        }
+
+        /* Animated demo cursor ring visible on light canvas */
+        html:not(.dark) #mock-cursor-ring {
+            border-color: rgba(9, 9, 11, 0.55) !important;
+        }
+
+        /* Heatmap hover tooltip in light mode */
+        html:not(.dark) #heatmap-demo-tooltip {
+            background-color: #ffffff !important;
+            border-color: rgba(9, 9, 11, 0.14) !important;
+            color: #09090b !important;
+            box-shadow: 0 18px 36px -12px rgba(9, 9, 11, 0.18) !important;
+        }
+
+        /* Heatmap section bullet list & empty cells in light mode */
+        html:not(.dark) #heatmap ul,
+        html:not(.dark) #heatmap ul li {
+            color: #27272a !important;
+        }
+        html:not(.dark) #heatmap span.text-emerald-400 {
+            color: #047857 !important;
+        }
+        html:not(.dark) #heatmap span.w-2\.5.h-2\.5.rounded-sm.bg-white\/\[0\.06\],
+        html:not(.dark) #landing-heatmap-grid .bg-white\/\[0\.06\],
+        html:not(.dark) #landing-heatmap-grid .bg-white\/\[0\.05\],
+        html:not(.dark) #landing-heatmap-grid .bg-white\/\[0\.04\] {
+            background-color: #e4e4e7 !important;
+            box-shadow: inset 0 0 0 1px rgba(9, 9, 11, 0.06) !important;
+        }
+
+        /* Keep header brand logo icon crisp white/amber */
+        html:not(.dark) header .from-amber-500.to-indigo-600 {
+            color: #ffffff !important;
+        }
+        html:not(.dark) header #user-menu-btn,
+        html:not(.dark) header #current-username-display {
+            color: #09090b !important;
+        }
+
+        /* Section dividers */
+        html:not(.dark) section.border-t,
+        html:not(.dark) footer.border-t {
+            border-top-color: rgba(9, 9, 11, 0.08) !important;
+        }
+
+        /* Tour pill (Logged In) — crisp light pill with dark ink + dark 'Tour' badge */
+        html:not(.dark) .gp-tour-pill-bounce {
+            background-color: #ffffff !important;
+            border-color: rgba(9, 9, 11, 0.16) !important;
+            color: #09090b !important;
+            box-shadow: 0 8px 24px -6px rgba(9, 9, 11, 0.10) !important;
+        }
+        html:not(.dark) .gp-tour-pill-bounce:hover {
+            background-color: #f4f4f5 !important;
+            border-color: rgba(9, 9, 11, 0.28) !important;
+        }
+        html:not(.dark) .gp-tour-pill-bounce > span:first-child {
+            background-color: #09090b !important;
+            color: #ffffff !important;
+        }
+        html:not(.dark) .gp-tour-pill-bounce .gp-tour-arrow svg,
+        html:not(.dark) .gp-tour-pill-bounce .gp-tour-arrow i {
+            color: #09090b !important;
+        }
+
+        /* Primary CTA buttons ('Get started free', 'Start your Journey. It's free.') */
+        html:not(.dark) #hero-cta-btn,
+        html:not(.dark) #sticky-cta-btn,
+        html:not(.dark) button.bg-\[\#f7f8f8\],
+        html:not(.dark) a.bg-\[\#f7f8f8\] {
+            background-color: #09090b !important;
+            color: #ffffff !important;
+            box-shadow: 0 8px 24px -6px rgba(9, 9, 11, 0.25) !important;
+        }
+        html:not(.dark) #hero-cta-btn:hover,
+        html:not(.dark) #sticky-cta-btn:hover,
+        html:not(.dark) button.bg-\[\#f7f8f8\]:hover,
+        html:not(.dark) a.bg-\[\#f7f8f8\]:hover {
+            background-color: #27272a !important;
+        }
+
+        /* Secondary outline button ('See how it works') */
+        html:not(.dark) a[href="#mock-showcase-wrap"] {
+            background-color: #ffffff !important;
+            border-color: rgba(9, 9, 11, 0.14) !important;
+            color: #18181b !important;
+        }
+        html:not(.dark) a[href="#mock-showcase-wrap"]:hover {
+            background-color: #f4f4f5 !important;
+            border-color: rgba(9, 9, 11, 0.24) !important;
+        }
+
+        /* Feature / Problem / Collab cards outside mock windows */
+        html:not(.dark) section > div .bg-\[\#0f1012\]:not(.mock-window):not(.mock-float),
+        html:not(.dark) section > div .bg-white\/\[0\.03\]:not(.mock-window):not(.mock-float),
+        html:not(.dark) section > div .bg-white\/\[0\.04\]:not(.mock-window):not(.mock-float),
+        html:not(.dark) section > div .bg-white\/\[0\.015\]:not(.mock-window):not(.mock-float) {
+            background-color: #ffffff !important;
+            border-color: rgba(9, 9, 11, 0.10) !important;
+            box-shadow: 0 1px 2px rgba(9, 9, 11, 0.03) !important;
+        }
+        html:not(.dark) .mock-window .bg-white\/\[0\.03\],
+        html:not(.dark) .mock-window .bg-white\/\[0\.04\],
+        html:not(.dark) .mock-window .bg-white\/\[0\.06\],
+        html:not(.dark) .mock-float .bg-white\/\[0\.03\],
+        html:not(.dark) .mock-float .bg-white\/\[0\.04\],
+        html:not(.dark) .mock-float .bg-white\/\[0\.06\] {
+            background-color: rgba(255, 255, 255, 0.04) !important;
+            border-color: rgba(255, 255, 255, 0.08) !important;
+            box-shadow: none !important;
+        }
+
+        /* Ensure inline brand/card feature icons and strong text outside mockups are dark */
+        html:not(.dark) section .text-\[\#c7cbd1\]:not(.mock-window *):not(.mock-float *),
+        html:not(.dark) section .text-slate-300:not(.mock-window *):not(.mock-float *),
+        html:not(.dark) section .text-slate-200:not(.mock-window *):not(.mock-float *),
+        html:not(.dark) section .text-slate-100:not(.mock-window *):not(.mock-float *),
+        html:not(.dark) section .text-\[\#e2e5ea\]:not(.mock-window *):not(.mock-float *),
+        html:not(.dark) section .text-\[\#f7f8f8\]:not(.mock-window *):not(.mock-float *),
+        html:not(.dark) section .text-white:not(.mock-window *):not(.mock-float *):not(#hero-cta-btn *):not(.bg-\[\#f7f8f8\] *):not(.gp-tour-pill-bounce > span:first-child) {
+            color: #09090b !important;
+        }
+
+        /* Auth modal in light mode */
+        html:not(.dark) #landing-auth-modal > div {
+            background-color: #ffffff !important;
+            border-color: rgba(9, 9, 11, 0.12) !important;
+            color: #09090b !important;
+            box-shadow: 0 24px 60px -16px rgba(9, 9, 11, 0.22) !important;
+        }
+        html:not(.dark) #landing-auth-modal input {
+            background-color: #ffffff !important;
+            border-color: rgba(9, 9, 11, 0.14) !important;
+            color: #09090b !important;
+        }
+        html:not(.dark) #landing-login-remember {
+            border-color: rgba(9, 9, 11, 0.24) !important;
+            background-color: #ffffff !important;
+        }
+        html:not(.dark) #landing-login-remember:checked {
+            background-color: #09090b !important;
+            border-color: #09090b !important;
+        }
+        html:not(.dark) #landing-login-remember:checked::before {
+            border-left-color: #ffffff !important;
+            border-bottom-color: #ffffff !important;
+        }
     </style>
 </head>
 <body class="min-h-screen overflow-x-hidden selection:bg-blue-500/30 selection:text-white">
@@ -165,7 +539,7 @@
                 <a href="/grid" class="flex-1 lg:flex-initial h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem; font-size: 0.875rem; font-weight: 500;">
                     Grid
                 </a>
-                <a href="/checklist" class="flex-1 lg:flex-initial h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem; font-size: 0.875rem; font-weight: 500;">
+                <a id="view-tab-today" href="/checklist" class="flex-1 lg:flex-initial h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem; font-size: 0.875rem; font-weight: 500;">
                     Checklist
                 </a>
                 {% if current_user.is_admin %}
@@ -378,12 +752,12 @@
                 </div>
                 <!-- Layer 1: Main Daily Tracking Grid -->
                 <div class="mock-window rounded-2xl overflow-visible shadow-[0_32px_90px_rgba(0,0,0,0.65)]">
-                    <!-- Mock Top Bar -->
+                    <!-- Mock Top Bar (Matches Actual App Header: ghost controls, collapsed search, frameless streak) -->
                     <div class="h-12 px-4 sm:px-5 rounded-t-2xl border-b border-white/[0.07] flex items-center justify-between gap-3 bg-[#0d0f13]">
-                        <div class="flex items-center gap-2.5 min-w-0">
-                            <span class="flex items-center gap-1.5 text-xs font-semibold text-white">
-                                <span class="w-5 h-5 rounded-md bg-gradient-to-tr from-amber-500 to-indigo-600 inline-flex items-center justify-center">
-                                    <svg class="w-3 h-3 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="flex items-center gap-2 text-xs font-bold text-white tracking-tight">
+                                <span class="w-6 h-6 rounded-lg bg-gradient-to-tr from-amber-500 to-indigo-600 inline-flex items-center justify-center shadow-sm shadow-amber-500/20">
+                                    <svg class="w-3.5 h-3.5 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                         <path d="M 21 12 A 9 9 0 1 1 12 3"/>
                                         <path d="M 17.5 12 A 5.5 5.5 0 1 1 12 6.5"/>
                                         <line x1="20.5" y1="3.5" x2="13.4" y2="10.6"/>
@@ -397,38 +771,52 @@
                                 <span class="px-2.5 py-1 rounded-lg text-[#8a8f98] font-medium">Checklist</span>
                             </div>
                         </div>
-                        <div class="hidden sm:flex items-center gap-2 text-[11px] text-[#8a8f98]">
-                            <span class="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.08] text-[#8a8f98] flex items-center gap-1.5 w-36">
-                                <i data-lucide="search" class="w-3 h-3 text-[#62666d] flex-shrink-0"></i>
-                                <span class="truncate">Search profile</span>
+                        <div class="hidden sm:flex items-center gap-0.5 text-[11px] text-[#8a8f98]">
+                            <span class="w-7 h-7 rounded-lg text-[#8a8f98] flex items-center justify-center flex-shrink-0" aria-label="Search">
+                                <i data-lucide="search" class="w-3.5 h-3.5"></i>
                             </span>
-                            <span class="relative w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.08] text-slate-300 flex items-center justify-center flex-shrink-0">
+                            <span class="relative w-7 h-7 rounded-lg text-[#8a8f98] flex items-center justify-center flex-shrink-0">
                                 <i data-lucide="bell" class="w-3.5 h-3.5"></i>
-                                <span class="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-red-500"></span>
+                                <span class="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-red-500"></span>
                             </span>
-                            <span class="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.07] text-amber-400 font-semibold flex items-center gap-1 tabular-nums">
-                                <i data-lucide="flame" class="w-3 h-3"></i>
+                            <span class="h-7 px-2 rounded-lg text-amber-400 font-bold flex items-center gap-1 tabular-nums">
+                                <i data-lucide="flame" class="w-3.5 h-3.5 fill-amber-500/30"></i>
                                 <span id="mock-streak-count">16</span>
                             </span>
-                            <span class="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.07] text-slate-300 font-medium flex items-center gap-1.5">
-                                <i data-lucide="user" class="w-3 h-3 text-emerald-400"></i>
-                                team.product
+                            <span class="h-7 px-2 rounded-lg text-white font-semibold flex items-center gap-1.5">
+                                <i data-lucide="user" class="w-3.5 h-3.5 text-emerald-400"></i>
+                                <span>team.product</span>
                             </span>
                         </div>
                     </div>
 
                     <!-- Mock Grid Body -->
                     <div class="p-4 sm:p-6 md:pb-16 overflow-hidden">
-                        <div class="flex items-center justify-between mb-3.5 text-[11px]">
+                        <!-- Mock Middle Bar (Matches Actual App .gp-middle-bar) -->
+                        <div class="mb-3.5 px-2.5 py-2 rounded-xl border border-white/[0.1] bg-[#0f1012] flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
                             <div class="flex items-center gap-2">
-                                <span class="px-2.5 py-1 rounded-lg bg-white/[0.05] border border-white/[0.09] text-white font-semibold flex items-center gap-1.5">
+                                <span class="h-7 px-2.5 rounded-lg border border-white/[0.12] text-white font-semibold inline-flex items-center gap-2">
                                     My Grid <i data-lucide="chevron-down" class="w-3 h-3 text-[#8a8f98]"></i>
                                 </span>
-                                <span class="hidden sm:inline-flex px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.07] text-[#8a8f98]">December 2026</span>
-                            </div>
-                            <div class="flex items-center gap-1.5">
-                                <span class="px-2.5 py-0.5 rounded bg-blue-500/15 border border-blue-500/30 text-blue-400 font-semibold text-[10px]">Daily</span>
-                                <span class="px-2.5 py-0.5 rounded bg-white/[0.03] border border-white/[0.08] text-[#8a8f98] font-medium text-[10px]">Monthly</span>
+                                <span class="h-7 p-0.5 rounded-lg border border-white/[0.12] inline-flex items-center gap-0.5">
+                                    <span class="h-full px-2 rounded-md bg-white/[0.1] text-white font-semibold inline-flex items-center">D</span>
+                                    <span class="h-full px-2 rounded-md text-[#8a8f98] font-medium inline-flex items-center">M</span>
+                                </span>
+                                <span class="hidden sm:inline-flex items-center gap-1.5">
+                                    <span class="w-7 h-7 rounded-lg border border-white/[0.12] text-[#8a8f98] inline-flex items-center justify-center">
+                                        <i data-lucide="chevron-left" class="w-3 h-3"></i>
+                                    </span>
+                                    <span class="h-7 px-2.5 rounded-lg border border-white/[0.12] text-white font-medium inline-flex items-center gap-1.5">
+                                        December <i data-lucide="chevron-down" class="w-3 h-3 text-[#8a8f98]"></i>
+                                    </span>
+                                    <span class="h-7 px-2.5 rounded-lg border border-white/[0.12] text-white font-medium inline-flex items-center gap-1.5">
+                                        2026 <i data-lucide="chevron-down" class="w-3 h-3 text-[#8a8f98]"></i>
+                                    </span>
+                                    <span class="w-7 h-7 rounded-lg border border-white/[0.12] text-[#8a8f98] inline-flex items-center justify-center">
+                                        <i data-lucide="chevron-right" class="w-3 h-3"></i>
+                                    </span>
+                                    <span class="h-7 px-2.5 rounded-lg border border-white/[0.12] text-[#8a8f98] font-medium inline-flex items-center">Today</span>
+                                </span>
                             </div>
                         </div>
 
@@ -1980,6 +2368,17 @@
             if (except !== "user") document.getElementById("landing-user-dropdown-menu")?.classList.add("hidden");
         };
         document.addEventListener("DOMContentLoaded", async () => {
+            try {
+                const prefs = JSON.parse(localStorage.getItem("goalplanner_header_prefs") || "{}");
+                if (prefs.showToday === false) {
+                    const ct = document.getElementById("view-tab-today");
+                    if (ct) { ct.classList.add("hidden"); ct.classList.remove("flex"); }
+                }
+                if (prefs.showStreak === false) {
+                    const sb = document.getElementById("streak-header-badge");
+                    if (sb) { sb.classList.add("hidden"); sb.classList.remove("flex"); }
+                }
+            } catch (err) {}
             if (typeof window.refreshNotifications === "function") window.refreshNotifications();
             if (typeof window.loadCollaborations === "function") window.loadCollaborations(true);
             try {
@@ -2022,6 +2421,92 @@
     {% if current_user %}
     <script src="/static/js/core/user_search.js?v=13.58"></script>
     <script src="/static/js/collab/collab.js?v=14.90"></script>
+    <script>
+        (function () {
+            const landingProfileSearch = window.UserSearch
+                ? new window.UserSearch({ endpoint: "/api/users/search", limit: 8 })
+                : null;
+
+            function getActiveInput() {
+                return window.innerWidth < 640
+                    ? document.getElementById("profile-search-input-mobile")
+                    : document.getElementById("profile-search-input");
+            }
+
+            window.closeProfileSearchMenu = function () {
+                document.getElementById("profile-search-popover")?.classList.add("hidden");
+            };
+
+            window.openProfileSearchSuggestions = function () {
+                const pop = document.getElementById("profile-search-popover");
+                if (!pop) return;
+                if (typeof window.closeAllHeaderPopovers === "function") window.closeAllHeaderPopovers("search");
+                const inp = getActiveInput();
+                const val = (inp ? inp.value : "").trim();
+                const list = document.getElementById("profile-search-suggestions");
+                if (!val) {
+                    if (list) list.innerHTML = "";
+                    if (window.innerWidth >= 640) pop.classList.add("hidden");
+                    else pop.classList.remove("hidden");
+                    return;
+                }
+                pop.classList.remove("hidden");
+                window.onProfileSearchInput(val);
+            };
+
+            window.toggleProfileSearchMenu = function (event) {
+                if (event) event.stopPropagation();
+                const pop = document.getElementById("profile-search-popover");
+                if (!pop) return;
+                if (pop.classList.contains("hidden")) {
+                    window.openProfileSearchSuggestions();
+                    const inp = getActiveInput();
+                    if (inp) setTimeout(() => inp.focus(), 30);
+                } else {
+                    pop.classList.add("hidden");
+                }
+            };
+
+            window.onProfileSearchInput = function (val) {
+                const dInp = document.getElementById("profile-search-input");
+                const mInp = document.getElementById("profile-search-input-mobile");
+                if (dInp && dInp.value !== val) dInp.value = val;
+                if (mInp && mInp.value !== val) mInp.value = val;
+                const pop = document.getElementById("profile-search-popover");
+                const list = document.getElementById("profile-search-suggestions");
+                const trimmed = (val || "").trim();
+                if (!trimmed) {
+                    if (list) list.innerHTML = "";
+                    if (pop && window.innerWidth >= 640) pop.classList.add("hidden");
+                    return;
+                }
+                if (pop) pop.classList.remove("hidden");
+                if (landingProfileSearch && list) {
+                    landingProfileSearch.searchAndRender({
+                        query: trimmed,
+                        container: list,
+                        onSelect: (u) => {
+                            if (u && u.username) {
+                                window.location.href = `/u/${encodeURIComponent(u.username)}`;
+                            }
+                        }
+                    });
+                }
+            };
+
+            window.onProfileSearchKeydown = function (event) {
+                if (event.key === "Escape") {
+                    window.closeProfileSearchMenu();
+                } else if (event.key === "Enter") {
+                    const firstBtn = document.querySelector("#profile-search-suggestions button");
+                    if (firstBtn) {
+                        event.preventDefault();
+                        firstBtn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+                    }
+                }
+            };
+        })();
+    </script>
     {% endif %}
 </body>
 </html>

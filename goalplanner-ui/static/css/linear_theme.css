@@ -180,6 +180,7 @@ html.dark #checklist-sort-btn,
 html.dark #checklist-edit-btn,
 html.dark #heatmap-bar-go-to-grid-btn,
 html.dark #heatmap-go-to-grid-btn,
+html.dark #heatmap-details-today-btn,
 html.dark #analytics-post-update-btn,
 html.dark button[onclick="loadAdminAnalytics()"] {
     height: var(--gp-ctrl-h) !important;
@@ -1409,4 +1410,1243 @@ html.dark .appearance-toggle-input:checked + .appearance-switch {
 
 html.dark .appearance-toggle-input:checked + .appearance-switch::after {
     background-color: #0b0c0f !important;
+}
+
+
+/* ==========================================================================
+   GoalPlanner — Linear Crisp Light Theme (html:not(.dark))
+   Mirrors every layout behavior, spacing token, hairline border, ghost
+   header control, collapsing search icon, frameless nav tab, frameless
+   streak pill, monochrome active toggle, and high-contrast primary pill
+   from the Linear Obsidian dark theme in a crisp neutral light palette.
+   ========================================================================== */
+
+html:not(.dark) {
+    --ln-bg: #f6f7f9;
+    --ln-surface: #ffffff;
+    --ln-elevated: #f4f4f5;
+    --ln-hover: var(--gp-hover-bg);
+    --ln-border: var(--gp-card-border);
+    --ln-border-strong: var(--gp-card-border-strong);
+    --ln-text: #09090b;
+    --ln-text-secondary: #52525b;
+    --ln-text-muted: #71717a;
+    --ln-pill-bg: #09090b;
+    --ln-pill-text: #ffffff;
+}
+
+/* ---------- Canvas & Global Typography ---------- */
+html:not(.dark),
+html:not(.dark) body {
+    background-color: var(--ln-bg) !important;
+    color: var(--ln-text) !important;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+/* ---------- Top Header & Sticky Controls ---------- */
+html:not(.dark) header {
+    background-color: rgba(246, 247, 249, 0.84) !important;
+    border-bottom-color: rgba(9, 9, 11, 0.08) !important;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+}
+
+html:not(.dark) .gp-controls-wrap {
+    background-color: rgba(246, 247, 249, 0.88) !important;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+}
+
+html:not(.dark) .gp-middle-bar {
+    background-color: var(--ln-surface) !important;
+    border-color: var(--gp-card-border) !important;
+    border-radius: var(--gp-bar-radius) !important;
+    padding: var(--gp-bar-pad-y) var(--gp-bar-pad-x) !important;
+    min-height: 0 !important;
+    gap: var(--gp-bar-gap) !important;
+    box-shadow: 0 1px 2px rgba(9, 9, 11, 0.03) !important;
+}
+
+html:not(.dark) #personal-grid-card {
+    background-color: var(--ln-surface) !important;
+    border-color: var(--gp-card-border) !important;
+    border-top-color: transparent !important;
+    box-shadow: 0 1px 2px rgba(9, 9, 11, 0.03) !important;
+}
+
+html:not(.dark) #archive-grid-container {
+    background-color: var(--ln-surface) !important;
+    border-color: var(--gp-card-border) !important;
+}
+
+/* Middle bar inner controls driven by tokens.css */
+html:not(.dark) .gp-middle-bar .custom-select-trigger:not(.gp-compact-trigger),
+html:not(.dark) .gp-middle-bar .custom-select-wrapper[data-for="grid-collab-select"] .custom-select-trigger,
+html:not(.dark) .gp-middle-bar .custom-select-wrapper[data-for="matrix-month-select"] .custom-select-trigger,
+html:not(.dark) .gp-middle-bar .custom-select-wrapper[data-for="matrix-year-select"] .custom-select-trigger,
+html:not(.dark) .gp-middle-bar .custom-select-wrapper[data-for="checklist-month-select"] .custom-select-trigger,
+html:not(.dark) .gp-middle-bar .custom-select-wrapper[data-for="checklist-year-select"] .custom-select-trigger {
+    height: var(--gp-ctrl-h) !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    line-height: 1 !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    background-color: transparent !important;
+    border-color: var(--gp-ctrl-border) !important;
+    color: var(--ln-text) !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+}
+
+html:not(.dark) .gp-middle-bar .custom-select-trigger:not(.gp-compact-trigger):hover,
+html:not(.dark) .custom-select-wrapper:has(.custom-select-menu:not(.hidden)) .custom-select-trigger:not(.gp-compact-trigger),
+html:not(.dark) .custom-select-trigger:not(.gp-compact-trigger):hover {
+    background-color: var(--gp-active-bg) !important;
+    border-color: var(--gp-ctrl-border-hover) !important;
+    color: var(--ln-text) !important;
+}
+
+html:not(.dark) #grid-mode-toggle,
+html:not(.dark) #checklist-mode-toggle,
+html:not(.dark) #heatmap-filter-mode-toggle {
+    height: var(--gp-ctrl-h) !important;
+    padding: var(--gp-pill-pad) !important;
+    gap: var(--gp-pill-gap) !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    background-color: transparent !important;
+    border: 1px solid var(--gp-ctrl-border) !important;
+    box-sizing: border-box !important;
+}
+
+html:not(.dark) #grid-mode-toggle .grid-mode-btn,
+html:not(.dark) #checklist-mode-toggle .checklist-mode-btn,
+html:not(.dark) #heatmap-filter-mode-toggle .heatmap-mode-btn {
+    height: 100% !important;
+    padding: 0 var(--gp-pill-pad-x) !important;
+    border-radius: var(--gp-pill-inner-radius) !important;
+    font-size: var(--gp-ctrl-sm-font-size) !important;
+    font-weight: 600 !important;
+    color: var(--ln-text-secondary) !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+    transition: color 0.15s ease, background-color 0.15s ease !important;
+}
+
+html:not(.dark) #grid-mode-toggle .grid-mode-btn:hover:not(.active),
+html:not(.dark) #checklist-mode-toggle .checklist-mode-btn:hover:not(.active),
+html:not(.dark) #heatmap-filter-mode-toggle .heatmap-mode-btn:hover:not(.active) {
+    color: var(--ln-text) !important;
+    background-color: rgba(9, 9, 11, 0.04) !important;
+}
+
+html:not(.dark) .grid-mode-btn.active,
+html:not(.dark) .heatmap-mode-btn.active,
+html:not(.dark) .checklist-mode-btn.active,
+html:not(.dark) #grid-mode-toggle .grid-mode-btn.active,
+html:not(.dark) #checklist-mode-toggle .checklist-mode-btn.active,
+html:not(.dark) #heatmap-filter-mode-toggle .heatmap-mode-btn.active,
+html:not(.dark) #notifications-popover .notif-tab-btn.bg-blue-600 {
+    background-color: var(--gp-active-bg-strong) !important;
+    color: var(--ln-text) !important;
+    box-shadow: none !important;
+}
+
+@media (min-width: 640px) {
+    html:not(.dark) #matrix-today-btn,
+    html:not(.dark) #checklist-today-btn,
+    html:not(.dark) #heatmap-today-btn {
+        font-size: var(--gp-ctrl-font-size) !important;
+    }
+}
+
+html:not(.dark) #matrix-prev-btn,
+html:not(.dark) #matrix-next-btn,
+html:not(.dark) #checklist-prev-btn,
+html:not(.dark) #checklist-next-btn,
+html:not(.dark) #heatmap-prev-year-btn,
+html:not(.dark) #heatmap-next-year-btn {
+    height: var(--gp-ctrl-h) !important;
+    width: var(--gp-ctrl-h) !important;
+    padding: 0 !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    background-color: transparent !important;
+    border: 1px solid var(--gp-ctrl-border) !important;
+    color: var(--ln-text-secondary) !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+}
+
+html:not(.dark) #matrix-prev-btn:hover:not(:disabled),
+html:not(.dark) #matrix-next-btn:hover:not(:disabled),
+html:not(.dark) #checklist-prev-btn:hover:not(:disabled),
+html:not(.dark) #checklist-next-btn:hover:not(:disabled),
+html:not(.dark) #heatmap-prev-year-btn:hover:not(:disabled),
+html:not(.dark) #heatmap-next-year-btn:hover:not(:disabled) {
+    background-color: var(--gp-active-bg) !important;
+    border-color: var(--gp-ctrl-border-hover) !important;
+    color: var(--ln-text) !important;
+}
+
+html:not(.dark) #matrix-today-btn,
+html:not(.dark) #checklist-today-btn,
+html:not(.dark) #heatmap-today-btn,
+html:not(.dark) #collab-actions-btn,
+html:not(.dark) #checklist-sort-btn,
+html:not(.dark) #checklist-edit-btn,
+html:not(.dark) #heatmap-bar-go-to-grid-btn,
+html:not(.dark) #heatmap-go-to-grid-btn,
+html:not(.dark) #heatmap-details-today-btn,
+html:not(.dark) #analytics-post-update-btn,
+html:not(.dark) button[onclick="loadAdminAnalytics()"] {
+    height: var(--gp-ctrl-h) !important;
+    padding: 0 var(--gp-ctrl-pad-x) !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    background-color: transparent !important;
+    border: 1px solid var(--gp-ctrl-border) !important;
+    color: #18181b !important;
+    font-size: var(--gp-ctrl-sm-font-size) !important;
+    font-weight: 500 !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+}
+
+html:not(.dark) #matrix-today-btn:hover:not(:disabled),
+html:not(.dark) #checklist-today-btn:hover:not(:disabled),
+html:not(.dark) #heatmap-today-btn:hover:not(:disabled),
+html:not(.dark) #collab-actions-btn:hover,
+html:not(.dark) #checklist-sort-btn:hover,
+html:not(.dark) #checklist-edit-btn:hover,
+html:not(.dark) #heatmap-bar-go-to-grid-btn:hover,
+html:not(.dark) #heatmap-go-to-grid-btn:hover,
+html:not(.dark) #analytics-post-update-btn:hover,
+html:not(.dark) button[onclick="loadAdminAnalytics()"]:hover {
+    background-color: var(--gp-active-bg) !important;
+    border-color: var(--gp-ctrl-border-hover) !important;
+    color: var(--ln-text) !important;
+}
+
+html:not(.dark) #matrix-today-btn:disabled,
+html:not(.dark) #checklist-today-btn:disabled,
+html:not(.dark) #heatmap-today-btn:disabled {
+    color: #a1a1aa !important;
+    border-color: rgba(9, 9, 11, 0.08) !important;
+    background-color: transparent !important;
+}
+
+html:not(.dark) #heatmap-bar-go-to-grid-btn i,
+html:not(.dark) #heatmap-bar-go-to-grid-btn svg,
+html:not(.dark) #heatmap-go-to-grid-btn i,
+html:not(.dark) #heatmap-go-to-grid-btn svg,
+html:not(.dark) #heatmap-details-today-btn i,
+html:not(.dark) #heatmap-details-today-btn svg {
+    color: var(--ln-text-secondary) !important;
+}
+
+html:not(.dark) #heatmap-details-today-btn,
+html:not(.dark) #heatmap-go-to-grid-btn,
+html:not(.dark) #heatmap-bar-go-to-grid-btn {
+    color: #18181b !important;
+}
+
+html:not(.dark) #analytics-online-pill {
+    height: var(--gp-ctrl-h) !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    padding: 0 var(--gp-ctrl-pad-x) !important;
+    box-sizing: border-box !important;
+}
+
+@media (max-width: 639px) {
+    html:not(.dark) #analytics-post-update-btn,
+    html:not(.dark) button[onclick="loadAdminAnalytics()"] {
+        width: var(--gp-ctrl-h) !important;
+        padding: 0 !important;
+    }
+}
+
+/* ---------- Frameless Linear-Style Navigation Tabs (Matches Dark Mode) ---------- */
+html:not(.dark) #top-sticky-chrome header nav,
+html:not(.dark) header nav {
+    background-color: transparent !important;
+    border: 0 !important;
+    border-color: transparent !important;
+    outline: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    gap: 0.25rem !important;
+}
+
+html:not(.dark) #top-sticky-chrome header nav .view-tab:not(.hidden),
+html:not(.dark) header nav .view-tab:not(.hidden) {
+    display: inline-flex !important;
+}
+
+html:not(.dark) #top-sticky-chrome header nav .view-tab,
+html:not(.dark) header nav .view-tab {
+    position: relative;
+    align-items: center !important;
+    justify-content: center !important;
+    height: var(--gp-ctrl-h) !important;
+    line-height: 1 !important;
+    box-sizing: border-box !important;
+    background-color: transparent !important;
+    border: 0 !important;
+    border-color: transparent !important;
+    outline: none !important;
+    box-shadow: none !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    color: var(--ln-text-secondary) !important;
+    padding: 0 var(--gp-header-tab-pad-x) !important;
+    font-size: var(--gp-ctrl-font-size) !important;
+    font-weight: 500;
+    transition: color 0.15s ease, background-color 0.15s ease !important;
+}
+
+html:not(.dark) #top-sticky-chrome header nav .view-tab i,
+html:not(.dark) #top-sticky-chrome header nav .view-tab svg,
+html:not(.dark) header nav .view-tab i,
+html:not(.dark) header nav .view-tab svg {
+    display: none !important;
+}
+
+html:not(.dark) #top-sticky-chrome header nav .view-tab:hover,
+html:not(.dark) header nav .view-tab:hover {
+    color: var(--ln-text) !important;
+    background-color: var(--gp-hover-bg) !important;
+}
+
+html:not(.dark) #top-sticky-chrome header nav .view-tab.active,
+html:not(.dark) header nav .view-tab.active {
+    color: var(--ln-text) !important;
+    font-size: var(--gp-ctrl-font-size) !important;
+    font-weight: 600 !important;
+    background-color: var(--gp-active-bg) !important;
+    box-shadow: none !important;
+}
+
+html:not(.dark) #top-sticky-chrome header nav .view-tab.active:hover,
+html:not(.dark) header nav .view-tab.active:hover {
+    background-color: var(--gp-active-bg-strong) !important;
+}
+
+@media (min-width: 1024px) {
+    html:not(.dark) #top-sticky-chrome header nav,
+    html:not(.dark) header nav {
+        margin-left: var(--gp-header-nav-offset) !important;
+        gap: var(--gp-header-gap) !important;
+    }
+}
+
+/* ---------- Ghost Header Controls & Collapsing Search (Exact Dark Mode Behavior) ---------- */
+html:not(.dark) header .max-w-\[1550px\] > div:last-child {
+    display: flex;
+    align-items: center;
+    gap: var(--gp-header-gap) !important;
+}
+
+html:not(.dark) #profile-search-input {
+    height: var(--gp-ctrl-h) !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    line-height: 1 !important;
+    box-sizing: border-box !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+}
+
+@media (min-width: 640px) {
+    html:not(.dark) #profile-search-wrap > div.sm\:flex > i,
+    html:not(.dark) #profile-search-wrap > div.sm\:flex > svg {
+        width: 1rem !important;
+        height: 1rem !important;
+        left: 50% !important;
+        transform: translateX(-50%);
+        color: var(--ln-text-secondary) !important;
+        transition: left 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease !important;
+    }
+
+    html:not(.dark) #profile-search-input {
+        width: var(--gp-ctrl-h) !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+        background-color: transparent !important;
+        border-color: transparent !important;
+        color: transparent !important;
+        cursor: pointer;
+        box-shadow: none !important;
+        transition:
+            width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+            padding 0.22s ease,
+            background-color 0.2s ease,
+            border-color 0.2s ease,
+            color 0.18s ease !important;
+    }
+
+    html:not(.dark) #profile-search-input::placeholder {
+        color: transparent !important;
+        opacity: 0;
+        transition: opacity 0.18s ease, color 0.18s ease !important;
+    }
+
+    html:not(.dark) #profile-search-wrap:hover #profile-search-input,
+    html:not(.dark) #profile-search-wrap:focus-within #profile-search-input,
+    html:not(.dark) #profile-search-wrap:has(#profile-search-popover:not(.hidden)) #profile-search-input {
+        width: var(--gp-search-expanded-w) !important;
+        padding-left: 2.1rem !important;
+        padding-right: 0.75rem !important;
+        background-color: var(--ln-surface) !important;
+        border-color: var(--gp-ctrl-border) !important;
+        color: var(--ln-text) !important;
+        cursor: text;
+    }
+
+    html:not(.dark) #profile-search-wrap:hover #profile-search-input::placeholder,
+    html:not(.dark) #profile-search-wrap:focus-within #profile-search-input::placeholder,
+    html:not(.dark) #profile-search-wrap:has(#profile-search-popover:not(.hidden)) #profile-search-input::placeholder {
+        color: var(--ln-text-muted) !important;
+        opacity: 1;
+    }
+
+    html:not(.dark) #profile-search-wrap:hover > div.sm\:flex > i,
+    html:not(.dark) #profile-search-wrap:hover > div.sm\:flex > svg,
+    html:not(.dark) #profile-search-wrap:focus-within > div.sm\:flex > i,
+    html:not(.dark) #profile-search-wrap:focus-within > div.sm\:flex > svg,
+    html:not(.dark) #profile-search-wrap:has(#profile-search-popover:not(.hidden)) > div.sm\:flex > i,
+    html:not(.dark) #profile-search-wrap:has(#profile-search-popover:not(.hidden)) > div.sm\:flex > svg {
+        left: 0.75rem !important;
+        transform: translateX(0);
+        color: var(--ln-text) !important;
+    }
+}
+
+html:not(.dark) #notifications-header-btn,
+html:not(.dark) #profile-search-toggle-btn,
+html:not(.dark) #streak-pill,
+html:not(.dark) #user-header-section > button,
+html:not(.dark) #user-menu-btn {
+    background-color: transparent !important;
+    border: 1px solid transparent !important;
+    box-shadow: none !important;
+    color: var(--ln-text-secondary) !important;
+    height: var(--gp-ctrl-h) !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    line-height: 1 !important;
+    box-sizing: border-box !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    transition: background-color 0.15s ease, color 0.15s ease !important;
+}
+
+html:not(.dark) #notifications-header-btn,
+html:not(.dark) #profile-search-toggle-btn {
+    width: var(--gp-ctrl-h) !important;
+    padding: 0 !important;
+}
+
+html:not(.dark) #streak-pill {
+    padding-left: var(--gp-header-streak-pad-x) !important;
+    padding-right: var(--gp-header-streak-pad-x) !important;
+}
+
+html:not(.dark) #user-header-section > button,
+html:not(.dark) #user-menu-btn {
+    color: var(--ln-text) !important;
+    line-height: 1.4 !important;
+    padding-left: var(--gp-header-user-pad-x) !important;
+    padding-right: var(--gp-header-user-pad-x) !important;
+}
+
+html:not(.dark) #user-menu-btn:hover,
+html:not(.dark) #user-header-section:has(#user-dropdown-menu:not(.hidden)) #user-menu-btn,
+html:not(.dark) #user-header-section > #user-menu-btn.gp-own-profile-active,
+html:not(.dark) #notifications-header-wrap:has(#notifications-popover:not(.hidden)) #notifications-header-btn {
+    background-color: var(--gp-active-bg-strong) !important;
+    border-color: var(--gp-ctrl-border) !important;
+    color: var(--ln-text) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    html:not(.dark) #notifications-header-btn:hover,
+    html:not(.dark) #streak-header-badge:hover #streak-pill,
+    html:not(.dark) #user-header-section > button:hover,
+    html:not(.dark) #user-menu-btn:hover {
+        background-color: var(--gp-active-bg-strong) !important;
+        border-color: var(--gp-ctrl-border) !important;
+        color: var(--ln-text) !important;
+    }
+
+    html:not(.dark) #profile-search-toggle-btn:hover {
+        background-color: var(--gp-active-bg-strong) !important;
+        border-color: transparent !important;
+        color: var(--ln-text) !important;
+    }
+}
+
+html:not(.dark) #streak-pill.streak-active,
+html:not(.dark) #profile-other-streak-pill.streak-active {
+    background-color: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    color: #d97706 !important;
+}
+
+html:not(.dark) #streak-pill.streak-active i,
+html:not(.dark) #streak-pill.streak-active svg,
+html:not(.dark) #streak-pill.streak-active span,
+html:not(.dark) #profile-other-streak-pill.streak-active i,
+html:not(.dark) #profile-other-streak-pill.streak-active svg,
+html:not(.dark) #profile-other-streak-pill.streak-active span {
+    color: #d97706 !important;
+}
+
+html:not(.dark) #streak-header-badge:hover #streak-pill.streak-active {
+    background-color: rgba(9, 9, 11, 0.06) !important;
+    border-color: transparent !important;
+}
+
+html:not(.dark) #user-header-section {
+    border-left: none !important;
+    padding-left: 0 !important;
+}
+
+/* ---------- Primary High-Contrast Buttons (Linear Dark Pill in Light Mode) ---------- */
+html:not(.dark) #matrix-fab-add-btn {
+    background-color: var(--ln-pill-bg) !important;
+    color: var(--ln-pill-text) !important;
+    border-color: rgba(9, 9, 11, 0.12) !important;
+    box-shadow: 0 10px 28px -8px rgba(9, 9, 11, 0.35) !important;
+}
+
+@media (min-width: 640px) {
+    html:not(.dark) #matrix-fab-add-btn {
+        padding-left: var(--gp-fab-pad-l) !important;
+        padding-right: var(--gp-fab-pad-r) !important;
+        gap: var(--gp-fab-gap) !important;
+    }
+}
+
+html:not(.dark) #matrix-fab-add-btn:hover {
+    background-color: #27272a !important;
+}
+
+html:not(.dark) #matrix-fab-add-btn i,
+html:not(.dark) #matrix-fab-add-btn svg {
+    color: var(--ln-pill-text) !important;
+}
+
+html:not(.dark) #login-submit-btn,
+html:not(.dark) #task-modal button[type="submit"],
+html:not(.dark) #collab-create-btn,
+html:not(.dark) #categories-modal button[type="submit"],
+html:not(.dark) #settings-modal button[type="submit"],
+html:not(.dark) #appearance-modal button[type="submit"] {
+    background-color: var(--ln-pill-bg) !important;
+    color: var(--ln-pill-text) !important;
+    box-shadow: none !important;
+}
+
+html:not(.dark) #login-submit-btn:hover,
+html:not(.dark) #task-modal button[type="submit"]:hover,
+html:not(.dark) #collab-create-btn:hover {
+    background-color: #27272a !important;
+}
+
+/* ---------- Cards, Modals, Popovers & Notifications ---------- */
+html:not(.dark) .custom-select-menu,
+html:not(.dark) #category-filter-menu,
+html:not(.dark) #user-dropdown-menu,
+html:not(.dark) #landing-user-dropdown-menu,
+html:not(.dark) #notifications-popover,
+html:not(.dark) #profile-search-popover,
+html:not(.dark) #collab-actions-menu,
+html:not(.dark) #streak-hover-card {
+    background-color: var(--ln-surface) !important;
+    border-color: var(--ln-border-strong) !important;
+    color: var(--ln-text) !important;
+    box-shadow: 0 20px 50px -12px rgba(9, 9, 11, 0.16), 0 0 0 1px rgba(9, 9, 11, 0.04) !important;
+}
+
+/* Exact dark-mode parity for search popover (edge-to-edge rows, clipped flush scrollbar) */
+html:not(.dark) #profile-search-popover {
+    padding: 0 !important;
+    overflow: hidden !important;
+}
+
+html:not(.dark) #profile-search-popover > div.sm\:hidden {
+    padding: 0.625rem 0.625rem 0.5rem !important;
+    margin-bottom: 0 !important;
+}
+
+html:not(.dark) #profile-search-suggestions {
+    padding: 0 !important;
+    max-height: var(--gp-search-list-max-h) !important;
+    border-radius: inherit;
+}
+
+html:not(.dark) #profile-search-suggestions > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 0 !important;
+}
+
+html:not(.dark) #profile-search-suggestions .profile-search-item,
+html:not(.dark) #profile-search-suggestions button,
+html:not(.dark) #collab-member-suggestions button,
+html:not(.dark) #collab-invite-suggestions button,
+html:not(.dark) #collab-leave-admin-suggestions button {
+    border-radius: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background-color: transparent !important;
+    padding: 0.55rem 0.875rem !important;
+}
+
+html:not(.dark) #profile-search-suggestions .profile-search-item:hover,
+html:not(.dark) #profile-search-suggestions button:hover,
+html:not(.dark) #collab-member-suggestions button:hover,
+html:not(.dark) #collab-invite-suggestions button:hover,
+html:not(.dark) #collab-leave-admin-suggestions button:hover {
+    background-color: var(--gp-hover-bg) !important;
+    border: 0 !important;
+    box-shadow: none !important;
+}
+
+html:not(.dark) #collab-member-suggestions,
+html:not(.dark) #collab-invite-suggestions,
+html:not(.dark) #collab-leave-admin-suggestions {
+    background-color: #ffffff !important;
+    border-color: var(--ln-border-strong) !important;
+    border-radius: var(--gp-bar-radius, 0.75rem) !important;
+    padding: 0 !important;
+    box-shadow: 0 20px 50px -12px rgba(9, 9, 11, 0.16), 0 0 0 1px rgba(9, 9, 11, 0.04) !important;
+}
+html:not(.dark) #collab-member-suggestions > :not([hidden]) ~ :not([hidden]),
+html:not(.dark) #collab-invite-suggestions > :not([hidden]) ~ :not([hidden]),
+html:not(.dark) #collab-leave-admin-suggestions > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 0 !important;
+    border-top-width: 0 !important;
+}
+
+html:not(.dark) #notifications-popover button:not(.notif-tab-btn) {
+    border: 0 !important;
+    box-shadow: none !important;
+    background-color: transparent !important;
+}
+
+html:not(.dark) #category-filter-menu .custom-scrollbar {
+    border-radius: inherit;
+}
+
+html:not(.dark) #notifications-list {
+    border-radius: 0 !important;
+}
+
+html:not(.dark) .custom-select-option {
+    border-radius: 0 !important;
+}
+
+html:not(.dark) .custom-select-option.selected {
+    background-color: var(--gp-active-bg) !important;
+    color: var(--ln-text) !important;
+    font-weight: 600 !important;
+}
+
+html:not(.dark) .custom-select-option .custom-select-check {
+    display: none !important;
+}
+
+/* Mobile-only: floating frameless search bar (light-mode parity with dark mode) */
+@media (max-width: 639px) {
+    html:not(.dark) #profile-search-wrap:has(#profile-search-popover:not(.hidden)) #profile-search-mobile-btn {
+        background-color: var(--gp-active-bg-strong) !important;
+        border-color: var(--gp-ctrl-border) !important;
+        outline: none !important;
+        box-shadow: none !important;
+        color: var(--ln-text) !important;
+    }
+
+    html:not(.dark) #profile-search-popover {
+        left: 0.75rem !important;
+        right: 0.75rem !important;
+        top: 3.75rem !important;
+        width: auto !important;
+        max-width: none !important;
+        background-color: transparent !important;
+        border: 0 !important;
+        box-shadow: none !important;
+        overflow: visible !important;
+        animation: gpMobileSearchIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    html:not(.dark) #profile-search-popover > div.sm\:hidden {
+        padding: 0 !important;
+        margin-bottom: 0 !important;
+    }
+
+    html:not(.dark) #profile-search-popover > div.sm\:hidden > i,
+    html:not(.dark) #profile-search-popover > div.sm\:hidden > svg {
+        color: var(--ln-text-secondary) !important;
+        left: 0.875rem !important;
+        transition: color 0.15s ease !important;
+    }
+
+    html:not(.dark) #profile-search-popover > div.sm\:hidden:focus-within > i,
+    html:not(.dark) #profile-search-popover > div.sm\:hidden:focus-within > svg {
+        color: var(--ln-text) !important;
+    }
+
+    html:not(.dark) #profile-search-input-mobile {
+        height: 2.5rem !important;
+        padding-left: 2.35rem !important;
+        padding-right: 0.875rem !important;
+        border-radius: var(--gp-ctrl-radius) !important;
+        background-color: #ffffff !important;
+        border: 1px solid var(--gp-ctrl-border) !important;
+        color: var(--ln-text) !important;
+        box-shadow: 0 16px 36px -10px rgba(9, 9, 11, 0.16) !important;
+        transition: border-color 0.18s ease, box-shadow 0.18s ease !important;
+    }
+
+    html:not(.dark) #profile-search-input-mobile:focus {
+        border-color: rgba(9, 9, 11, 0.28) !important;
+        box-shadow: 0 16px 36px -10px rgba(9, 9, 11, 0.18), 0 0 0 1px rgba(9, 9, 11, 0.08) !important;
+    }
+
+    html:not(.dark) #profile-search-suggestions:not(:empty) {
+        margin-top: 0.5rem !important;
+        background-color: #ffffff !important;
+        border: 1px solid var(--gp-card-border) !important;
+        border-radius: var(--gp-bar-radius) !important;
+        box-shadow: 0 20px 50px -12px rgba(9, 9, 11, 0.18) !important;
+        overflow-y: auto !important;
+        animation: gpMobileSearchIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+}
+
+/* Dropdown & popover items (user menu, landing user menu, search results, custom selects) */
+html:not(.dark) #user-dropdown-menu a,
+html:not(.dark) #user-dropdown-menu button:not(.text-red-400):not(.text-amber-400),
+html:not(.dark) #landing-user-dropdown-menu a,
+html:not(.dark) #landing-user-dropdown-menu button:not(.text-red-400):not(.text-amber-400),
+html:not(.dark) .custom-select-menu .custom-select-option,
+html:not(.dark) .custom-select-menu button {
+    color: #18181b !important;
+}
+
+html:not(.dark) #user-dropdown-menu a:hover,
+html:not(.dark) #user-dropdown-menu button:not(.text-red-400):not(.text-amber-400):hover,
+html:not(.dark) #landing-user-dropdown-menu a:hover,
+html:not(.dark) #landing-user-dropdown-menu button:not(.text-red-400):not(.text-amber-400):hover,
+html:not(.dark) #profile-search-suggestions button:hover,
+html:not(.dark) .custom-select-menu .custom-select-option:hover,
+html:not(.dark) .custom-select-menu button:hover {
+    background-color: var(--gp-hover-bg) !important;
+    color: var(--ln-text) !important;
+}
+
+html:not(.dark) #user-dropdown-menu .border-t,
+html:not(.dark) #landing-user-dropdown-menu .border-t,
+html:not(.dark) #notifications-popover .border-b,
+html:not(.dark) #notifications-list > * + * {
+    border-color: rgba(9, 9, 11, 0.08) !important;
+}
+
+/* Search suggestions (rendered by shared UserSearch) */
+html:not(.dark) #profile-search-suggestions button .text-white {
+    color: var(--ln-text) !important;
+}
+html:not(.dark) #profile-search-suggestions button .text-slate-400 {
+    color: var(--ln-text-secondary) !important;
+}
+html:not(.dark) #profile-search-input-mobile {
+    background-color: #f4f4f5 !important;
+    border-color: var(--gp-ctrl-border) !important;
+    color: var(--ln-text) !important;
+}
+
+/* Streak hover card text */
+html:not(.dark) #streak-hover-card #streak-hover-title:not(.text-amber-400) {
+    color: var(--ln-text) !important;
+}
+html:not(.dark) #streak-hover-card #streak-hover-subtitle {
+    color: var(--ln-text-secondary) !important;
+}
+html:not(.dark) #streak-hover-card #streak-hover-icon-wrap {
+    background-color: #f4f4f5 !important;
+}
+
+/* Task modal Active Period container in light mode */
+html:not(.dark) #task-range-group > div {
+    background-color: #f4f4f5 !important;
+    border-color: var(--gp-card-border) !important;
+}
+html:not(.dark) #task-range-group span.text-slate-400 {
+    color: var(--ln-text-secondary) !important;
+}
+
+/* ---------- Universal Crisp Light Mode for ALL Modals & Popups ---------- */
+html:not(.dark) [id$="-modal"].fixed.inset-0 {
+    background-color: rgba(9, 9, 11, 0.32) !important;
+}
+
+html:not(.dark) [id$="-modal"] > div {
+    background-color: #ffffff !important;
+    border-color: var(--ln-border-strong) !important;
+    color: var(--ln-text) !important;
+    box-shadow: 0 24px 64px -16px rgba(9, 9, 11, 0.22), 0 0 0 1px rgba(9, 9, 11, 0.04) !important;
+}
+
+/* All nested dark slate/white-alpha boxes inside ANY modal -> soft light surface */
+html:not(.dark) [id$="-modal"] [class*="bg-slate-950"],
+html:not(.dark) [id$="-modal"] [class*="bg-slate-900"],
+html:not(.dark) [id$="-modal"] [class*="bg-slate-800"],
+html:not(.dark) [id$="-modal"] [class*="bg-white/["],
+html:not(.dark) [id$="-modal"] .bg-\[\#0f1012\],
+html:not(.dark) [id$="-modal"] .bg-\[\#0b0c0e\],
+html:not(.dark) [id$="-modal"] .bg-\[\#101216\],
+html:not(.dark) [id$="-modal"] .bg-\[\#14161a\] {
+    background-color: #f4f4f5 !important;
+}
+
+/* Modal input & dropdown trigger surfaces stay crisp pure white inside nested grey boxes */
+html:not(.dark) [id$="-modal"] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+html:not(.dark) [id$="-modal"] textarea,
+html:not(.dark) [id$="-modal"] select,
+html:not(.dark) [id$="-modal"] .custom-select-trigger {
+    background-color: #ffffff !important;
+    border-color: var(--gp-ctrl-border) !important;
+    color: var(--ln-text) !important;
+}
+
+/* Modal borders & dividers */
+html:not(.dark) [id$="-modal"] [class*="border-slate-800"],
+html:not(.dark) [id$="-modal"] [class*="border-slate-700"],
+html:not(.dark) [id$="-modal"] [class*="border-white/"] {
+    border-color: var(--gp-card-border) !important;
+}
+
+/* Modal typography (preserve semantic red/amber/emerald/purple/blue labels & white text on solid buttons) */
+html:not(.dark) [id$="-modal"] .text-white:not([class*="bg-blue-"]):not([class*="bg-red-"]):not([class*="bg-rose-"]):not([class*="bg-emerald-"]):not([class*="bg-green-"]):not([class*="bg-amber-"]):not([class*="bg-indigo-"]):not([class*="bg-purple-"]):not([type="submit"]),
+html:not(.dark) [id$="-modal"] .text-slate-100,
+html:not(.dark) [id$="-modal"] .text-slate-200,
+html:not(.dark) [id$="-modal"] .text-slate-300 {
+    color: #18181b !important;
+}
+
+html:not(.dark) [id$="-modal"] .text-slate-400 {
+    color: #52525b !important;
+}
+
+html:not(.dark) [id$="-modal"] .text-slate-500 {
+    color: #71717a !important;
+}
+
+/* Task / Subtask switcher inside Add Task modal — matches frameless header tabs */
+html:not(.dark) #task-modal div:has(> #type-btn-main) {
+    background-color: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    gap: 0.25rem !important;
+}
+
+html:not(.dark) #type-btn-main,
+html:not(.dark) #type-btn-subtask {
+    background-color: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    color: var(--ln-text-secondary) !important;
+    font-weight: 500 !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    transition: color 0.15s ease, background-color 0.15s ease !important;
+}
+
+html:not(.dark) #type-btn-main:hover,
+html:not(.dark) #type-btn-subtask:hover {
+    background-color: var(--gp-hover-bg) !important;
+    color: var(--ln-text) !important;
+}
+
+html:not(.dark) #type-btn-main.bg-white\/\[0\.08\],
+html:not(.dark) #type-btn-subtask.bg-white\/\[0\.08\],
+html:not(.dark) #type-btn-main.text-white,
+html:not(.dark) #type-btn-subtask.text-white {
+    background-color: var(--gp-active-bg-strong) !important;
+    color: var(--ln-text) !important;
+    font-weight: 600 !important;
+}
+
+/* Appearance modal theme switcher (System / Light / Dark) — matches frameless header tab tiles */
+html:not(.dark) div:has(> #theme-opt-system),
+html.dark div:has(> #theme-opt-system) {
+    background-color: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    gap: 0.25rem !important;
+}
+html.dark #theme-opt-system,
+html.dark #theme-opt-light,
+html.dark #theme-opt-dark {
+    background-color: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    transition: color 0.15s ease, background-color 0.15s ease !important;
+}
+html.dark #theme-opt-system:hover:not(.active),
+html.dark #theme-opt-light:hover:not(.active),
+html.dark #theme-opt-dark:hover:not(.active) {
+    background-color: var(--gp-hover-bg) !important;
+    color: var(--ln-text) !important;
+}
+html.dark #theme-opt-system.active,
+html.dark #theme-opt-light.active,
+html.dark #theme-opt-dark.active {
+    background-color: var(--gp-active-bg-strong) !important;
+    color: #ffffff !important;
+    font-weight: 600 !important;
+}
+html.dark #theme-opt-system.active:hover,
+html.dark #theme-opt-light.active:hover,
+html.dark #theme-opt-dark.active:hover {
+    background-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+html:not(.dark) #theme-opt-system,
+html:not(.dark) #theme-opt-light,
+html:not(.dark) #theme-opt-dark {
+    background-color: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    border-radius: var(--gp-ctrl-radius) !important;
+    color: var(--ln-text-secondary) !important;
+    font-weight: 500 !important;
+    transition: color 0.15s ease, background-color 0.15s ease !important;
+}
+html:not(.dark) #theme-opt-system:hover:not(.active),
+html:not(.dark) #theme-opt-light:hover:not(.active),
+html:not(.dark) #theme-opt-dark:hover:not(.active) {
+    background-color: var(--gp-hover-bg) !important;
+    color: var(--ln-text) !important;
+}
+html:not(.dark) #theme-opt-system.active,
+html:not(.dark) #theme-opt-light.active,
+html:not(.dark) #theme-opt-dark.active {
+    background-color: var(--gp-active-bg-strong) !important;
+    color: var(--ln-text) !important;
+    font-weight: 600 !important;
+    box-shadow: none !important;
+}
+html:not(.dark) #theme-opt-system.active:hover,
+html:not(.dark) #theme-opt-light.active:hover,
+html:not(.dark) #theme-opt-dark.active:hover {
+    background-color: rgba(9, 9, 11, 0.12) !important;
+}
+html:not(.dark) #theme-opt-system.active svg,
+html:not(.dark) #theme-opt-light.active svg,
+html:not(.dark) #theme-opt-dark.active svg,
+html:not(.dark) #theme-opt-system.active i,
+html:not(.dark) #theme-opt-light.active i,
+html:not(.dark) #theme-opt-dark.active i {
+    color: var(--ln-text) !important;
+}
+
+/* Modal primary submit buttons stay high-contrast monochrome dark; disabled stays soft light neutral */
+html:not(.dark) [id$="-modal"] button[type="submit"]:not(:disabled) {
+    background-color: #09090b !important;
+    color: #ffffff !important;
+}
+html:not(.dark) [id$="-modal"] button[type="submit"]:not(:disabled):hover {
+    background-color: #27272a !important;
+}
+html:not(.dark) [id$="-modal"] button[type="submit"]:disabled,
+html:not(.dark) [id$="-modal"] button:disabled {
+    background-color: #e4e4e7 !important;
+    color: #a1a1aa !important;
+    border-color: transparent !important;
+    opacity: 1 !important;
+}
+
+html:not(.dark) #notifications-popover div:has(> .notif-tab-btn) {
+    background-color: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    gap: var(--gp-header-gap) !important;
+}
+
+html:not(.dark) #notifications-popover .notif-tab-btn {
+    border-radius: 0.55rem !important;
+    padding: 0.35rem 0.65rem !important;
+    background-color: transparent !important;
+    color: var(--ln-text-secondary) !important;
+    box-shadow: none !important;
+}
+
+html:not(.dark) #notifications-popover .notif-tab-btn:hover:not(.bg-blue-600) {
+    color: var(--ln-text) !important;
+    background-color: var(--gp-hover-bg) !important;
+}
+
+/* ---------- Inputs (Neutral Hairline Focus — exclude transparent inline inputs like Checklist rows) ---------- */
+html:not(.dark) input:not([type="checkbox"]):not([type="radio"]):not(.bg-transparent):not(.checklist-inline-input):not(#profile-search-input),
+html:not(.dark) textarea:not(.bg-transparent),
+html:not(.dark) select:not(.bg-transparent) {
+    background-color: var(--ln-surface) !important;
+    border-color: var(--gp-ctrl-border) !important;
+    color: var(--ln-text) !important;
+}
+
+html:not(.dark) input:not([type="checkbox"]):not([type="radio"]):not(.bg-transparent):not(.checklist-inline-input):not(#profile-search-input):focus,
+html:not(.dark) textarea:not(.bg-transparent):focus {
+    border-color: rgba(9, 9, 11, 0.35) !important;
+    outline: none !important;
+    box-shadow: 0 0 0 2px rgba(9, 9, 11, 0.06) !important;
+}
+
+html:not(.dark) .checklist-row input,
+html:not(.dark) .checklist-bottom-row input,
+html:not(.dark) .checklist-row input:focus,
+html:not(.dark) .checklist-bottom-row input:focus {
+    background-color: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+
+/* ---------- Checklist Row Buttons & Hover States (Light Mode) ---------- */
+html:not(.dark) .checklist-row .checklist-row-action {
+    background-color: transparent !important;
+    color: #52525b !important;
+    border-color: transparent !important;
+    transition: background-color 0.15s ease, color 0.15s ease !important;
+}
+html:not(.dark) .checklist-row .checklist-row-action:hover {
+    background-color: rgba(9, 9, 11, 0.07) !important;
+    color: #09090b !important;
+}
+html:not(.dark) .checklist-row .checklist-row-action[onclick*="deleteChecklistItem"]:hover {
+    background-color: rgba(220, 38, 38, 0.10) !important;
+    color: #dc2626 !important;
+}
+
+/* Dashed 'Link to Grid' and 'Due' buttons inside checklist rows */
+html:not(.dark) .checklist-row button.border-dashed {
+    background-color: transparent !important;
+    border-color: rgba(9, 9, 11, 0.18) !important;
+    color: #52525b !important;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
+}
+html:not(.dark) .checklist-row button.border-dashed:hover {
+    background-color: rgba(9, 9, 11, 0.05) !important;
+    border-style: solid !important;
+    border-color: rgba(9, 9, 11, 0.28) !important;
+    color: #09090b !important;
+}
+
+/* ---------- Goal Count Boxes & Subtle Borders ---------- */
+html:not(.dark) .goal-count-box:not(.achieved) {
+    background-color: #f4f4f5 !important;
+    border-color: rgba(9, 9, 11, 0.12) !important;
+    color: #3f3f46 !important;
+}
+
+/* ---------- Neutral Monochrome Toggle Switches in Appearance Modal ---------- */
+html:not(.dark) .appearance-toggle-input:checked + .appearance-switch {
+    background-color: #09090b !important;
+}
+
+html:not(.dark) .appearance-toggle-input:checked + .appearance-switch::after {
+    background-color: #ffffff !important;
+}
+
+/* ---------- Subtle Scrollbars (Light Mode) ---------- */
+html:not(.dark) .custom-scrollbar::-webkit-scrollbar-thumb {
+    background-color: rgba(9, 9, 11, 0.18) !important;
+}
+
+html:not(.dark) .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(9, 9, 11, 0.30) !important;
+}
+
+/* ---------- Analytics Page Readability (Light Mode) ---------- */
+html:not(.dark) #view-analytics h3,
+html:not(.dark) #view-analytics h4,
+html:not(.dark) #view-analytics .text-slate-100,
+html:not(.dark) #view-analytics .text-slate-200,
+html:not(.dark) #view-analytics .text-slate-300,
+html:not(.dark) #view-analytics td .text-white,
+html:not(.dark) #view-analytics tbody td:first-child {
+    color: #09090b !important;
+}
+
+html:not(.dark) #view-analytics thead th {
+    color: #52525b !important;
+}
+
+html:not(.dark) #view-analytics .text-slate-400,
+html:not(.dark) #view-analytics .text-slate-500 {
+    color: #52525b !important;
+}
+
+html:not(.dark) #analytics-online-pill {
+    background-color: rgba(16, 185, 129, 0.08) !important;
+    border-color: rgba(5, 150, 105, 0.25) !important;
+    color: #065f46 !important;
+}
+html:not(.dark) #analytics-online-pill span,
+html:not(.dark) #analytics-online-pill strong {
+    color: #065f46 !important;
+}
+
+html:not(.dark) #view-analytics svg line {
+    stroke: rgba(9, 9, 11, 0.08) !important;
+}
+
+/* Analytics range buttons (5D / 1M / 6M / YTD / 1Y / MAX) — match frameless header tabs */
+html:not(.dark) #view-analytics button[onclick^="setAnalyticsChartRange"] {
+    background-color: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    color: var(--ln-text-secondary) !important;
+    font-weight: 500 !important;
+    border-radius: 0.6rem !important;
+    transition: color 0.15s ease, background-color 0.15s ease !important;
+}
+html:not(.dark) #view-analytics button[onclick^="setAnalyticsChartRange"]:hover {
+    background-color: var(--gp-hover-bg) !important;
+    color: var(--ln-text) !important;
+}
+html:not(.dark) #view-analytics button[onclick^="setAnalyticsChartRange"].bg-slate-800 {
+    background-color: var(--gp-active-bg-strong) !important;
+    color: var(--ln-text) !important;
+    font-weight: 600 !important;
+}
+
+/* ---------- Profile Page Readability (Light Mode — covers #view-profile & standalone profile.html) ---------- */
+html:not(.dark) #view-profile .text-white:not([class*="bg-blue-"]):not([class*="bg-indigo-"]):not([class*="bg-emerald-"]):not([class*="bg-amber-"]):not([class*="bg-purple-"]):not([class*="bg-red-"]):not(.from-amber-500),
+html:not(.dark) #profile-page-root .text-white:not([class*="bg-blue-"]):not([class*="bg-indigo-"]):not([class*="bg-emerald-"]):not([class*="bg-amber-"]):not([class*="bg-purple-"]):not([class*="bg-red-"]):not(.from-amber-500),
+html:not(.dark) #view-profile .text-slate-100,
+html:not(.dark) #profile-page-root .text-slate-100,
+html:not(.dark) #view-profile .text-slate-200,
+html:not(.dark) #profile-page-root .text-slate-200,
+html:not(.dark) #view-profile .text-slate-300,
+html:not(.dark) #profile-page-root .text-slate-300,
+html:not(.dark) #view-profile h1,
+html:not(.dark) #profile-page-root h1,
+html:not(.dark) #view-profile h2,
+html:not(.dark) #profile-page-root h2,
+html:not(.dark) #view-profile h3,
+html:not(.dark) #profile-page-root h3,
+html:not(.dark) #view-profile h4,
+html:not(.dark) #profile-page-root h4 {
+    color: #09090b !important;
+}
+
+html:not(.dark) #view-profile .text-slate-400,
+html:not(.dark) #profile-page-root .text-slate-400,
+html:not(.dark) #view-profile .text-slate-500,
+html:not(.dark) #profile-page-root .text-slate-500 {
+    color: #52525b !important;
+}
+
+/* Keep Edit Profile & Copy Link buttons crisp Linear outline controls (no heavy dark slate block) */
+html:not(.dark) #view-profile button.bg-slate-800,
+html:not(.dark) #profile-page-root button.bg-slate-800,
+html:not(.dark) #view-profile a.bg-slate-800,
+html:not(.dark) #profile-page-root a.bg-slate-800,
+html:not(.dark) #profile-edit-btn,
+html:not(.dark) #profile-copy-link-btn {
+    background-color: transparent !important;
+    border: 1px solid var(--gp-ctrl-border) !important;
+    color: #18181b !important;
+    box-shadow: none !important;
+}
+html:not(.dark) #view-profile button.bg-slate-800:hover,
+html:not(.dark) #profile-page-root button.bg-slate-800:hover,
+html:not(.dark) #profile-edit-btn:hover,
+html:not(.dark) #profile-copy-link-btn:hover {
+    background-color: var(--gp-active-bg) !important;
+    border-color: var(--gp-ctrl-border-hover) !important;
+    color: #09090b !important;
+}
+
+/* Profile card & stat cards subtle hairline borders in light mode */
+html:not(.dark) #view-profile .bg-slate-900,
+html:not(.dark) #profile-page-root .bg-slate-900,
+html:not(.dark) #view-profile .bg-slate-900\/80,
+html:not(.dark) #profile-page-root .bg-slate-900\/80,
+html:not(.dark) #view-profile .bg-slate-900\/60,
+html:not(.dark) #profile-page-root .bg-slate-900\/60 {
+    background-color: #ffffff !important;
+    border-color: var(--gp-card-border) !important;
+    box-shadow: 0 1px 2px rgba(9, 9, 11, 0.03) !important;
+}
+
+/* ---------- Toast Notifications Readability (Light Mode) ---------- */
+html:not(.dark) #toast-container > div {
+    background-color: #ffffff !important;
+    box-shadow: 0 14px 32px -10px rgba(9, 9, 11, 0.18), 0 0 0 1px rgba(9, 9, 11, 0.04) !important;
+}
+html:not(.dark) #toast-container > div.text-emerald-300,
+html:not(.dark) #toast-container > div.text-emerald-400 {
+    color: #047857 !important;
+    border-color: rgba(5, 150, 105, 0.30) !important;
+}
+html:not(.dark) #toast-container > div.text-red-300,
+html:not(.dark) #toast-container > div.text-red-400 {
+    color: #b91c1c !important;
+    border-color: rgba(220, 38, 38, 0.30) !important;
+}
+html:not(.dark) #toast-container > div.text-blue-300,
+html:not(.dark) #toast-container > div.text-blue-400 {
+    color: #1d4ed8 !important;
+    border-color: rgba(37, 99, 235, 0.28) !important;
+}
+html:not(.dark) #toast-container > div.text-amber-300,
+html:not(.dark) #toast-container > div.text-amber-400 {
+    color: #b45309 !important;
+    border-color: rgba(217, 119, 6, 0.30) !important;
+}
+
+/* ---------- Interactive Tour Popover Readability (Light Mode) ---------- */
+html:not(.dark) .gp-tour-muted {
+    color: #3f3f46 !important;
+}
+html:not(.dark) .gp-tour-secondary-btn {
+    background-color: #f4f4f5 !important;
+    border-color: rgba(9, 9, 11, 0.14) !important;
+    color: #18181b !important;
+}
+html:not(.dark) .gp-tour-secondary-btn:hover:not(:disabled) {
+    background-color: #e4e4e7 !important;
+    border-color: rgba(9, 9, 11, 0.24) !important;
+    color: #09090b !important;
+}
+html:not(.dark) .gp-tour-secondary-btn:disabled {
+    color: #71717a !important;
+    opacity: 0.55 !important;
+}
+html:not(.dark) .gp-tour-primary-btn {
+    background-color: #09090b !important;
+    color: #ffffff !important;
+}
+html:not(.dark) .gp-tour-primary-btn:hover {
+    background-color: #27272a !important;
+}
+
+html:not(.dark) #view-analytics .border-slate-800,
+html:not(.dark) #view-analytics .border-slate-800\/80,
+html:not(.dark) #view-analytics .divide-slate-800\/70 > :not([hidden]) ~ :not([hidden]) {
+    border-color: rgba(9, 9, 11, 0.08) !important;
+}
+
+html:not(.dark) #view-analytics button[onclick="loadAdminAnalytics()"],
+html:not(.dark) #analytics-post-update-btn {
+    background-color: transparent !important;
+    border-color: var(--gp-ctrl-border) !important;
+    color: #18181b !important;
+}
+html:not(.dark) #view-analytics button[onclick="loadAdminAnalytics()"]:hover,
+html:not(.dark) #analytics-post-update-btn:hover {
+    background-color: var(--gp-active-bg) !important;
+    border-color: var(--gp-ctrl-border-hover) !important;
+    color: #09090b !important;
 }

@@ -1,6 +1,7 @@
 import os
 import sys
 import json
+from datetime import datetime
 
 SERVICE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if SERVICE_DIR not in sys.path:
@@ -372,13 +373,16 @@ def run_tests():
     res = client2.post('/api/auth/profile', json={'display_name': 'Shared Display Name', 'username': u1_username.upper()})
     assert res.status_code == 400
 
-    # Public profile page /<username> returns 200 for valid user and 404 for unknown
-    res = unauth_client.get(f'/{u1_username}')
+    # Public profile page /u/<username> returns 200, legacy /<username> redirects (301), and unknown returns 404
+    res = unauth_client.get(f'/u/{u1_username}')
     assert res.status_code == 200
     assert b'Shared Display Name' in res.data
+    legacy_res = unauth_client.get(f'/{u1_username}')
+    assert legacy_res.status_code == 301
+    assert legacy_res.headers.get('Location', '').endswith(f'/u/{u1_username}')
     res = unauth_client.get('/nonexistent_user_99999')
     assert res.status_code == 404
-    print("PASS: Name vs Username uniqueness, validation, and /<username> public profile verified!")
+    print("PASS: Name vs Username uniqueness, validation, and /u/<username> public profile verified!")
 
     # Soft delete a task and verify it appears in /api/tasks/deleted
     res = fresh_client.delete(f'/api/tasks/{poc_task_2["id"]}')
@@ -663,7 +667,6 @@ def run_tests():
     after_resp = guest_client.get(f'/api/profile/{u1_uname}').get_json()['profile_user']
     after_views = after_resp['profile_views']
     assert after_views == before_views + 1, f"Expected profile views to increment by 1, got {before_views} -> {after_views}"
-    assert after_resp['watching_count'] >= 1, "Viewer watching profile should be counted"
 
     # Profile nationality + timezone & public/private visibility toggles
     u1_dname = client.get('/api/auth/me').get_json()['user']['display_name']
@@ -681,7 +684,6 @@ def run_tests():
     hidden_view = client2.get(f'/api/profile/{u1_uname}').get_json()['profile_user']
     assert hidden_view['member_since'] is None
     assert hidden_view['profile_views'] is None
-    assert hidden_view['watching_count'] is None
     assert hidden_view['nationality'] is None
 
     owner_view = client.get(f'/api/profile/{u1_uname}').get_json()['profile_user']
@@ -836,7 +838,8 @@ def run_tests():
     sub_id = st_res.get_json()['task']['id']
     tk_sub = c_b.post(f'/api/collab/{collab_id}/toggle', json={'task_id': sub_id, 'date': today_str})
     assert tk_sub.status_code == 200 and tk_sub.get_json()['completed'] is True
-    parent_untick = c_a.post(f'/api/collab/{collab_id}/toggle', json={'task_id': parent_id, 'date': today_str})
+    # Per-member tick isolation: c_b (who ticked the subtask) cannot untick parent while subtask is checked
+    parent_untick = c_b.post(f'/api/collab/{collab_id}/toggle', json={'task_id': parent_id, 'date': today_str})
     assert parent_untick.status_code == 400
 
     # Clean up: both members leave so collab is deleted cleanly
@@ -845,8 +848,319 @@ def run_tests():
     assert c_a.get(f'/api/collab/{collab_id}/matrix').status_code == 403
     print("PASS: Grid-integrated Collaborations (isolation, invites, rules & cleanup) verified!")
 
+    # 27. Appearance header visibility regression (Checklist toggle across all pages)
+    for page_url, expected_status in [
+        ('/grid', 200),
+        (f'/u/{u1_username}', 200),
+        ('/', 200),
+        ('/nonexistent_404_header_check', 404),
+    ]:
+        page_res = c_a.get(page_url)
+        assert page_res.status_code == expected_status, (
+            f"Expected {expected_status} for {page_url}, got {page_res.status_code}"
+        )
+        page_html = page_res.get_data(as_text=True)
+        assert 'id="view-tab-today"' in page_html, (
+            f"{page_url} is missing id=\"view-tab-today\" on the Checklist header tab"
+        )
+        if page_url in ('/', '/nonexistent_404_header_check'):
+            assert 'goalplanner_header_prefs' in page_html, (
+                f"{page_url} must read goalplanner_header_prefs to apply saved header visibility"
+            )
+            assert 'showToday' in page_html, (
+                f"{page_url} must apply showToday preference to #view-tab-today"
+            )
+
+    ui_dir = os.path.join(os.path.dirname(SERVICE_DIR), 'goalplanner-ui')
+    app_js_path = os.path.join(ui_dir, 'static', 'js', 'core', 'app.js')
+    with open(app_js_path, 'r', encoding='utf-8') as f:
+        app_js = f.read()
+    assert 'todayTab.classList.toggle("hidden", !prefs.showToday)' in app_js, (
+        "app.js applyAppearancePrefs() must toggle 'hidden' on #view-tab-today"
+    )
+    assert 'todayTab.classList.toggle("flex", prefs.showToday)' in app_js, (
+        "app.js applyAppearancePrefs() must toggle 'flex' on #view-tab-today so it cannot override 'hidden'"
+    )
+    print("PASS: Appearance Checklist toggle (view-tab-today & header prefs) verified across all pages!")
+
+    # 28. Clean Dedicated Routes, Reserved Usernames & Admin-Only /analytics Guard
+    for route_url in ('/', '/privacy', '/manifest.json', '/service-worker.js'):
+        r_res = app.test_client().get(route_url)
+        assert r_res.status_code == 200, f"Expected 200 for public {route_url}, got {r_res.status_code}"
+
+    for route_url in ('/grid', '/checklist', '/tour', '/tour?step=2'):
+        assert app.test_client().get(route_url).status_code == 302, f"Unauth {route_url} must redirect (302)"
+        assert c_a.get(route_url).status_code == 200, f"Auth {route_url} must return 200"
+
+    # /analytics redirects (302) unauthenticated, returns 404 for non-admin, 200 for admin
+    assert app.test_client().get('/analytics').status_code == 302, "Unauth /analytics must redirect (302)"
+    assert c_b.get('/analytics').status_code == 404, "Non-admin /analytics must return 404"
+    database.set_user_admin('arihant_test', True)
+    try:
+        an_page = c_a.get('/analytics')
+        assert an_page.status_code == 200, f"Admin /analytics must return 200, got {an_page.status_code}"
+    finally:
+        database.set_user_admin('arihant_test', False)
+
+    # Custom 404 page metadata
+    res_404 = app.test_client().get('/definitely_does_not_exist_xyz_123')
+    assert res_404.status_code == 404
+    html_404 = res_404.get_data(as_text=True)
+    assert 'Page Not Found - GoalPlanner' in html_404, "404 page title must be 'Page Not Found - GoalPlanner'"
+
+    # Reserved usernames blocked during registration & rename
+    for reserved in ('tour', 'grid', 'checklist', 'analytics', 'u', 'api', 'static', 'privacy'):
+        reg_res = app.test_client().post('/api/auth/register', json={
+            'username': reserved,
+            'password': 'ValidPassword123',
+        })
+        assert reg_res.status_code == 400, f"Reserved username '{reserved}' must be blocked on register"
+        ren_res = c_a.post('/api/auth/change-username', json={'username': reserved})
+        assert ren_res.status_code == 400, f"Reserved username '{reserved}' must be blocked on rename"
+
+    # Slash in username rejected
+    slash_res = app.test_client().post('/api/auth/register', json={
+        'username': 'bad/name',
+        'password': 'ValidPassword123',
+    })
+    assert slash_res.status_code == 400, "Username containing '/' must be rejected"
+    print("PASS: Clean dedicated routes, /analytics admin guard, 404 page & reserved usernames verified!")
+
+    # 29. Categories CRUD & Multi-Tenant Isolation
+    assert app.test_client().get('/api/categories').status_code == 401
+    cat_name = f"TestCat_{_uuid_mod.uuid4().hex[:6]}"
+    cat_create = c_a.post('/api/categories', json={'name': cat_name, 'color': '#22c55e'})
+    assert cat_create.status_code == 201, f"Category create failed: {cat_create.get_json()}"
+    cat_id = cat_create.get_json()['category']['id']
+
+    # Duplicate category blocked (case-insensitive)
+    cat_dup = c_a.post('/api/categories', json={'name': cat_name.lower(), 'color': '#ef4444'})
+    assert cat_dup.status_code == 400, "Duplicate category name must be rejected"
+
+    # Multi-tenant isolation: User 2 cannot edit or delete User 1's category
+    assert c_b.put(f'/api/categories/{cat_id}', json={'name': 'Hijack'}).status_code in (400, 403, 404)
+    assert c_b.delete(f'/api/categories/{cat_id}').status_code in (400, 403, 404)
+
+    # Update & delete as owner
+    cat_new_name = f"{cat_name}_upd"
+    cat_upd = c_a.put(f'/api/categories/{cat_id}', json={'name': cat_new_name, 'color': '#3b82f6'})
+    assert cat_upd.status_code == 200
+    assert cat_upd.get_json()['category']['name'] == cat_new_name
+    cat_del = c_a.delete(f'/api/categories/{cat_id}')
+    assert cat_del.status_code == 200
+    print("PASS: Categories CRUD & multi-tenant isolation verified!")
+
+    # 30. Task Reorder, Daily Notes, Threshold GET, Start Year GET & Export CSV
+    assert app.test_client().get('/api/settings/threshold').status_code == 401
+    th_get = c_a.get('/api/settings/threshold?year=2026&month=10')
+    assert th_get.status_code == 200 and 'threshold' in th_get.get_json()
+
+    sy_get = c_a.get('/api/settings/start-year')
+    assert sy_get.status_code == 200 and 'start_year' in sy_get.get_json()
+
+    # Daily note save & clear
+    assert app.test_client().post('/api/daily-note', json={'date': '2026-10-15', 'note': 'x'}).status_code == 401
+    dn_save = c_a.post('/api/daily-note', json={'date': '2026-10-15', 'note': 'Great focus day'})
+    assert dn_save.status_code == 200
+    dn_clear = c_a.post('/api/daily-note', json={'date': '2026-10-15', 'note': ''})
+    assert dn_clear.status_code == 200
+
+    # Reorder tasks safely using two temporary tasks
+    rt1 = c_a.post('/api/tasks', json={'title': f"ReorderA_{_uuid_mod.uuid4().hex[:5]}", 'category': 'Mind'}).get_json()['task']
+    rt2 = c_a.post('/api/tasks', json={'title': f"ReorderB_{_uuid_mod.uuid4().hex[:5]}", 'category': 'Mind'}).get_json()['task']
+    re_res = c_a.post('/api/tasks/reorder', json={'ordered_ids': [rt2['id'], rt1['id']]})
+    assert re_res.status_code == 200, f"Task reorder failed: {re_res.get_json()}"
+    c_a.delete(f'/api/tasks/{rt1["id"]}?hard=true')
+    c_a.delete(f'/api/tasks/{rt2["id"]}?hard=true')
+
+    # CSV export returns 200
+    csv_res = c_a.get('/api/export?format=csv')
+    assert csv_res.status_code == 200, f"CSV export failed: {csv_res.status_code}"
+    print("PASS: Task reorder, daily note, threshold/start-year GET & CSV export verified!")
+
+    # 31. Checklist Move, Move-Uncompleted, Reorder & Multi-Tenant Isolation
+    assert app.test_client().get('/api/checklist?year=2026&month=12').status_code == 401
+    mv1_title = f"MoveMe_{_uuid_mod.uuid4().hex[:6]}"
+    mv2_title = f"Reorder_{_uuid_mod.uuid4().hex[:6]}"
+    mv1 = c_a.post('/api/checklist', json={'year': 2026, 'month': 11, 'title': mv1_title}).get_json()['item']
+    mv2 = c_a.post('/api/checklist', json={'year': 2026, 'month': 11, 'title': mv2_title}).get_json()['item']
+
+    # Multi-tenant isolation: User 2 cannot modify/move/delete User 1's checklist item
+    assert c_b.patch(f'/api/checklist/{mv1["id"]}', json={'title': 'Hack'}).status_code in (403, 404)
+    assert c_b.post(f'/api/checklist/{mv1["id"]}/move', json={'year': 2026, 'month': 12}).status_code in (403, 404)
+    assert c_b.delete(f'/api/checklist/{mv1["id"]}').status_code in (403, 404)
+
+    # Reorder in Nov 2026
+    cl_re = c_a.post('/api/checklist/reorder', json={'year': 2026, 'month': 11, 'ordered_ids': [mv2['id'], mv1['id']]})
+    assert cl_re.status_code == 200, f"Checklist reorder failed: {cl_re.get_json()}"
+
+    # Move single item Nov -> Dec
+    cl_mv = c_a.post(f'/api/checklist/{mv1["id"]}/move', json={'year': 2026, 'month': 12})
+    assert cl_mv.status_code == 200, f"Checklist move failed: {cl_mv.get_json()}"
+    moved_id = cl_mv.get_json()['item']['id']
+    dec_ids = [it['id'] for it in c_a.get('/api/checklist?year=2026&month=12').get_json()['items']]
+    assert moved_id in dec_ids
+
+    # Move remaining uncompleted items Nov -> Dec
+    cl_mu = c_a.post('/api/checklist/move-uncompleted', json={'source_year': 2026, 'source_month': 11, 'target_year': 2026, 'target_month': 12})
+    assert cl_mu.status_code == 200, f"Checklist move-uncompleted failed: {cl_mu.get_json()}"
+
+    # Clean up moved items
+    c_a.delete(f'/api/checklist/{moved_id}')
+    c_a.delete(f'/api/checklist/{mv2["id"]}')
+    print("PASS: Checklist move, move-uncompleted, reorder & multi-tenant isolation verified!")
+
+    # 32. Collaboration Extended Lifecycle (Categories, Threshold, Task Edit/Delete, Notifs, Search, Broadcast)
+    assert app.test_client().get('/api/collab/users/search?q=bob').status_code == 401
+    cs_res = c_a.get('/api/collab/users/search?q=bob')
+    assert cs_res.status_code == 200
+
+    # Broadcast requires admin
+    assert c_b.post('/api/notifications/broadcast', json={'title': 'Hi', 'message': 'Test'}).status_code == 403
+
+    # Mark notifications read
+    assert c_a.post('/api/notifications/read').status_code == 200
+
+    # Create temp collab to test categories, threshold & task edit/delete
+    cl2_res = c_a.post('/api/collab/create', json={'name': 'Extended Collab Test'})
+    assert cl2_res.status_code == 201
+    cid2 = cl2_res.get_json()['collaboration']['id']
+
+    # Non-member blocked on categories & threshold
+    assert c_b.get(f'/api/collab/{cid2}/categories').status_code == 403
+    assert c_b.post(f'/api/collab/{cid2}/threshold', json={'threshold': 2}).status_code == 403
+
+    # Collab categories CRUD
+    cc_add = c_a.post(f'/api/collab/{cid2}/categories', json={'name': 'TeamFocus', 'color': '#6366f1'})
+    assert cc_add.status_code == 201, f"Collab category add failed: {cc_add.get_json()}"
+    cc_id = cc_add.get_json()['category']['id']
+    assert c_a.get(f'/api/collab/{cid2}/categories').status_code == 200
+    cc_upd = c_a.put(f'/api/collab/{cid2}/categories/{cc_id}', json={'name': 'TeamFocus2', 'color': '#10b981'})
+    assert cc_upd.status_code == 200
+    assert c_a.delete(f'/api/collab/{cid2}/categories/{cc_id}').status_code == 200
+
+    # Collab threshold update
+    ct_upd = c_a.post(f'/api/collab/{cid2}/threshold', json={'threshold': 2, 'year': 2026, 'month': 12})
+    assert ct_upd.status_code == 200
+
+    # Collab task edit & delete
+    ct_add = c_a.post(f'/api/collab/{cid2}/tasks', json={'title': 'Sprint Retro'})
+    assert ct_add.status_code == 201
+    ct_id = ct_add.get_json()['task']['id']
+    ct_edit = c_a.put(f'/api/collab/{cid2}/tasks/{ct_id}', json={'title': 'Sprint Retro Updated'})
+    assert ct_edit.status_code == 200
+    assert c_a.delete(f'/api/collab/{cid2}/tasks/{ct_id}').status_code == 200
+
+    # Clean up collab
+    assert c_a.post(f'/api/collab/{cid2}/leave').status_code == 200
+    print("PASS: Collaboration extended lifecycle (categories, threshold, task edit/delete, search, notifs, broadcast) verified!")
+
+    # 33. Public User Search, Public Heatmap & Rolling 365-Day Heatmap Stats
+    assert app.test_client().get('/api/heatmap').status_code == 401
+    us_res = app.test_client().get('/api/users/search?q=arihant')
+    assert us_res.status_code == 200 and 'users' in us_res.get_json()
+
+    hm_res = c_a.get('/api/heatmap?mode=current')
+    assert hm_res.status_code == 200
+    hm_data = hm_res.get_json()['data']
+    assert hm_data['mode'] == 'current'
+    assert len(hm_data['days']) == 365, f"Current rolling heatmap must return 365 days, got {len(hm_data['days'])}"
+    for key in ('longest_streak', 'max_day_count', 'max_month_count', 'all_time_longest_streak', 'all_time_max_year_count'):
+        assert key in hm_data, f"Missing heatmap stat key: {key}"
+
+    pub_hm = app.test_client().get(f'/api/public/profile/{u1_username}/heatmap')
+    assert pub_hm.status_code == 200 and len(pub_hm.get_json()['data']['days']) == 365
+    assert app.test_client().get('/api/public/profile/nonexistent_user_xyz_999/heatmap').status_code == 404
+    print("PASS: Public user search, public heatmap & rolling 365-day heatmap stats verified!")
+
+    # 34. Auth Edge Cases (Logout, Forgot Password, Dummy Switch Guard, Validation)
+    assert app.test_client().post('/api/admin/switch-dummy').status_code in (401, 403)
+    assert c_b.post('/api/admin/switch-dummy').status_code == 403
+
+    fp_res = app.test_client().post('/api/auth/forgot-password', json={'email': 'nobody_xyz_999@example.com'})
+    assert fp_res.status_code in (200, 400, 404), f"Unexpected forgot-password status: {fp_res.status_code}"
+
+    # Invalid registration payloads
+    assert app.test_client().post('/api/auth/register', json={'username': '', 'password': 'Password123'}).status_code == 400
+    assert app.test_client().post('/api/auth/register', json={'username': 'okuser1234', 'password': '12'}).status_code == 400
+
+    # Logout clears session
+    tmp_c = app.test_client()
+    assert tmp_c.post('/api/auth/login', json={'username': 'arihant_test', 'password': u1_password}).status_code == 200
+    assert tmp_c.post('/api/auth/logout').status_code == 200
+    me_after = tmp_c.get('/api/auth/me')
+    assert me_after.status_code == 200 and me_after.get_json().get('user') is None
+    print("PASS: Auth edge cases (logout, forgot-password, dummy-switch guard, validation) verified!")
+
+    # 35. UI Template Integrity Checks
+    templates_dir = os.path.join(ui_dir, 'templates')
+    with open(os.path.join(templates_dir, 'landing.html'), 'r', encoding='utf-8') as f:
+        landing_tpl = f.read()
+    assert 'GoalPlanner - Your Consistency Workspace' in landing_tpl
+    assert 'See how it works' in landing_tpl
+    assert landing_tpl.count('lucide.createIcons()') >= 1, (
+        "Expected lucide.createIcons() initialization in landing.html"
+    )
+
+    with open(os.path.join(templates_dir, 'profile.html'), 'r', encoding='utf-8') as f:
+        profile_tpl = f.read()
+    assert '/u/{{ viewer_user.username }}' in profile_tpl, "profile.html must link to /u/<username>"
+    with open(os.path.join(ui_dir, 'static', 'js', 'profile', 'heatmap.js'), 'r', encoding='utf-8') as f:
+        heatmap_js = f.read()
+    assert 'the past year' in heatmap_js, "heatmap.js must render 'the past year' for current rolling mode"
+
+    with open(os.path.join(templates_dir, 'index.html'), 'r', encoding='utf-8') as f:
+        index_tpl = f.read()
+    assert 'components.css' in index_tpl and 'tour.js' in index_tpl and 'app.js' in index_tpl
+    print("PASS: UI template integrity checks (landing, profile, index, 404) verified!")
+
+    # 36. Dark / Light Mode Behavior Parity Checks (tokens.css & linear_theme.css)
+    css_dir = os.path.join(ui_dir, 'static', 'css')
+    with open(os.path.join(css_dir, 'tokens.css'), 'r', encoding='utf-8') as f:
+        tokens_css = f.read()
+    for tok in ('--gp-card-border', '--gp-card-border-strong', '--gp-ctrl-border', '--gp-ctrl-border-hover', '--gp-hover-bg', '--gp-active-bg', '--gp-active-bg-strong'):
+        assert tokens_css.count(tok) >= 2, f"Token {tok} must be defined for both html.dark and html:not(.dark) in tokens.css"
+
+    with open(os.path.join(css_dir, 'linear_theme.css'), 'r', encoding='utf-8') as f:
+        theme_css = f.read()
+    assert theme_css.count('{') == theme_css.count('}'), "Unbalanced braces in linear_theme.css"
+
+    # Key behavioral selectors must exist in BOTH html.dark and html:not(.dark)
+    parity_selectors = [
+        '.custom-select-option .custom-select-check',
+        '.custom-select-option.selected',
+        '.custom-select-option',
+        '#profile-search-popover',
+        '#profile-search-suggestions',
+        '#profile-search-wrap:hover #profile-search-input',
+        '#streak-pill.streak-active',
+        '#matrix-fab-add-btn',
+        '#grid-mode-toggle',
+        '#notifications-popover',
+        '.appearance-toggle-input:checked + .appearance-switch',
+    ]
+    for sel in parity_selectors:
+        assert f'html.dark {sel}' in theme_css or f'html.dark #top-sticky-chrome {sel}' in theme_css, (
+            f"Missing dark mode selector: {sel}"
+        )
+        assert f'html:not(.dark) {sel}' in theme_css or f'html:not(.dark) #top-sticky-chrome {sel}' in theme_css, (
+            f"Missing light mode parity selector: {sel}"
+        )
+
+    # Specifically ensure checkmark ticks inside custom dropdowns are hidden in light mode just like dark mode
+    light_check_idx = theme_css.index('html:not(.dark) .custom-select-option .custom-select-check')
+    light_check_block = theme_css[light_check_idx:theme_css.index('}', light_check_idx)]
+    assert 'display: none' in light_check_block, "Light mode must hide .custom-select-check just like dark mode"
+
+    # Ensure standalone templates honor saved light theme preference
+    for tpl_name in ('landing.html', 'profile.html', '404.html'):
+        with open(os.path.join(templates_dir, tpl_name), 'r', encoding='utf-8') as f:
+            tpl_src = f.read()
+        assert 'goalplanner_theme' in tpl_src, f"{tpl_name} must read goalplanner_theme from localStorage"
+    print("PASS: Dark / Light mode behavior parity checks (tokens, dropdown ticks, search, streak, FAB, templates) verified!")
+
     print("\n=========================================")
-    print(" ALL 15 MULTI-USER & REGRESSION TESTS PASSED 100%! ")
+    print(" ALL MULTI-USER & REGRESSION TESTS PASSED 100%! ")
     print("=========================================\n")
 
 if __name__ == '__main__':

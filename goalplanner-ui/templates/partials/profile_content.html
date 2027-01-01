@@ -225,8 +225,9 @@
                     <span id="heatmap-details-count" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">0 Tasks</span>
                 </div>
                 <div class="flex items-center gap-2 flex-shrink-0">
-                    <button id="heatmap-details-today-btn" type="button" onclick="selectHeatmapToday()" class="hidden text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors">
-                        Back to Today
+                    <button id="heatmap-details-today-btn" type="button" onclick="selectHeatmapToday()" class="hidden text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 flex items-center gap-1.5 transition-colors">
+                        <i data-lucide="calendar-check" class="w-3.5 h-3.5"></i>
+                        <span>Back to Today</span>
                     </button>
                     <button id="heatmap-go-to-grid-btn" type="button" onclick="goToHeatmapSelectedGrid()" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 border border-blue-500/20 flex items-center gap-1.5 transition-colors">
                         <i data-lucide="grid-3x3" class="w-3.5 h-3.5"></i>

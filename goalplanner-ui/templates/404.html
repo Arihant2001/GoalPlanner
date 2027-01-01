@@ -21,15 +21,28 @@
         }
     </script>
     <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        if (localStorage.getItem("goalplanner_theme") === "light") {
+            document.documentElement.classList.remove("dark");
+        }
+    </script>
     <style>
         html, body {
             background-color: #08090a;
             color: #f7f8f8;
             font-family: 'Inter', system-ui, -apple-system, sans-serif;
         }
+        html:not(.dark), html:not(.dark) body {
+            background-color: #f6f7f9;
+            color: #09090b;
+        }
         .gp-404-glow {
             background-color: #08090a;
             background-image: radial-gradient(600px circle at 50% 35%, rgba(59, 130, 246, 0.14), transparent 65%);
+        }
+        html:not(.dark) .gp-404-glow {
+            background-color: #f6f7f9;
+            background-image: radial-gradient(600px circle at 50% 35%, rgba(59, 130, 246, 0.07), transparent 65%);
         }
         .nav-blur {
             background: rgba(8, 9, 10, 0.78);
@@ -59,7 +72,7 @@
                 <a href="/grid" class="h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem;">
                     Grid
                 </a>
-                <a href="/checklist" class="h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem;">
+                <a id="view-tab-today" href="/checklist" class="h-9 rounded-xl flex items-center justify-center text-[#8a8f98] hover:text-[#f7f8f8] hover:bg-white/[0.06] transition-colors" style="padding: 0 0.7rem;">
                     Checklist
                 </a>
                 {% if current_user.is_admin %}
@@ -141,6 +154,13 @@
 
     <script>
         if (window.lucide) lucide.createIcons();
+        try {
+            const prefs = JSON.parse(localStorage.getItem("goalplanner_header_prefs") || "{}");
+            if (prefs.showToday === false) {
+                const ct = document.getElementById("view-tab-today");
+                if (ct) { ct.classList.add("hidden"); ct.classList.remove("flex"); }
+            }
+        } catch (err) {}
         async function toggleAdminDummyFrom404() {
             try {
                 const res = await fetch("/api/admin/switch-dummy", { method: "POST" });

@@ -38,6 +38,14 @@ class UserSearch {
         }
 
         container.innerHTML = "";
+        let target = container;
+        if (container.classList.contains("gp-dropdown-shell")) {
+            const scroller = document.createElement("div");
+            scroller.className = "custom-select-scroll custom-scrollbar";
+            scroller.style.maxHeight = "11rem";
+            container.appendChild(scroller);
+            target = scroller;
+        }
         users.forEach(u => {
             const uname = u.username || "";
             const dname = u.display_name || uname;
@@ -60,7 +68,7 @@ class UserSearch {
                 e.preventDefault();
                 if (typeof onSelect === "function") onSelect(u);
             });
-            container.appendChild(btn);
+            target.appendChild(btn);
         });
         container.classList.remove("hidden");
     }

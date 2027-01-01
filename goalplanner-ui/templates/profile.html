@@ -18,9 +18,9 @@
     </script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <link rel="stylesheet" href="/static/css/components.css?v=14.48">
-    <link rel="stylesheet" href="/static/css/style.css?v=13.59">
-    <link rel="stylesheet" href="/static/css/tokens.css?v=14.44">
-    <link rel="stylesheet" href="/static/css/linear_theme.css?v=14.98">
+    <link rel="stylesheet" href="/static/css/style.css?v=14.18">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=14.45">
+    <link rel="stylesheet" href="/static/css/linear_theme.css?v=15.14">
     <link rel="stylesheet" href="/static/css/mobile.css?v=14.65">
 </head>
 <body class="bg-slate-950 text-slate-200 min-h-screen flex flex-col font-sans antialiased">
@@ -51,7 +51,7 @@
                         <i data-lucide="table" class="w-4 h-4 flex-shrink-0"></i>
                         <span>Grid</span>
                     </a>
-                    <a href="/checklist" class="view-tab flex-1 lg:flex-initial justify-center whitespace-normal sm:whitespace-nowrap text-center leading-tight px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-lg flex items-center gap-1.5 transition-all text-slate-400 hover:text-white">
+                    <a id="view-tab-today" href="/checklist" class="view-tab flex-1 lg:flex-initial justify-center whitespace-normal sm:whitespace-nowrap text-center leading-tight px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-lg flex items-center gap-1.5 transition-all text-slate-400 hover:text-white">
                         <i data-lucide="check-square" class="w-4 h-4 flex-shrink-0"></i>
                         <span>Checklist</span>
                     </a>
@@ -250,7 +250,7 @@
         if (window.lucide) lucide.createIcons();
     </script>
     <script src="/static/js/core/user_search.js?v=13.55"></script>
-    <script src="/static/js/core/app.js?v=15.07"></script>
+    <script src="/static/js/core/app.js?v=15.08"></script>
     <script src="/static/js/profile/heatmap.js?v=15.07"></script>
     <script src="/static/js/collab/collab.js?v=14.90"></script>
 </body>
